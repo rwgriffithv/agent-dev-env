@@ -44,7 +44,10 @@ fi
 # Install Configuration
 ########################################
 
-mkdir -p "$CONFIG_DIR"
+mkdir -p "$CONFIG_DIR" "./data"
+if [[ ! -f ./data/dev.db ]]; then
+    info "No ./data/dev.db found yet (SQLite MCP can create/use it on demand)."
+fi
 
 if [[ -f "$CONFIG_FILE" && "${1:-}" != "--force" ]]; then
     warn "OpenCode config already exists at $CONFIG_FILE (use --force to overwrite)."

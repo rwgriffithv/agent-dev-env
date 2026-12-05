@@ -145,7 +145,28 @@ In automated environments (CI, containers, dev tooling):
 
 ---
 
-# 10. Core Principle
+# 10. Static Analysis
+
+All shell scripts must pass ShellCheck before being committed.
+
+Run:
+
+```bash
+shellcheck -x path/to/script.sh
+```
+
+Requirements:
+
+* use `-x` so sourced files are analyzed too
+* zero findings: fix the script instead of suppressing warnings
+* if a suppression is unavoidable, use a targeted `# shellcheck disable=SC####` with a justification comment
+* run the same check locally that CI runs; do not rely on CI to catch findings
+
+ShellCheck is provided by the shared development container. Other languages should use their ecosystem's standard linter and type checker.
+
+---
+
+# 11. Core Principle
 
 Scripts should behave as:
 

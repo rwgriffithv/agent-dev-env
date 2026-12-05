@@ -247,3 +247,16 @@ This system is optimized for:
 The rule system is intentionally **not monolithic**.
 
 It is a **routed, selectively-applied constraint network**.
+
+---
+
+# 8. Verification Before Completion
+
+Never report work as complete without running the checks that apply to the changed code:
+
+- shell scripts → `shellcheck -x`
+- TypeScript/JavaScript → linter and type checker (`tsc --noEmit`)
+- any language → its test suite and build step
+- dependencies → vulnerability audit
+
+Fix findings instead of suppressing them. If a check is unavailable in the current environment, say so explicitly and run the closest available alternative; never claim an unrun check passed.

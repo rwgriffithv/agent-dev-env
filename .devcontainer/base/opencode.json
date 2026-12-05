@@ -29,7 +29,7 @@
       "command": [
         "npx",
         "-y",
-        "@modelcontextprotocol/server-fetch"
+        "mcp-server-fetch-typescript@0.1.1"
       ]
     },
     "memory": {
@@ -37,7 +37,7 @@
       "command": [
         "npx",
         "-y",
-        "@modelcontextprotocol/server-memory"
+        "@modelcontextprotocol/server-memory@2.2.2"
       ]
     },
     "brave-search": {
@@ -45,7 +45,7 @@
       "command": [
         "npx",
         "-y",
-        "@modelcontextprotocol/server-brave-search"
+        "@modelcontextprotocol/server-brave-search@0.6.2"
       ],
       "env": {
         "BRAVE_API_KEY": "$BRAVE_API_KEY"
@@ -56,7 +56,7 @@
       "command": [
         "npx",
         "-y",
-        "@playwright/mcp@latest"
+        "@playwright/mcp@0.0.86"
       ]
     },
     "sqlite": {
@@ -64,8 +64,8 @@
       "command": [
         "npx",
         "-y",
-        "@modelcontextprotocol/server-sqlite",
-        "--db-path",
+        "@mokei/mcp-sqlite@0.16.2",
+        "--db",
         "__WORKSPACE__/data/dev.db"
       ]
     }

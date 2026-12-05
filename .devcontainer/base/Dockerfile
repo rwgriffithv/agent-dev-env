@@ -7,6 +7,8 @@ ARG PROD_BASE_IMAGE=${IMAGE_REGISTRY}/web-deploy-base:latest
 # Use the chained variable
 FROM ${PROD_BASE_IMAGE}
 
+ARG OPENCODE_VERSION=2.4.5
+
 ENV \
     NPM_CONFIG_UPDATE_NOTIFIER=false \
     NPM_CONFIG_FUND=false
@@ -18,6 +20,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     ca-certificates \
     sqlite3 \
+    shellcheck \
     openssh-client \
     sudo \
     libglib2.0-0 \
@@ -46,8 +49,7 @@ RUN if ! getent group developer >/dev/null; then \
     useradd -m -u 1000 -g developer -s /bin/bash developer; \
     fi
 
-
-RUN npm install -g opencode-ai
+RUN npm install -g "@opencode/cli@${OPENCODE_VERSION}"
 
 RUN mkdir -p \
     /workspaces \
@@ -59,5 +61,5 @@ RUN chown -R developer:developer \
 
 USER developer
 
-# Pre-install Playwright browser for MCP-based UI testing
-RUN npx -y playwright install chromium 2>/dev/null || true
+# Pre-install Playwright browser for MCP-based UI testing (optional; may be skipped)
+RUN npx -y playwright@1.61.1 install chromium 2>/dev/null || true

@@ -64,7 +64,7 @@ Usage: bootstrap.sh [options]
 Options:
   --copy              Copy devcontainer instead of symlinking
   --symlink           Symlink devcontainer (default)
-  --force             Force overwrite existing configurations
+  --force             Force overwrite existing configurations / rebuild image
 EOF
             exit 0
             ;;
@@ -99,12 +99,22 @@ fi
 # Build agent-dev-env Image
 ########################################
 
+command -v docker >/dev/null 2>&1 || fail "Docker not found. Please install Docker."
+docker info >/dev/null 2>&1 || fail "Docker daemon is not reachable."
+
 IMAGE_REGISTRY="${IMAGE_REGISTRY:-local}"
 AGENT_IMAGE="${IMAGE_REGISTRY}/agent-dev-env:latest"
+PROD_BASE_IMAGE="${PROD_BASE_IMAGE:-${IMAGE_REGISTRY}/web-deploy-base:latest}"
+
+if [[ -z "$(docker images -q "${PROD_BASE_IMAGE}" 2>/dev/null)" ]]; then
+    warn "Base image ${PROD_BASE_IMAGE} not found. Build web-deploy-env base first (e.g. run web-deploy-env/scripts/bootstrap.sh) or set PROD_BASE_IMAGE."
+fi
 
 if [[ "$FORCE_OVERWRITE" == true ]] || [[ -z "$(docker images -q "${AGENT_IMAGE}" 2>/dev/null)" ]]; then
     info "Building agent-dev-env image: ${AGENT_IMAGE}..."
     docker build -t "${AGENT_IMAGE}" \
+      --build-arg IMAGE_REGISTRY="${IMAGE_REGISTRY}" \
+      --build-arg PROD_BASE_IMAGE="${PROD_BASE_IMAGE}" \
       -f "${SUBMODULE_DIR}/.devcontainer/base/Dockerfile" \
       "${SUBMODULE_DIR}"
     success "Built agent-dev-env image."

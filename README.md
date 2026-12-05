@@ -23,8 +23,8 @@ parent-project/
 ├── agent-dev-env/            # Git submodule
 │   ├── .devcontainer/
 │   ├── rules/
-│   ├── skills/
-│   └── scripts/
+│   ├── scripts/
+│   └── skills/
 │
 ├── .devcontainer/            # Bootstrapped runtime
 └── .opencode/
@@ -72,7 +72,7 @@ agent-dev-env/
 | Dependency | Required | Purpose |
 |---|---|---|
 | **Docker** | Yes | Build and run containers. Setup scripts use it for deployment. |
-| **Ollama** | Yes | Local LLM inference. `setup-host.sh` installs it automatically. |
+| **Ollama** | Yes | Local LLM inference. `setup-host.sh` can install it when passed `--install-ollama` (official install script). |
 | **Brave API Key** | Yes | Web search via MCP. Set `BRAVE_API_KEY` in `.env`. |
 | **VS Code** | Recommended | Dev Container support. Any Dev Container-compatible editor works. |
 
@@ -99,15 +99,22 @@ BRAVE_API_KEY=your_brave_api_key
 
 ### 2. Setup and Bootstrap
 
-Setup host dependencies and bootstrap the parent repository:
+Setup host dependencies and bootstrap the parent repository (run on host, not in devcontainer):
 
 ```bash
-./agent-dev-env/scripts/setup-host.sh
+./agent-dev-env/scripts/setup-host.sh --install-ollama --pull-models   # optional flags
+./web-deploy-env/scripts/bootstrap.sh   # builds local/web-deploy-base:latest (required by devcontainer)
 ./agent-dev-env/scripts/bootstrap.sh
 
 ```
 
 The setup and bootstrap processes are idempotent.
+- `agent-dev-env` devcontainer build depends on `local/web-deploy-base:latest` (or `PROD_BASE_IMAGE`).
+- The OpenCode CLI is pinned via the `OPENCODE_VERSION` build arg and installed from `@opencode/cli` (OpenCode v2) in `.devcontainer/base/Dockerfile`; bump it intentionally and rebuild the devcontainer. OpenCode v2 reads the existing V1-format `opencode.json`.
+- MCP server versions are pinned in `.devcontainer/base/opencode.json`; update pins intentionally.
+- The devcontainer image includes `shellcheck`; validate shell scripts with `shellcheck -x` (the same check runs in CI).
+- The devcontainer intentionally does **not** mount `/var/run/docker.sock`; host setup/deploy/backup run on the host (the scripts refuse to run inside a container).
+- Dev Containers CLI >= 0.92.0 is recommended; older versions print a benign `InvalidDefaultArgInFrom` warning while building their own `updateUID.Dockerfile`.
 
 > **Important:** These scripts run on the **host machine**, not inside a devcontainer.
 > They install system packages, configure Ollama, pull models, and set up project symlinks —
@@ -192,6 +199,17 @@ For a typical project:
 ```bash
 opencode
 ```
+
+---
+
+# Security & Trust Boundary
+
+The devcontainer is designed for **trusted local development** and does **not** mount the host Docker socket. Host setup, deploy, and backup run on the host, and the scripts refuse to run inside a devcontainer.
+
+- **No Docker socket** (`/var/run/docker.sock`): not mounted, so the container cannot control the host Docker daemon. If a project truly needs in-container Docker, add the CLI and map the host Docker group deliberately, and treat the container as host-root.
+- **Host gateway** (`host.docker.internal:host-gateway`): lets the container reach host services such as Ollama on `11434`. Do not expose untrusted workloads with this route available.
+- **Secrets** (`BRAVE_API_KEY`, tunnel tokens): injected via `.env`/environment variables. `.env` is gitignored; never commit it or bake secrets into images.
+- **Deployed services** expose only the app behind Caddy/Cloudflare; health endpoints stay on Caddy localhost (see `web-deploy-env`).
 
 ---
 
