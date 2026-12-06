@@ -46,10 +46,7 @@
         "npx",
         "-y",
         "@modelcontextprotocol/server-brave-search@0.6.2"
-      ],
-      "env": {
-        "BRAVE_API_KEY": "$BRAVE_API_KEY"
-      }
+      ]
     },
     "playwright": {
       "type": "local",
@@ -69,7 +66,7 @@
         "-y",
         "@mokei/mcp-sqlite@0.16.2",
         "--db",
-        "__WORKSPACE__/data/dev.db"
+        "__WORKSPACE__/data/app/sqlite/dev.db"
       ]
     }
   },
