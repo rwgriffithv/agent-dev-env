@@ -7,7 +7,11 @@
 set -euo pipefail
 
 # Load .env file if it exists
-set -a; [ -f .env ] && . .env; set +a
+set -a
+# Guarded source; following scripting standards.
+# shellcheck disable=SC1091
+[[ -f .env ]] && . .env
+set +a
 
 ########################################
 # Logging
@@ -44,17 +48,22 @@ fi
 # Install Configuration
 ########################################
 
-mkdir -p "$CONFIG_DIR" "./data"
-if [[ ! -f ./data/dev.db ]]; then
-    info "No ./data/dev.db found yet (SQLite MCP can create/use it on demand)."
+mkdir -p "$CONFIG_DIR" "./data/app/sqlite"
+if [[ ! -f ./data/app/sqlite/dev.db ]]; then
+    info "No ./data/app/sqlite/dev.db found yet (SQLite MCP can create/use it on demand)."
 fi
 
 if [[ -f "$CONFIG_FILE" && "${1:-}" != "--force" ]]; then
     warn "OpenCode config already exists at $CONFIG_FILE (use --force to overwrite)."
 else
-    # Resolve __WORKSPACE__ placeholder to the current workspace root
+    # Resolve __WORKSPACE__ placeholder to the current workspace root.
+    # Escape sed replacement metacharacters (\, &, and the | delimiter) so a
+    # workspace path containing them is substituted literally.
     WORKSPACE_ROOT="$(pwd)"
-    sed "s|__WORKSPACE__|${WORKSPACE_ROOT}|g" "$SOURCE_CONFIG" > "$CONFIG_FILE"
+    WORKSPACE_ESCAPED="${WORKSPACE_ROOT//\\/\\\\}"
+    WORKSPACE_ESCAPED="${WORKSPACE_ESCAPED//&/\\&}"
+    WORKSPACE_ESCAPED="${WORKSPACE_ESCAPED//|/\\|}"
+    sed "s|__WORKSPACE__|${WORKSPACE_ESCAPED}|g" "$SOURCE_CONFIG" > "$CONFIG_FILE"
     chmod 644 "$CONFIG_FILE"
     success "Installed OpenCode configuration."
 fi

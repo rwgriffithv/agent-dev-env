@@ -7,7 +7,11 @@
 set -euo pipefail
 
 # Load .env file if it exists
-set -a; [ -f .env ] && . .env; set +a
+set -a
+# Guarded source; following scripting standards.
+# shellcheck disable=SC1091
+[[ -f .env ]] && . .env
+set +a
 
 ########################################
 # State
@@ -76,6 +80,8 @@ fi
 ########################################
 
 if [[ ! -f /etc/os-release ]]; then fail "Unsupported Linux distribution."; fi
+# Guarded source; following scripting standards.
+# shellcheck disable=SC1091
 source /etc/os-release
 [[ "$ID" =~ ^(debian|ubuntu)$ ]] || fail "This script currently supports Debian and Ubuntu."
 
@@ -90,6 +96,8 @@ install_if_missing() {
         success "$pkg already installed."
     else
         info "Installing $pkg..."
+        # Refresh the index first: a stale one makes install fail on missing versions.
+        sudo apt-get update
         sudo apt-get install -y "$pkg"
         changed=true
     fi
@@ -127,6 +135,12 @@ if command -v ollama >/dev/null && command -v systemctl >/dev/null 2>&1; then
     else
         info "Configuring Ollama for network access..."
         sudo mkdir -p /etc/systemd/system/ollama.service.d
+        # Never silently discard operator-added settings: back up first.
+        if [[ -f "$OVERRIDE" ]]; then
+            backup="${OVERRIDE}.bak.$(date +%Y%m%d%H%M%S)"
+            sudo cp -a "$OVERRIDE" "$backup"
+            warn "Backed up existing Ollama override to $backup."
+        fi
         cat <<EOF | sudo tee "$OVERRIDE" >/dev/null
 [Service]
 Environment="OLLAMA_HOST=0.0.0.0"

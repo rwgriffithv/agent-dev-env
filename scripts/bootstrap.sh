@@ -7,7 +7,11 @@
 set -euo pipefail
 
 # Load .env file if it exists
-set -a; [ -f .env ] && . .env; set +a
+set -a
+# Guarded source; following scripting standards.
+# shellcheck disable=SC1091
+[[ -f .env ]] && . .env
+set +a
 
 ########################################
 # Logging
@@ -38,7 +42,6 @@ SUBMODULE_REL="${SUBMODULE_DIR#"${PROJECT_DIR}/"}"
 # Parse Arguments
 ########################################
 
-TEMPLATE="base"
 MODE="symlink"
 FORCE_OVERWRITE=false
 
@@ -137,18 +140,30 @@ for template_path in "$SOURCE_TEMPLATES_DIR"/*/; do
     target_path="$TARGET_DEVCONTAINER_DIR/$template_name"
 
     if [[ "$MODE" == "symlink" ]]; then
-        if [[ -e "$target_path" && "$FORCE_OVERWRITE" == "false" ]]; then
+        # A real directory (e.g. from a previous --copy run) must be replaced
+        # explicitly: `ln -sfn src dir` would create dir/src instead.
+        if [[ -d "$target_path" && ! -L "$target_path" ]]; then
+            if [[ "$FORCE_OVERWRITE" == "false" ]]; then
+                warn "Skipping $template_name (directory exists, use --force to replace it with a symlink)."
+                continue
+            fi
+            info "Replacing directory $target_path with a symlink..."
+            rm -rf "$target_path"
+        elif [[ -e "$target_path" && "$FORCE_OVERWRITE" == "false" ]]; then
             warn "Skipping $template_name (already exists, use --force to overwrite)."
-        else
-            rel_target="../${SUBMODULE_REL}/.devcontainer/${template_name}"
-            ln -sfn "$rel_target" "$target_path"
-            success "Linked template: $template_name"
+            continue
         fi
+        rel_target="../${SUBMODULE_REL}/.devcontainer/${template_name}"
+        ln -sfn "$rel_target" "$target_path"
+        success "Linked template: $template_name"
     else
         if [[ -d "$target_path" && "$FORCE_OVERWRITE" == "false" ]]; then
             warn "Skipping $template_name (already exists, use --force to overwrite)."
         else
-            rm -rf "$target_path"
+            if [[ -e "$target_path" || -L "$target_path" ]]; then
+                info "Replacing existing $target_path..."
+                rm -rf "$target_path"
+            fi
             cp -R "$template_path" "$target_path"
             success "Copied template: $template_name"
         fi
@@ -184,7 +199,10 @@ fi
 ########################################
 
 touch .gitignore
-[[ "$MODE" == "symlink" ]] && grep -qxF ".devcontainer/base" .gitignore || echo ".devcontainer/base" >> .gitignore
+# Only symlinked templates are ignored; --copy output is project-owned content.
+if [[ "$MODE" == "symlink" ]]; then
+    grep -qxF ".devcontainer/base" .gitignore || echo ".devcontainer/base" >> .gitignore
+fi
 grep -qxF ".opencode/skills" .gitignore || echo ".opencode/skills" >> .gitignore
 success "Updated .gitignore."
 
@@ -194,7 +212,7 @@ success "Updated .gitignore."
 
 echo -e "\n----------------------------------------"
 success "Bootstrap complete."
-printf "  %-14s %s\n" "Devcontainer:" "$MODE ($TEMPLATE)"
+printf "  %-14s %s\n" "Devcontainer:" "$MODE (all templates)"
 printf "  %-14s %s\n" "Skills:" "Shared (agent-dev-env)"
 printf "  %-14s %s\n" "Rules:" "Project-owned (rules/)"
 printf "  %-14s %s\n" "AGENTS.md:" "Project-owned"
