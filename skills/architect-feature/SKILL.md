@@ -7,6 +7,9 @@ description: High-level design and planning protocol for complex feature impleme
 - Break down complex requirements into technical tasks.
 - Enforce design consistency with project constraints.
 
+## When to use me
+Use before implementing a complex feature or refactor that needs a design, a pattern choice, and a user-approved blueprint before any code is written.
+
 ## Execution Rules
 
 ### Phase 1: Design Phase

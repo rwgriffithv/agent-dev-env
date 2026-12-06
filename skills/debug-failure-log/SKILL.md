@@ -7,6 +7,9 @@ description: Root cause analysis protocol for transforming runtime logs/stack tr
 - Map runtime error traces to specific lines of code.
 - Identify the "Blame" (last changed code) and "Blast Radius" (affected dependencies).
 
+## When to use me
+Use when a runtime failure, stack trace, or failing log needs root-cause analysis instead of a guessed fix.
+
 ## Execution Rules
 
 ### Phase 1: Contextualization
