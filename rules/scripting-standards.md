@@ -165,6 +165,26 @@ Requirements:
 
 ShellCheck is provided by the shared development container. Other languages should use their ecosystem's standard linter and type checker.
 
+### Sourcing Operator Env Files and SC1091
+
+Scripts commonly load operator configuration with a guarded source:
+
+```bash
+set -a
+# Guarded source; following scripting standards.
+# shellcheck disable=SC1091
+[[ -f .env ]] && . .env
+set +a
+```
+
+This pattern is the approved way to source `.env`:
+
+* Sourcing executes the file, so only source **operator-provided, gitignored** files (mode `600`, see `env-standards.md`) — never committed project files. Guard the source with an existence test and scope exports with `set -a`/`set +a`; absence must be a no-op in every environment.
+* The `# shellcheck disable=SC1091` directive goes **directly above the guarded source line**, bare (code only — trailing prose breaks directive parsing), with a one-line pointer justification above it (`# Guarded source; following scripting standards.` — no section numbers, so rule reorganizations never stale the comment). Keep script comments as pointers to this rule, never restatements of it: the rule is the single source of truth, and copied rationale in every script drifts. This is the one routinely justified suppression: an operator `.env` does not exist in CI checkouts, and a CI run without `-x` cannot follow it — the note would fail every clean-checkout run. The same applies to system data files sourced as data (e.g. `/etc/os-release` after an existence check).
+* Suppress narrowly: one code, one line, one known literal filename. No file-wide or repo-wide disables (including `.shellcheckrc` `disable=` lines) — a genuinely missing source elsewhere must still fail. Do not add trailing prose after the directive code on the same line; put the justification above it.
+* Scripts must pass **both** invocations: plain `shellcheck script.sh` in a clean checkout with no `.env` present, and `shellcheck -x script.sh` where the file exists (followed and analyzed normally — the directive only silences the not-following note). Do not commit a dummy `.env` (or `.env.ci` copied into place) to satisfy ShellCheck; absence is handled by the guard, and a committed `.env` is an env-standards violation waiting to leak a real secret.
+* Keep CI parity: if CI runs a different ShellCheck version or without `-x`, simulate that exact invocation (clean directory, no operator files) before committing changes to source lines.
+
 ---
 
 # 11. Core Principle

@@ -108,7 +108,53 @@ PRAGMA busy_timeout = 5000;     -- wait for locks instead of failing immediately
 
 ---
 
-# 8. Security and Privacy
+# 8. Initialization
+
+Services own initialization of their own data; deployment tooling provisions
+empty directories only and never writes database content. Service code is the
+only thing allowed to seed its own database, and only at initialization: the
+application owns its structure and must never operate on a missing or empty
+database. Every service follows the same pattern:
+
+- **Provision (tooling):** bootstrap/deployment tooling creates empty,
+  correctly-owned data directories and secret files. It never creates or
+  writes database files - schema knowledge belongs to the service.
+- **Self-initialize (service startup):** on startup the service creates the
+  current schema (`CREATE TABLE IF NOT EXISTS` is bootstrap, not a migration
+  strategy - see §4). Default settings rows are seeded per missing key from
+  the environment; once a row exists, the database is authoritative and env
+  changes never rewrite it.
+- **Seed accounts only when absent:** initial content (e.g. a first admin
+  account from env credentials) is created only when no accounts exist yet.
+  Existing data is respected untouched: no updates, no re-creation, no
+  "repair" writes. Credentials for seeded accounts come from the environment;
+  never bake secret defaults into production code paths (dev-only defaults
+  belong in clearly dev-scoped tooling, never in the service).
+- **Validate through the service's own rules:** startup seeding uses the same
+  validation as runtime writes (password policy, uniqueness, audit events
+  where applicable). Direct database manipulation is offline operator
+  tooling only, with no service guarantees.
+- **Enforced deployment configuration is not seeding:** a named account
+  explicitly configured by the deployment environment (e.g. the admin from
+  `ADMIN_USERNAME`/`ADMIN_PASSWORD`) may be enforced on every startup -
+  role and password - because the operator owns those values. Make the
+  reset idempotent so a matching password changes nothing, document the
+  override, and keep it to named accounts; other existing accounts stay
+  untouched.
+- **Failures are explicit:** retry only transient dependency failures (e.g. a
+  sibling service not yet ready); surface validation/auth rejections
+  immediately with an actionable log line. Seeding failure must not silently
+  manufacture accounts, and success/skip/failure outcomes should be
+  distinguishable in logs.
+- **Empty is valid:** a fresh, empty data directory must be a functioning
+  state (health checks pass, first account creatable). Schema changes are
+  breaking changes handled by recreating data or by separate operator
+  migration tooling - never by startup upgrade logic (§4,
+  `migration-standards.md`).
+
+---
+
+# 9. Security and Privacy
 
 - No secrets, tokens, or passwords in plaintext columns; hash credentials with a purpose-built function.
 - Apply least privilege: the application user gets only the operations it needs.
@@ -117,7 +163,7 @@ PRAGMA busy_timeout = 5000;     -- wait for locks instead of failing immediately
 
 ---
 
-# 9. Testing
+# 10. Testing
 
 - Give each test its own temporary database (or `:memory:` where the driver supports sharing).
 - Run the real schema/migrations in tests, not a hand-written subset.
@@ -126,7 +172,7 @@ PRAGMA busy_timeout = 5000;     -- wait for locks instead of failing immediately
 
 ---
 
-# 10. Guiding Principle
+# 11. Guiding Principle
 
 A good schema is:
 

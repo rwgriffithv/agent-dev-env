@@ -181,6 +181,29 @@ Rule system is a **selective retrieval mechanism**, not a flat prompt.
 
 ---
 
+## 4.5 Rule File Format
+
+Every shared rule is plain Markdown (no YAML frontmatter) and follows the
+same shape so rules stay skimmable and cross-referenceable:
+
+* One `#` H1 title naming the subject.
+* Numbered `# N. Title` sections, sequential from 1 with no gaps; `##`
+  subsections use `N.M` numbering. Renumbering touches the whole file -
+  prefer referring to a section by name when referencing rules from
+  other repositories.
+* Prose wrapped at roughly 100 columns. Do not leave single-line
+  bullets hundreds of characters long; long content gets its own
+  subsection or list.
+* One blank line around headings, fenced code blocks, and lists; tables
+  for enumerations of parallel facts.
+* Directive voice ("must", "never"), with the rationale kept short.
+* Generic and stack-agnostic: no project names, business logic, or
+  repository layouts.
+* When a rule file is added, renamed, or gains a major section, update
+  its line in `rules.md`.
+
+---
+
 # 5. Infrastructure & Bootstrap Safety
 
 If modifying:
