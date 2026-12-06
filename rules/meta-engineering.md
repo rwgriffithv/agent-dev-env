@@ -92,6 +92,7 @@ OpenCode is configured to load ONLY:
 ```text
 AGENTS.md
 agent-dev-env/rules/rules.md
+```
 
 No other rule files are directly injected.
 

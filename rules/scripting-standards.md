@@ -142,6 +142,7 @@ In automated environments (CI, containers, dev tooling):
 * scripts must remain backward-compatible when possible
 * changes should be additive rather than breaking
 * avoid assumptions about prior state unless explicitly validated
+* do not run schema or data migrations from scripts; migration tooling is separate (see `migration-standards.md`)
 
 ---
 

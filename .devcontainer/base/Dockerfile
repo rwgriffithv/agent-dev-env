@@ -51,6 +51,14 @@ RUN if ! getent group developer >/dev/null; then \
 
 RUN npm install -g "@opencode/cli@${OPENCODE_VERSION}"
 
+RUN install -m 0755 -d /etc/apt/keyrings \
+    && curl -fsSL https://dl.google.com/linux/linux_signing_key.pub -o /etc/apt/keyrings/google-chrome.asc \
+    && chmod a+r /etc/apt/keyrings/google-chrome.asc \
+    && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/google-chrome.asc] https://dl.google.com/linux/chrome/deb/ stable main" > /etc/apt/sources.list.d/google-chrome.list \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends google-chrome-stable \
+    && rm -rf /var/lib/apt/lists/*
+
 RUN mkdir -p \
     /workspaces \
     /home/developer/.config/opencode
@@ -60,6 +68,3 @@ RUN chown -R developer:developer \
     /home/developer
 
 USER developer
-
-# Pre-install Playwright browser for MCP-based UI testing (optional; may be skipped)
-RUN npx -y playwright@1.61.1 install chromium 2>/dev/null || true

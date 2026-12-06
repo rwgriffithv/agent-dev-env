@@ -77,3 +77,23 @@ When working:
    - use `rules/` for application and architecture tasks
 
 3. Ignore unrelated rules for the current task
+
+---
+
+# 4. Rule Index
+
+The shared rules directory contains:
+
+| Rule | Applies to |
+|---|---|
+| `container-standards.md` | Container images: users, layers, privileges, filesystem, network exposure |
+| `database-standards.md` | Schema design, naming, migrations, queries, SQLite pragmas, backups |
+| `documentation-standards.md` | Documentation scope and accuracy: single source of truth, submodule ownership, consistency with implementation, Quick Start first |
+| `env-standards.md` | Environment files: ownership split, naming, required/optional/generated values, secrets |
+| `git-workflow.md` | Branch, commit, and review conventions |
+| `mcp-etiquette.md` | Using MCP tools and external tool servers |
+| `meta-engineering.md` | Agent self-improvement and repository maintenance |
+| `migration-standards.md` | Migrations as temporary tooling outside the application lifecycle: never in app code, scripts, or containers; the parent project owns migration tooling |
+| `scripting-standards.md` | Shell scripts: strict mode, ShellCheck, idempotency, safety guards |
+
+Project rules live in the project's own `rules/` directory; its `AGENTS.md` is the index.

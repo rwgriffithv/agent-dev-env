@@ -39,7 +39,7 @@ The parent repository owns the application.
 
 # What This Repository Provides
 
-The toolkit contains four primary components:
+The toolkit contains five primary components:
 
 | Component | Purpose |
 | --- | --- |
@@ -113,6 +113,7 @@ The setup and bootstrap processes are idempotent.
 - The OpenCode CLI is pinned via the `OPENCODE_VERSION` build arg and installed from `@opencode/cli` (OpenCode v2) in `.devcontainer/base/Dockerfile`; bump it intentionally and rebuild the devcontainer. OpenCode v2 reads the existing V1-format `opencode.json`.
 - MCP server versions are pinned in `.devcontainer/base/opencode.json`; update pins intentionally.
 - The devcontainer image includes `shellcheck`; validate shell scripts with `shellcheck -x` (the same check runs in CI).
+- The image installs Google Chrome (for the Playwright MCP). It intentionally ships no Playwright Chromium: `configure.sh` installs the browser from the project's local `@playwright/test`, so browsers always match the project version after dependency bumps.
 - The devcontainer intentionally does **not** mount `/var/run/docker.sock`; host setup/deploy/backup run on the host (the scripts refuse to run inside a container).
 - Dev Containers CLI >= 0.92.0 is recommended; older versions print a benign `InvalidDefaultArgInFrom` warning while building their own `updateUID.Dockerfile`.
 

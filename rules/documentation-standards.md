@@ -1,96 +1,124 @@
 # Documentation Standards
 
-These rules define how documentation (README files, template guides, setup instructions) should be written and maintained.
+These rules define how documentation is written, scoped, verified, and maintained.
 
-Documentation is a critical part of the developer experience and must prioritize clarity, reproducibility, and fast onboarding.
-
----
-
-# 1. User-Centric Structure
-
-All documentation must answer:
-
-> “How do I start?”
-
-This must appear within the first sections of any README or setup guide.
-
-Users should not need to read background or architecture details before getting started.
+Documentation is part of the system it describes. It must be accurate, minimal, and consistent with the implementation.
 
 ---
 
-# 2. Quick Start First
+# 1. Single Source of Truth
 
-Every primary documentation file must include a **Quick Start path**:
-
-- minimal steps to get running
-- no conceptual explanation required
-- assumes zero prior context
-
-This section should be executable as-is.
-
----
-
-# 3. Copy-Paste Examples
-
-All documentation must include:
-
-- copy-pasteable code blocks
-- real commands (not pseudocode)
-- complete examples for common workflows
-
-Examples include:
-
-- project bootstrap
-- environment setup
-- devcontainer launch
-- CLI usage
-
-Partial snippets should be avoided unless explicitly necessary.
+- Every fact has exactly one authoritative document.
+- Link to the source of truth instead of repeating it.
+- If a fact changes, only its source should need editing.
+- Code, schemas, and configuration are authoritative for the behavior they define; documentation explains them and points to them.
+- Keep sources nearby and unique: no overlapping documents maintain the same information.
+- When two documents disagree, reconcile them in the same change: at least one is wrong.
 
 ---
 
-# 4. Environment Clarity
+# 2. Scope and Ownership
 
-Documentation must clearly distinguish between:
-
-- Host machine steps
-- Container / runtime steps
-
-Never mix these contexts without explicit labeling.
-
-If Dev Containers are used:
-
-- explicitly state what runs on host vs container
-- avoid ambiguity in setup flow
+- Documentation stays within the scope of the repository that owns it.
+- Submodule documentation is the source of truth for that submodule: its implementation, configuration, interfaces, and general usage.
+- Parent repositories reference submodule documentation. They do not duplicate it, summarize it away, or override it.
+- If a parent document conflicts with submodule documentation, the submodule documentation wins for facts about the submodule.
+- Parent documentation covers parent-specific integration, decisions, and usage only.
+- Follow the repository's existing structure and naming; do not introduce alternative canonical paths.
+- Do not mix host, container, and service contexts without labeling each step.
 
 ---
 
-# 5. Structural Consistency
+# 3. Consistency With Implementation
 
-All documentation must align with the expected repository structure:
-
-- `/workspaces/workspace` → standard working directory inside containers
-- `.devcontainer/` → container configuration
-- `agent-dev-env/` → shared tooling (if applicable)
-
-Do not introduce alternative canonical paths unless explicitly required.
-
----
-
-# 6. Simplicity Principle
-
-Documentation must:
-
-- avoid unnecessary explanation before usage steps
-- prioritize actionable instructions over theory
-- minimize cognitive load for first-time users
-
-If a detail is not required to run the system, it should be moved to later sections.
+- Documentation must not contradict the current implementation.
+- Describe what the system does today, not what it used to do or might do later.
+- Do not document removed behavior, old layouts, or backwards compatibility the code no longer provides.
+- Plan and future-design documents are the only exception. Mark them explicitly as plans and keep them separate from current-behavior documentation.
+- When documentation and implementation differ, fix the documentation or the implementation in the same change.
+- Incorrect documentation is worse than missing documentation.
 
 ---
 
-# 7. Core Principle
+# 4. Match the Document to Its Purpose
 
-Documentation exists to make systems immediately usable.
+Use one primary mode per document:
 
-Not to explain them first.
+- **Tutorial** - a guided learning path for a newcomer.
+- **How-to guide** - steps that accomplish a specific goal.
+- **Reference** - complete, factual description of interfaces, options, and behavior.
+- **Explanation** - background, rationale, and design decisions.
+
+This is the Diátaxis distinction. Do not mix modes without a clear reason; move unrelated content to the document that owns it.
+
+---
+
+# 5. User-Centric Structure
+
+- Answer "How do I start?" before explaining architecture.
+- Every primary document includes a Quick Start: minimal, executable steps that assume no prior context.
+- Make content skimmable: descriptive headings, meaningful link text, and the key concept first in each paragraph or list item.
+- Put background and design details after usage instructions.
+
+---
+
+# 6. Copy-Paste Examples
+
+- Examples are complete, tagged, and real. Avoid pseudocode and partial snippets unless the context requires them.
+- Every command is executable as written in the environment it claims.
+- Show expected output when it helps a reader confirm success.
+- Prefer a few common workflows over an example for everything.
+
+---
+
+# 7. Environment Clarity
+
+- Distinguish host steps from container or runtime steps, and label them explicitly.
+- State which environment each command runs in and what it assumes is installed.
+- Do not mix contexts within a single procedure.
+
+---
+
+# 8. Verification and Proof of Correctness
+
+Documentation is verified like code:
+
+- Run every command and example as written; fix or remove anything that fails.
+- Never document a workflow you have not executed or otherwise verified.
+- Resolve every link, anchor, and cross-reference.
+- Build or render the documentation and treat warnings as errors where possible.
+- Automate checks in CI: documentation build, link checking, prose/style linting, and executable code samples.
+- Review documentation against the implementation in the same change that alters behavior.
+- Keep versioned documentation aligned with the version it describes; mark deprecated content explicitly.
+- If a claim cannot be verified, mark it as unverified or remove it. Do not present guesses as facts.
+
+---
+
+# 9. Narrow, Actionable Content
+
+- Document what a reader needs to use or maintain the system.
+- One topic per document; one canonical document per topic.
+- Prefer short, directive prose over speculative or historical explanation.
+- If a detail belongs to another document or repository, link to it.
+- Keep links and relative paths valid.
+
+---
+
+# 10. Maintenance
+
+- Documentation is part of every change that alters behavior, configuration, or interfaces.
+- Remove stale content instead of annotating it.
+- Do not duplicate documentation in code comments. Keep comments local to the code they explain.
+- Keep documentation discoverable: link it from where a reader will look for it.
+
+---
+
+# 11. Core Principle
+
+Documentation is accurate, scoped, verified, and non-redundant:
+
+* one source of truth per fact
+* reference instead of repeat
+* describe the repository it belongs to
+* never contradict the implementation
+* prove examples and links work

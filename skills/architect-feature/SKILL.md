@@ -21,7 +21,8 @@ description: High-level design and planning protocol for complex feature impleme
 ### Phase 3: The Blueprint
 - Create a `docs/tmp/PLAN-<title>.md` file.
 - Map out the files that need to be created or modified.
-- List any `rules/*.md` that apply to this plan.
+- Load and list any rules that apply to this plan (starting from `agent-dev-env/rules/rules.md`).
+
 
 ### Phase 4: Approval
 - **Stop.** Present the `PLAN.md` to the user.
@@ -35,4 +36,4 @@ Instead of saving to memory, generate:
   - **Context:** Why we are building this.
   - **Design Decisions:** Trade-offs and patterns used (e.g., Factory, Observer).
   - **Blueprint:** Links to relevant files in `app/`.
-  - **Compliance:** Checklist verifying this plan meets project `rules/`.
+  - **Compliance:** Checklist verifying this plan meets project rules.

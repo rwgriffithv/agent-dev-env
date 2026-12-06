@@ -113,6 +113,24 @@ else
 fi
 
 ########################################
+# Sync Playwright browsers
+########################################
+
+PLAYWRIGHT_STATUS="⚠ Not installed"
+if [[ -x ./node_modules/.bin/playwright ]]; then
+    if ./node_modules/.bin/playwright install chromium >/dev/null 2>&1; then
+        PLAYWRIGHT_STATUS="✓ In sync"
+    else
+        warn "Failed to install Playwright browsers (check network access)."
+        PLAYWRIGHT_STATUS="⚠ Install failed"
+    fi
+elif command -v playwright >/dev/null; then
+    PLAYWRIGHT_STATUS="⚠ Global only (project has no local install)"
+else
+    info "No local Playwright install; run 'npx playwright install chromium' after 'npm install'."
+fi
+
+########################################
 # Summary
 ########################################
 
@@ -125,3 +143,4 @@ printf "  %-18s %s\n" "Brave Search:" "$BRAVE_STATUS"
 printf "  %-18s %s\n" "Project Rules:" "$PROJECT_RULE_COUNT loaded"
 printf "  %-18s %s\n" "Base Env Rules:" "$ENV_RULE_COUNT loaded"
 printf "  %-18s %s\n" "Skills:" "$SKILL_COUNT discovered"
+printf "  %-18s %s\n" "Playwright:" "$PLAYWRIGHT_STATUS"

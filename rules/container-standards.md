@@ -38,14 +38,16 @@ This reduces image size and improves build caching behavior.
 
 # 4. Environment Variables
 
+`env-standards.md` is the source of truth for how environment variables are read, defaulted, and treated when empty. Apply its **Empty is unset** rule everywhere in container configuration, including build args set from env vars.
+
 - Never hardcode secrets or environment-specific values in images.
-- Use `devcontainer.json` with host bridging instead:
-
-```json
-"${localEnv:VARIABLE_NAME}"
-```
-
-* Assume secrets are injected from the host environment, not baked into images.
+- Bridge host values into `devcontainer.json` with the default form, so empty falls back:
+  ```json
+  "${localEnv:VARIABLE_NAME:default_value}"
+  ```
+- Forward build args through Compose interpolation with the empty-aware form: `IMAGE_REGISTRY=${IMAGE_REGISTRY:-local}`. A bare `${VAR}` - or an explicit `--build-arg VAR=` - overrides the Dockerfile `ARG` default with an empty string.
+- Dockerfile `ARG` defaults are the last line of defense; any caller forwarding an env var must normalize it with `:-`.
+- Assume secrets are injected from the host environment, not baked into images.
 
 ---
 
@@ -57,7 +59,38 @@ This reduces image size and improves build caching behavior.
 
 ---
 
-# 6. Guiding Principle
+# 6. Runtime Privileges
+
+- Run the final container as a non-root user. Root is acceptable only in intermediate build stages (e.g., installing dependencies) and must not survive into the runtime stage.
+- Set `no-new-privileges` on runtime containers.
+- Drop all Linux capabilities and add back only what is genuinely required (for example `NET_BIND_SERVICE` when binding a privileged port).
+
+---
+
+# 7. Filesystem
+
+- Prefer a read-only root filesystem for runtime containers; provide `tmpfs` for writable scratch paths (`/tmp`, framework caches).
+- Mount only the data directories a service actually needs. Application code should be read-only to the runtime user.
+- Own bind mounts with the container's UID/GID (`chown 1000:1000`) rather than making them world-writable (`chmod 0777`). Document a `sudo chown` fallback when the host user differs.
+
+---
+
+# 8. Network Exposure
+
+- Publish only ports that must be reachable from outside. Prefer private or tunnel-based ingress over host port mappings.
+- Never route administrative or management APIs through the public proxy; reach them over an internal network.
+- Pin image versions explicitly; do not rely on `latest` for deployed services.
+
+---
+
+# 9. Migration-Free Lifecycle
+
+- Containers start into the current schema. Never run schema or data migrations from an entrypoint, `CMD`, startup hook, or image build step.
+- Migration tooling is separate operator tooling; see `migration-standards.md`.
+
+---
+
+# 10. Guiding Principle
 
 Containers should be:
 

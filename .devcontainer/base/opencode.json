@@ -56,7 +56,10 @@
       "command": [
         "npx",
         "-y",
-        "@playwright/mcp@0.0.86"
+        "@playwright/mcp@0.0.86",
+        "--headless",
+        "--config",
+        "__WORKSPACE__/agent-dev-env/.devcontainer/base/playwright-mcp.json"
       ]
     },
     "sqlite": {
