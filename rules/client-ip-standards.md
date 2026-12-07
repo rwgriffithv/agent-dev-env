@@ -53,7 +53,9 @@ arbitrary header. Only the headers in §3 are ever read.
   the leftmost entry is client-controlled and can rotate buckets. Only
   entries appended by your own trusted proxies are trustworthy; if a
   deployment truly needs it, walk from the right past known proxies -
-  never take the first entry.
+  never take the first entry. Strip it at the edge on public routes
+  (Caddy: `header_up -X-Forwarded-For`) so a future route cannot
+  accidentally trust a client-influenced chain.
 - `X-Client-IP` - an **app-tier assertion**, trusted only by a
   backend-only service (one with no edge route) and only from a private
   peer. The app derives it at its own edge from `CF-Connecting-IP`

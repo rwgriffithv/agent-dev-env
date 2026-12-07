@@ -166,6 +166,8 @@ if command -v ollama >/dev/null && command -v systemctl >/dev/null 2>&1; then
     else
         info "Configuring Ollama for network access..."
         sudo mkdir -p /etc/systemd/system/ollama.service.d
+        # Ollama has no authentication. 0.0.0.0 is for local development only:
+        # never expose 11434 publicly; restrict it with a host firewall.
         # Never silently discard operator-added settings: back up first.
         if [[ -f "$OVERRIDE" ]]; then
             backup="${OVERRIDE}.bak.$(date +%Y%m%d%H%M%S)"
