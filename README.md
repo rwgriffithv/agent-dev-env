@@ -73,7 +73,6 @@ agent-dev-env/
 |---|---|---|
 | **Docker** | Yes | Build and run containers. Setup scripts use it for deployment. |
 | **Ollama** | Yes | Local LLM inference. `setup-host.sh` can install it when passed `--install-ollama` (official install script). |
-| **Brave API Key** | Yes | Web search via MCP. Set `BRAVE_API_KEY` in `.env`. |
 | **VS Code** | Recommended | Dev Container support. Any Dev Container-compatible editor works. |
 
 ---
@@ -90,12 +89,7 @@ git submodule update --init --recursive
 
 ### 1. Configuration
 
-Create/update the `.env` file in your project root with the following requirements:
-
-```text
-BRAVE_API_KEY=your_brave_api_key
-
-```
+Create/update the `.env` file in your project root if your project needs one. `agent-dev-env` requires no environment variables of its own; secrets such as tunnel tokens are injected by the consuming project through `.env` or the host environment.
 
 ### 2. Setup and Bootstrap
 
@@ -209,7 +203,7 @@ The devcontainer is designed for **trusted local development** and does **not** 
 
 - **No Docker socket** (`/var/run/docker.sock`): not mounted, so the container cannot control the host Docker daemon. If a project truly needs in-container Docker, add the CLI and map the host Docker group deliberately, and treat the container as host-root.
 - **Host gateway** (`host.docker.internal:host-gateway`): lets the container reach host services such as Ollama on `11434`. Do not expose untrusted workloads with this route available.
-- **Secrets** (`BRAVE_API_KEY`, tunnel tokens): injected via `.env`/environment variables. `.env` is gitignored; never commit it or bake secrets into images.
+- **Secrets** (tunnel tokens): injected via `.env`/environment variables. `.env` is gitignored; never commit it or bake secrets into images.
 - **Deployed services** expose only the app behind Caddy/Cloudflare; health endpoints stay on Caddy localhost (see `web-deploy-env`).
 
 ---

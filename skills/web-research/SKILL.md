@@ -1,6 +1,6 @@
 ---
 name: web-research
-description: Conduct web research and synthesize external documentation using Brave Search and Web Fetch.
+description: Conduct web research and synthesize external documentation using web search and Web Fetch.
 ---
 
 ## What I do
@@ -17,7 +17,7 @@ Use this skill whenever you need external information, library documentation, or
 - Only query `manage-memory` if the task involves complex library integration that you suspect you have solved before.
 
 ### Phase 1: Targeted Discovery
-- Execute `brave-search({ query: "..." })`.
+- Execute `websearch({ query: "..." })` (or the harness's equivalent web search tool).
 - **Constraint:** Use hyper-specific queries. Prioritize official documentation (docs.*, github.com, official blogs).
 
 ### Phase 2: Precise Extraction

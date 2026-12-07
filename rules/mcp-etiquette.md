@@ -33,7 +33,7 @@ Use when:
 ---
 
 ## 2. External Discovery
-- `brave-search`
+- web search (`websearch`)
 
 Use when:
 - information is not available locally
@@ -73,7 +73,7 @@ Do NOT use for speculation.
 When information is missing:
 
 1. Check if a relevant **Skill** exists → use it if available
-2. Use `brave-search` for precise discovery if needed
+2. Use web search (`websearch`) for precise discovery if needed
 3. Select a single authoritative URL
 4. Use `web-fetch` on that URL
 5. Extract only required information
@@ -111,7 +111,7 @@ Never assume state.
 
 # 4. Search Discipline
 
-When using `brave-search`:
+When using web search (`websearch`):
 
 - prefer specific queries over generic ones
 - include version/framework context when relevant

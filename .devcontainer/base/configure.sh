@@ -80,17 +80,6 @@ else
 fi
 
 ########################################
-# Detect Brave
-########################################
-
-if [[ -n "${BRAVE_API_KEY:-}" ]] && [[ ${#BRAVE_API_KEY} -gt 20 ]]; then
-    BRAVE_STATUS="✓ Configured"
-else
-    warn "Brave API key not found in BRAVE_API_KEY."
-    BRAVE_STATUS="⚠ Missing API key"
-fi
-
-########################################
 # Detect Skills
 ########################################
 
@@ -148,7 +137,6 @@ success "Configuration complete."
 printf "  %-18s %s\n" "OpenCode:" "✓ Installed"
 printf "  %-18s %s\n" "Configuration:" "✓ Installed"
 printf "  %-18s %s\n" "Ollama:" "$OLLAMA_STATUS"
-printf "  %-18s %s\n" "Brave Search:" "$BRAVE_STATUS"
 printf "  %-18s %s\n" "Project Rules:" "$PROJECT_RULE_COUNT loaded"
 printf "  %-18s %s\n" "Base Env Rules:" "$ENV_RULE_COUNT loaded"
 printf "  %-18s %s\n" "Skills:" "$SKILL_COUNT discovered"

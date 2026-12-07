@@ -78,19 +78,6 @@ EOF
 done
 
 ########################################
-# Environment Variables
-########################################
-
-REQUIRED_VARS=("BRAVE_API_KEY")
-
-for var in "${REQUIRED_VARS[@]}"; do
-    if [[ -z "${!var:-}" ]]; then
-        warn "Required environment variable '$var' is not set.
-Please ensure it is defined in your .env file or set manually."
-    fi
-done
-
-########################################
 # Devcontainer guard
 ########################################
 
@@ -107,17 +94,17 @@ docker info >/dev/null 2>&1 || fail "Docker daemon is not reachable."
 
 IMAGE_REGISTRY="${IMAGE_REGISTRY:-local}"
 AGENT_IMAGE="${IMAGE_REGISTRY}/agent-dev-env:latest"
-PROD_BASE_IMAGE="${PROD_BASE_IMAGE:-${IMAGE_REGISTRY}/web-deploy-base:latest}"
+DEV_BASE_IMAGE="${DEV_BASE_IMAGE:-${IMAGE_REGISTRY}/web-deploy-dev-base:latest}"
 
-if [[ -z "$(docker images -q "${PROD_BASE_IMAGE}" 2>/dev/null)" ]]; then
-    warn "Base image ${PROD_BASE_IMAGE} not found. Build web-deploy-env base first (e.g. run web-deploy-env/scripts/bootstrap.sh) or set PROD_BASE_IMAGE."
+if [[ -z "$(docker images -q "${DEV_BASE_IMAGE}" 2>/dev/null)" ]]; then
+    warn "Development base image ${DEV_BASE_IMAGE} not found. Build web-deploy-env bases first (e.g. run web-deploy-env/scripts/bootstrap.sh) or set DEV_BASE_IMAGE."
 fi
 
 if [[ "$FORCE_OVERWRITE" == true ]] || [[ -z "$(docker images -q "${AGENT_IMAGE}" 2>/dev/null)" ]]; then
     info "Building agent-dev-env image: ${AGENT_IMAGE}..."
     docker build -t "${AGENT_IMAGE}" \
       --build-arg IMAGE_REGISTRY="${IMAGE_REGISTRY}" \
-      --build-arg PROD_BASE_IMAGE="${PROD_BASE_IMAGE}" \
+      --build-arg DEV_BASE_IMAGE="${DEV_BASE_IMAGE}" \
       -f "${SUBMODULE_DIR}/.devcontainer/base/Dockerfile" \
       "${SUBMODULE_DIR}"
     success "Built agent-dev-env image."
@@ -204,6 +191,7 @@ if [[ "$MODE" == "symlink" ]]; then
     grep -qxF ".devcontainer/base" .gitignore || echo ".devcontainer/base" >> .gitignore
 fi
 grep -qxF ".opencode/skills" .gitignore || echo ".opencode/skills" >> .gitignore
+grep -qxF ".opencode-state" .gitignore || echo ".opencode-state" >> .gitignore
 success "Updated .gitignore."
 
 ########################################
