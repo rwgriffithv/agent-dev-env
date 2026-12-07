@@ -31,8 +31,31 @@ Goal: keep images small, fast to build, and predictable.
 - Combine `apt-get update` and `apt-get install` in a single `RUN` step.
 - Clean package caches in the same layer:
   - `rm -rf /var/lib/apt/lists/*`
+- Create directories and assign ownership in the same `RUN` (one layer): `install -d -o developer -g developer /path`, or `mkdir -p /path && chown developer:developer /path`.
+- Never `chown` files that came from an earlier layer in a separate step. Docker copies the complete content of every metadata-changed file into the new layer, so a later `chown -R` duplicates the data and inflates the image. Prefer creating files with their final owner, and restrict recursive ownership changes to paths created in the same layer.
+- Clean tool caches produced by installs (Go module/build cache, npm cache, compiler output) in the same `RUN` that creates them.
 
 This reduces image size and improves build caching behavior.
+
+### Dockerfile formatting
+
+Keep every Dockerfile in the repository in one shape so diffs stay reviewable:
+
+- Uppercase instruction keywords; one blank line between instruction blocks; comments sit directly above the instruction they explain.
+- Multi-line instructions: continuation lines are indented 4 spaces, the previous line ends with `\`, and each continued shell command starts with `&&`. Split one command's arguments (e.g. an apt package list) with a trailing `\` instead.
+- `apt-get` always uses this shape - one package per line and the cache cleanup as the last indented continuation, never at column 0:
+  ```dockerfile
+  RUN apt-get update && apt-get install -y --no-install-recommends \
+      package-a \
+      package-b \
+      && rm -rf /var/lib/apt/lists/*
+  ```
+- `ENV`: one variable per instruction as `ENV KEY=value`; when setting several at once use `ENV \` with one `KEY=value` per indented line.
+- `ARG`s that configure the base image go before the first `FROM`; stage-specific `ARG`s go inside the stage that uses them.
+- Multi-stage builds name every stage (`AS build`, `AS prod`) and put the runtime stage last.
+- Runtime stages order their final instructions as: `WORKDIR` → install/copy artifacts → `USER <non-root>` → `EXPOSE` → `CMD`. `USER` is the last user switch and `CMD` (exec form) is the last instruction.
+- Start each Dockerfile with a short header comment: purpose, build context, and an example build command when Compose does not build it.
+- No `HEALTHCHECK` instruction - healthchecks belong in Compose (see section 9).
 
 ---
 
@@ -72,6 +95,7 @@ This reduces image size and improves build caching behavior.
 - Prefer a read-only root filesystem for runtime containers; provide `tmpfs` for writable scratch paths (`/tmp`, framework caches).
 - Mount only the data directories a service actually needs. Application code should be read-only to the runtime user.
 - Own bind mounts with the container's UID/GID (`chown 1000:1000`) rather than making them world-writable (`chmod 0777`). Document a `sudo chown` fallback when the host user differs.
+- Development images that run agentic tooling may persist agent state to the host through bind mounts so sessions survive container teardown. That state is development data only: keep it outside the build context and out of version control, and never include it in deployment images.
 
 ---
 
@@ -79,18 +103,29 @@ This reduces image size and improves build caching behavior.
 
 - Publish only ports that must be reachable from outside. Prefer private or tunnel-based ingress over host port mappings.
 - Never route administrative or management APIs through the public proxy; reach them over an internal network.
-- Pin image versions explicitly; do not rely on `latest` for deployed services.
+- Pin externally pulled images to explicit versions; never rely on `latest` for a deployed service. Locally built base images may use `:latest` as an exception, since the same host builds and consumes them.
 
 ---
 
-# 9. Migration-Free Lifecycle
+# 9. Dockerfile vs. Compose Responsibilities
+
+Dockerfiles define image contents; Compose defines how images run. Keep the split strict:
+
+- **Dockerfile** — build stages, base images, system packages, application artifacts, the runtime user, and the image entrypoint/command. It must not encode runtime orchestration.
+- **Compose** — service topology, healthchecks, restart policy, networks and ports, volumes and bind mounts, environment, logging, and security settings (`security_opt`, `cap_drop`/`cap_add`, `read_only`, `tmpfs`, `depends_on`).
+
+Healthchecks belong in `docker-compose.yml`, not in a Dockerfile `HEALTHCHECK` instruction. Compose owns the runtime contract, so health probes, intervals, and retries stay visible and adjustable next to the service they guard.
+
+---
+
+# 10. Migration-Free Lifecycle
 
 - Containers start into the current schema. Never run schema or data migrations from an entrypoint, `CMD`, startup hook, or image build step.
 - Migration tooling is separate operator tooling; see `migration-standards.md`.
 
 ---
 
-# 10. Guiding Principle
+# 11. Guiding Principle
 
 Containers should be:
 
