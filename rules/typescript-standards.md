@@ -38,12 +38,14 @@ validated.
 
 # 3. Code Structure
 
-- Keep HTTP handlers, route entrypoints, and UI components focused on I/O
-  and presentation.
-- Isolate business rules and state transitions in small, pure, testable
-  functions.
-- Group modules by feature or domain responsibility, with clean public
-  exports and minimal cross-module coupling.
+- Server-first: default to server-rendered code; client components are leaves that own interactivity only, never data access or secrets.
+- Route entrypoints (pages, route handlers, server actions) parse and validate input at the boundary, then orchestrate domain calls. Invariants and business rules live in named functions or domain modules, never inline in the entrypoint.
+- Keep domain rules as pure functions in framework-independent modules, unit-testable without rendering.
+- One mapping layer per external source (database row, API payload) into domain types; no other module sees the raw shape.
+- Return structured results (discriminated unions) across the server-to-client boundary; never throw raw errors at the client.
+- Colocate route-specific components, actions, and tests with the route; promote a module to a shared directory only when a second consumer exists.
+- Keep server-only modules (database access, service clients, secrets) out of client component import graphs.
+- Group modules by feature or domain responsibility, with clean public exports and minimal cross-module coupling.
 
 ---
 
