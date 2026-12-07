@@ -17,7 +17,8 @@ Use this skill to locate implementations, understand dependency chains, or verif
 
 ### Phase 1: Dual-Source Discovery (The Toolkit)
 - **Docs:** `find . -type f \( -name "*README*" -o -name "*docs*" -o -name "*.md" \) -not -path "*/node_modules/*"`
-- **Code:** `grep -rI --include=*.{ts,tsx,js} "pattern" .`
+- **Code:** `grep -rI --include=*.{ts,tsx,js,go} "pattern" .`
+- **Go symbol lookup:** `go list ./...` enumerates packages; `go doc <pkg> <Symbol>` reads an API without guessing file locations.
 - **Constraint:** Do not guess file locations. Use the output of `find` or `grep`.
 
 ### Phase 2: Contextual Analysis

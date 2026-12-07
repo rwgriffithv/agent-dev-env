@@ -21,7 +21,10 @@ description: Proactive scan of a codebase for security, linting, architectural i
 - Relevant rules commonly include `documentation-standards.md`, `env-standards.md`, `database-standards.md`, `migration-standards.md`, `container-standards.md`, `scripting-standards.md`, and `git-workflow.md`.
 
 ### Phase 1: Static Analysis
-- Run project-standard linting, type checking, and security tools (e.g., `npm run lint`, `npm run typecheck`, `npm audit`).
+- Run project-standard linting, type checking, and security tools; use the toolchain that matches the stack.
+- **TypeScript/Node:** `npm run lint`, `npm run typecheck`, `npm audit` (plus the project's formatter check).
+- **Go:** `gofmt -l .` (or `goimports -l .`) for formatting drift, `go vet ./...`, `staticcheck ./...`, `golangci-lint run ./...`, and `govulncheck ./...` for known vulnerabilities.
+- **Runtime checks (where the project supports them):** `go test -race ./...` for Go; the project's unit/integration suite for any stack.
 - Capture the output and parse it for high-severity issues.
 
 ### Phase 2: Coherence Review
