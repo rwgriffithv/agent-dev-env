@@ -23,9 +23,11 @@ The build process for this dev container is configurable using environment varia
 | Variable | Description | Default |
 | --- | --- | --- |
 | `IMAGE_REGISTRY` | The registry or organization prefix used for pulling base images. | `local` |
-| `PROD_BASE_IMAGE` | The full image identifier to use as the build foundation. | `${IMAGE_REGISTRY}/web-deploy-base:latest` |
+| `DEV_BASE_IMAGE` | The full image identifier to use as the build foundation. | `${IMAGE_REGISTRY}/web-deploy-dev-base:latest` |
 
-The default base image is built from the companion `web-deploy-env` toolkit. You may replace it with any Debian-based image.
+The default base image is provided by the companion `web-deploy-env` deployment toolkit. That is a default, not a hard dependency: you may replace it with any Debian-based image that already carries the toolchains you need.
+
+This devcontainer is development-only. Agentic/editor tooling, Chrome, and Playwright are layered here and never flow into deployment images; deployment stacks do not include `agent-dev-env`.
 
 ### How to Override
 
@@ -42,11 +44,27 @@ export IMAGE_REGISTRY=ghcr.io/my-custom-org
 
 The build process resolves the base image using a chained fallback mechanism:
 
-1. It first checks for an explicit `PROD_BASE_IMAGE`.
-2. If unset or empty, it defaults to `${IMAGE_REGISTRY}/web-deploy-base:latest`.
-3. If `IMAGE_REGISTRY` is also missing, it defaults to `local/web-deploy-base:latest`.
+1. It first checks for an explicit `DEV_BASE_IMAGE`.
+2. If unset or empty, it defaults to `${IMAGE_REGISTRY}/web-deploy-dev-base:latest`.
+3. If `IMAGE_REGISTRY` is also missing, it defaults to `local/web-deploy-dev-base:latest`.
 
 This allows for seamless local development while providing the flexibility to switch between custom base images without modifying the `Dockerfile`.
+
+### Persistent OpenCode state
+
+OpenCode splits its state across two XDG directories:
+
+| Path | Contents |
+| --- | --- |
+| `~/.local/share/opencode` | Sessions, snapshots, tool output (SQLite database plus supporting directories) |
+| `~/.local/state/opencode` | Prompt history, TUI state, locks, PTY service files |
+
+The devcontainer bind-mounts `${localWorkspaceFolder}/.opencode-state` onto the data directory and `${localWorkspaceFolder}/.opencode-state/state` onto the state directory, both created by `initializeCommand`, so sessions, history, and terminal state survive container teardown and can be resumed after a rebuild.
+
+- The directory is gitignored and excluded from Docker build contexts. It contains conversation history and may contain sensitive output: never commit or share it.
+- Keep it on a local filesystem; SQLite WAL mode does not work reliably on network filesystems.
+- OpenCode configuration (`~/.config/opencode`) is intentionally not persisted: `configure.sh` owns it and regenerates it from the toolkit defaults.
+- The image pre-creates both XDG parents and owns them as `developer`, so a missing mount never leaves root-owned directories behind.
 
 ---
 

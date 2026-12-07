@@ -4,19 +4,21 @@
     "dockerfile": "Dockerfile",
     "args": {
       "IMAGE_REGISTRY": "${localEnv:IMAGE_REGISTRY:local}",
-      "PROD_BASE_IMAGE": "${localEnv:PROD_BASE_IMAGE:local/web-deploy-base:latest}"
+      "DEV_BASE_IMAGE": "${localEnv:DEV_BASE_IMAGE:local/web-deploy-dev-base:latest}"
     }
   },
   "remoteUser": "developer",
+  "initializeCommand": "mkdir -p '${localWorkspaceFolder}/.opencode-state' '${localWorkspaceFolder}/.opencode-state/state'",
+  "mounts": [
+    "source=${localWorkspaceFolder}/.opencode-state,target=/home/developer/.local/share/opencode,type=bind",
+    "source=${localWorkspaceFolder}/.opencode-state/state,target=/home/developer/.local/state/opencode,type=bind"
+  ],
   "forwardPorts": [
     11434
   ],
   "runArgs": [
     "--add-host=host.docker.internal:host-gateway"
   ],
-  "containerEnv": {
-    "BRAVE_API_KEY": "${localEnv:BRAVE_API_KEY}"
-  },
   "postCreateCommand": "bash ${containerWorkspaceFolder}/agent-dev-env/.devcontainer/base/configure.sh",
   "customizations": {
     "vscode": {

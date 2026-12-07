@@ -1,11 +1,16 @@
+# Agent development environment. Inherits the shared development base from
+# web-deploy-env (Node/TypeScript runtime plus the Go toolchain and native
+# build dependencies) and adds agentic tooling only. Development-only: this
+# image is never part of a deployment.
+
 # Define the registry, defaults to local
 ARG IMAGE_REGISTRY=local
 
-# Define the base image path, which defaults to the registry + image name
-ARG PROD_BASE_IMAGE=${IMAGE_REGISTRY}/web-deploy-base:latest
+# Development base image provided by web-deploy-env. Override with any
+# Debian-based image that already carries the toolchains you need.
+ARG DEV_BASE_IMAGE=${IMAGE_REGISTRY}/web-deploy-dev-base:latest
 
-# Use the chained variable
-FROM ${PROD_BASE_IMAGE}
+FROM ${DEV_BASE_IMAGE}
 
 ARG OPENCODE_VERSION=2.4.5
 
@@ -49,7 +54,28 @@ RUN if ! getent group developer >/dev/null; then \
     useradd -m -u 1000 -g developer -s /bin/bash developer; \
     fi
 
-RUN npm install -g "@opencode/cli@${OPENCODE_VERSION}"
+RUN npm install -g "@opencode/cli@${OPENCODE_VERSION}" \
+    && npm cache clean --force \
+    && rm -rf \
+        /usr/local/lib/node_modules/@opencode/cli/node_modules/@opencode/cli-linux-x64-musl \
+        /usr/local/lib/node_modules/@opencode/cli/node_modules/@opencode/cli-linux-x64-baseline-musl
+
+# Editor/agent-facing Go tools. The Go toolchain itself comes from the
+# web-deploy-env development base; only tooling that serves the agent or
+# editor belongs here. Versions are pinned; bump intentionally and rebuild.
+#
+# One `go install` per tool: a combined invocation fails when two requested
+# tools resolve the same module to different versions (gopls embeds
+# honnef.co/go/tools, so `staticcheck@v0.8.2` conflicts with it).
+RUN GOBIN=/usr/local/bin go install golang.org/x/tools/gopls@v0.24.0 \
+    && GOBIN=/usr/local/bin go install honnef.co/go/tools/cmd/staticcheck@v0.8.2 \
+    && GOBIN=/usr/local/bin go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 \
+    && GOBIN=/usr/local/bin go install golang.org/x/vuln/cmd/govulncheck@v1.10.0 \
+    && GOBIN=/usr/local/bin go install github.com/go-delve/delve/cmd/dlv@v1.27.2 \
+    && GOBIN=/usr/local/bin go install github.com/air-verse/air@v1.67.4 \
+    && go version \
+    && rm -rf "$(go env GOCACHE)" "$(go env GOMODCACHE)" \
+    && chown -R developer:developer "$(go env GOPATH)"
 
 RUN install -m 0755 -d /etc/apt/keyrings \
     && curl -fsSL https://dl.google.com/linux/linux_signing_key.pub -o /etc/apt/keyrings/google-chrome.asc \
@@ -61,10 +87,12 @@ RUN install -m 0755 -d /etc/apt/keyrings \
 
 RUN mkdir -p \
     /workspaces \
-    /home/developer/.config/opencode
-
-RUN chown -R developer:developer \
+    /home/developer/.config/opencode \
+    /home/developer/.local/share/opencode \
+    /home/developer/.local/state/opencode \
+    && chown -R developer:developer \
     /workspaces \
-    /home/developer
+    /home/developer/.config \
+    /home/developer/.local
 
 USER developer
