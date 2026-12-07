@@ -87,14 +87,16 @@ The shared rules directory contains:
 | Rule | Applies to |
 |---|---|
 | `client-ip-standards.md` | Real client IP behind proxies/tunnels: private-peer trust, CF-Connecting-IP at the edge (never X-Forwarded-For), X-Client-IP only for backend-only services, validation |
-| `container-standards.md` | Container images: users, layers, privileges, filesystem, network exposure |
+| `container-standards.md` | Container images and Compose: users, layers, privileges, filesystem, network exposure, Dockerfile vs. Compose responsibilities, healthchecks, dev-only agent state |
 | `database-standards.md` | Schema design, naming, migrations, queries, SQLite pragmas, service initialization, backups |
 | `documentation-standards.md` | Documentation scope and accuracy: single source of truth, submodule ownership, consistency with implementation, Quick Start first |
 | `env-standards.md` | Environment files: ownership split, naming, required/optional/generated values, secrets |
 | `git-workflow.md` | Branch, commit, and review conventions |
+| `go-standards.md` | Go backend services: stdlib-first, explicit error wrapping, context propagation, dependency injection, package design, concurrency and shutdown, table-driven tests |
 | `mcp-etiquette.md` | Using MCP tools and external tool servers |
 | `meta-engineering.md` | Agent self-improvement and repository maintenance |
 | `migration-standards.md` | Migrations as temporary tooling outside the application lifecycle: never in app code, scripts, or containers; the parent project owns migration tooling |
 | `scripting-standards.md` | Shell scripts: strict mode, ShellCheck, idempotency, safety guards |
+| `typescript-standards.md` | TypeScript web applications: strict compiler settings, runtime validation at boundaries, discriminated unions, thin handlers with pure domain logic, testability |
 
 Project rules live in the project's own `rules/` directory; its `AGENTS.md` is the index.
