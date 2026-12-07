@@ -4,7 +4,7 @@
     "dockerfile": "Dockerfile",
     "args": {
       "IMAGE_REGISTRY": "${localEnv:IMAGE_REGISTRY:local}",
-      "DEV_BASE_IMAGE": "${localEnv:DEV_BASE_IMAGE:local/web-deploy-dev-base:latest}"
+      "AGENT_DEV_BASE_IMAGE": "${localEnv:AGENT_DEV_BASE_IMAGE:web-deploy-dev-base:latest}"
     }
   },
   "remoteUser": "developer",

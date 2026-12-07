@@ -6,13 +6,6 @@
 #
 set -euo pipefail
 
-# Load .env file if it exists
-set -a
-# Guarded source; following scripting standards.
-# shellcheck disable=SC1091
-[[ -f .env ]] && . .env
-set +a
-
 ########################################
 # State
 ########################################
@@ -32,7 +25,31 @@ NC="\033[0m"
 info() { echo -e "${BLUE}==>${NC} $*"; }
 success() { echo -e "${GREEN}*${NC} $*"; }
 warn() { echo -e "${YELLOW}*${NC} $*"; }
-fail() { echo -e "${RED}*${NC} $*"; exit 1; }
+fail() { echo -e "${RED}*${NC} $*" >&2; exit 1; }
+
+########################################
+# Pathing
+########################################
+
+SUBMODULE_DIR="$(cd -- "$(dirname -- "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+SHARED_LIB_DIR="${SUBMODULE_DIR}/../web-deploy-env/scripts/lib"
+if [[ ! -f "${SHARED_LIB_DIR}/project-root.sh" || ! -f "${SHARED_LIB_DIR}/env.sh" ]]; then
+    fail "web-deploy-env/scripts/lib not found next to agent-dev-env. Check out web-deploy-env as a sibling submodule."
+fi
+# shellcheck source=../../web-deploy-env/scripts/lib/project-root.sh
+# shellcheck disable=SC1091
+source "${SHARED_LIB_DIR}/project-root.sh"
+# shellcheck source=../../web-deploy-env/scripts/lib/env.sh
+# shellcheck disable=SC1091
+source "${SHARED_LIB_DIR}/env.sh"
+
+PROJECT_DIR="$(project_root "${BASH_SOURCE[0]}")"
+if [[ "$PROJECT_DIR" == "$SUBMODULE_DIR" || "$PROJECT_DIR" == "$SUBMODULE_DIR"/* ]]; then
+    PROJECT_DIR="$(dirname -- "$SUBMODULE_DIR")"
+fi
+pushd "$PROJECT_DIR" >/dev/null
+trap 'popd >/dev/null 2>&1 || true' EXIT
+load_env "${PROJECT_DIR}/.env"
 
 ########################################
 # Parse Arguments
@@ -41,11 +58,18 @@ fail() { echo -e "${RED}*${NC} $*"; exit 1; }
 FORCE_OVERWRITE=false
 INSTALL_OLLAMA=false
 PULL_MODELS=false
-for arg in "${@:-}"; do
-    case "$arg" in
-        --force) FORCE_OVERWRITE=true; info "Forcing overwrites..." ;;
-        --install-ollama) INSTALL_OLLAMA=true ;;
-        --pull-models) PULL_MODELS=true ;;
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --force)
+            FORCE_OVERWRITE=true
+            info "Forcing overwrites..."
+            ;;
+        --install-ollama)
+            INSTALL_OLLAMA=true
+            ;;
+        --pull-models)
+            PULL_MODELS=true
+            ;;
         -h|--help)
             cat <<EOF
 Usage: setup-host.sh [options]
@@ -62,9 +86,11 @@ Notes:
 EOF
             exit 0
             ;;
-        "") ;;
-        *) fail "Unknown argument: $arg" ;;
+        *)
+            fail "Unknown argument: $1"
+            ;;
     esac
+    shift
 done
 
 ########################################
@@ -110,7 +136,12 @@ install_if_missing zstd
 # Docker & VS Code Checks
 ########################################
 
-command -v docker >/dev/null || warn "Docker is not installed."
+command -v docker >/dev/null 2>&1 || fail "Docker not found. Please install Docker."
+docker info >/dev/null 2>&1 || fail "Docker is installed but the daemon is not reachable. Ensure Docker is running and your user has access."
+success "Docker installed and daemon reachable."
+
+docker compose version >/dev/null 2>&1 || fail "Docker Compose v2 plugin not found. Install the 'docker compose' plugin."
+success "Docker Compose v2 plugin available."
 command -v code >/dev/null || warn "VS Code not found. Devcontainers designed for VS Code."
 
 ########################################

@@ -6,11 +6,12 @@
 # Define the registry, defaults to local
 ARG IMAGE_REGISTRY=local
 
-# Development base image provided by web-deploy-env. Override with any
-# Debian-based image that already carries the toolchains you need.
-ARG DEV_BASE_IMAGE=${IMAGE_REGISTRY}/web-deploy-dev-base:latest
+# Development base image provided by web-deploy-env. The name is
+# registry-relative: IMAGE_REGISTRY is the single prefix (matching
+# web-deploy-env).
+ARG AGENT_DEV_BASE_IMAGE=web-deploy-dev-base:latest
 
-FROM ${DEV_BASE_IMAGE}
+FROM ${IMAGE_REGISTRY}/${AGENT_DEV_BASE_IMAGE}
 
 ARG OPENCODE_VERSION=2.4.5
 

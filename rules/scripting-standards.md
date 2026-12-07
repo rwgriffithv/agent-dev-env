@@ -22,6 +22,8 @@ This ensures:
 
 Scripts must never silently ignore failures.
 
+**Safety guards must match the actual privilege and trust boundary.** A script runs as the invoking user; a `.env` owned by that user is configuration, not an attacker. Validate the few shapes a typo can turn destructive (filesystem root, home directory, project root, project source) instead of enumerating system paths the user cannot modify anyway. Keep the guard small, user-scoped, and documented with that rationale.
+
 ---
 
 # 2. Idempotency (Critical Requirement)
@@ -74,6 +76,17 @@ Guidelines:
 * Prefer POSIX-compatible constructs where reasonable
 * Avoid platform-specific utilities unless required
 * Assume standard GNU coreutils are available in development environments
+* Quote variable expansions and paths (`"${VAR}"`, `"$dir/file"`); unquoted expansions are word-split and glob-expanded. Quote `.env` values that contain spaces or shell metacharacters.
+* **Principled exception — deliberate word splitting:** a variable that is intentionally a command plus arguments, or a list of flags, must be split on purpose. Model it as an array, which keeps the intent explicit and satisfies the quoting rule:
+  ```bash
+  compose_cmd=(docker compose)
+  "${compose_cmd[@]}" up -d
+
+  flags=()
+  [[ "$force" == true ]] && flags+=(--force)
+  command "${flags[@]}"
+  ```
+  If an array is genuinely impossible (for example, reusing a command string that is already joined), add a local `# shellcheck disable=SC2086` with a one-line reason. Never disable SC2086 globally or unquote arbitrary data.
 
 Do not over-optimize for portability unless needed.
 
@@ -119,6 +132,10 @@ For symlinks:
 
 * prefer `ln -sfn` for safe replacement behavior
 * verify target paths before linking when possible
+
+For changing directories:
+
+* use `pushd`/`popd` instead of `cd` when a script must change its working directory, and restore the caller's directory before exit (for example with a `trap ... EXIT`). Reserve plain `cd` for subshells used only to resolve a path (`dir="$(cd -- "$dir" && pwd)"`) and for scripts whose explicit purpose is to change the caller's directory.
 
 ---
 
@@ -187,7 +204,50 @@ This pattern is the approved way to source `.env`:
 
 ---
 
-# 11. Core Principle
+# 11. Argument Parsing
+
+Every script that accepts flags must parse the whole argument list with the same
+loop shape, so flags can appear in any order and unknown input fails loudly:
+
+```bash
+usage() {
+    cat <<EOF
+Usage: script.sh [options]
+
+Options:
+  --flag      Description
+  -h, --help  Show this help
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --flag)
+            FLAG=true
+            ;;
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        *)
+            printf 'Unknown option: %s\n' "$1" >&2
+            exit 1
+            ;;
+    esac
+    shift
+done
+```
+
+Requirements:
+
+* `-h`/`--help` prints the usage block and exits `0`.
+* Unknown options fail with a message on `stderr` and a non-zero exit.
+* Extra positional arguments are either consumed deliberately or rejected.
+* Do not inspect only `$1`; parse the whole list so flags can appear in any order.
+
+---
+
+# 12. Core Principle
 
 Scripts should behave as:
 

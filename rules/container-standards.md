@@ -11,6 +11,7 @@ They ensure containers remain reproducible, minimal, and safe for AI-assisted de
 - Use a non-root user for all runtime operations.
 - The standard user is `developer` (UID/GID 1000 where applicable).
 - Root access should only be used during image build steps for installing system dependencies.
+- **Third-party images:** do not override a vendor image's configured default user. Its maintainers own the runtime contract (ports, writable paths, capabilities). Document the exception and harden what you control instead: `cap_drop: ALL`, `no-new-privileges`, `read_only: true` with `tmpfs` for the image's writable state.
 
 Avoid running development processes as root.
 
@@ -71,6 +72,9 @@ Keep every Dockerfile in the repository in one shape so diffs stay reviewable:
 - Forward build args through Compose interpolation with the empty-aware form: `IMAGE_REGISTRY=${IMAGE_REGISTRY:-local}`. A bare `${VAR}` - or an explicit `--build-arg VAR=` - overrides the Dockerfile `ARG` default with an empty string.
 - Dockerfile `ARG` defaults are the last line of defense; any caller forwarding an env var must normalize it with `:-`.
 - Assume secrets are injected from the host environment, not baked into images.
+- Load service-specific env files only. `env_file` names the service's own file(s); shared values from `.env` are forwarded explicitly under `environment:` after the `env_file` list. Never list the shared `.env` in a service's `env_file` when it also holds another service's secrets or the tunnel token.
+- Quote interpolated YAML scalars with double quotes when the value is a whole scalar or may contain spaces, `:`, `#`, or other YAML-significant characters: `name: "${COMPOSE_PROJECT_NAME:?required}"`, `KEY: "${VALUE}"`.
+- Never single-quote a value containing `${...}`; single quotes disable interpolation. List-form `environment:` entries (`- KEY=${VALUE}`) are already scalars; quote only if the value can contain `#` or leading/trailing spaces.
 
 ---
 

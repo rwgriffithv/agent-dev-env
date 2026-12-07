@@ -6,13 +6,6 @@
 #
 set -euo pipefail
 
-# Load .env file if it exists
-set -a
-# Guarded source; following scripting standards.
-# shellcheck disable=SC1091
-[[ -f .env ]] && . .env
-set +a
-
 ########################################
 # Logging
 ########################################
@@ -26,17 +19,53 @@ NC="\033[0m"
 info() { echo -e "${BLUE}==>${NC} $*"; }
 success() { echo -e "${GREEN}*${NC} $*"; }
 warn() { echo -e "${YELLOW}*${NC} $*"; }
-fail() { echo -e "${RED}*${NC} $*"; exit 1; }
+fail() { echo -e "${RED}*${NC} $*" >&2; exit 1; }
 
 ########################################
 # Pathing
 ########################################
 
-SUBMODULE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROJECT_DIR="$(pwd)"
+# agent-dev-env reuses web-deploy-env's shared shell libraries so both toolkits
+# resolve the project root and parse .env the same way. web-deploy-env is a
+# required sibling submodule (the agent image builds on its base images).
+SUBMODULE_DIR="$(cd -- "$(dirname -- "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+SHARED_LIB_DIR="${SUBMODULE_DIR}/../web-deploy-env/scripts/lib"
+if [[ ! -f "${SHARED_LIB_DIR}/project-root.sh" || ! -f "${SHARED_LIB_DIR}/env.sh" ]]; then
+    fail "web-deploy-env/scripts/lib not found next to agent-dev-env. Check out web-deploy-env as a sibling submodule."
+fi
+# shellcheck source=../../web-deploy-env/scripts/lib/project-root.sh
+# shellcheck disable=SC1091
+source "${SHARED_LIB_DIR}/project-root.sh"
+# shellcheck source=../../web-deploy-env/scripts/lib/env.sh
+# shellcheck disable=SC1091
+source "${SHARED_LIB_DIR}/env.sh"
+
+# Resolve the project root even when invoked from a subdirectory. On a first
+# run the compose file may not exist yet; the helper then falls back to the
+# script directory, and the submodule's parent is the project root.
+PROJECT_DIR="$(project_root "${BASH_SOURCE[0]}")"
+if [[ "$PROJECT_DIR" == "$SUBMODULE_DIR" || "$PROJECT_DIR" == "$SUBMODULE_DIR"/* ]]; then
+    PROJECT_DIR="$(dirname -- "$SUBMODULE_DIR")"
+fi
 SUBMODULE_REL="${SUBMODULE_DIR#"${PROJECT_DIR}/"}"
 
-[[ "$PROJECT_DIR" == "$SUBMODULE_DIR" ]] && fail "Bootstrap must be run from the parent repository."
+[[ "$PROJECT_DIR" != "$SUBMODULE_DIR" ]] || fail "Bootstrap must be run from the parent repository."
+[[ -d "$PROJECT_DIR" ]] || fail "Cannot resolve the parent repository from '$SUBMODULE_DIR'."
+pushd "$PROJECT_DIR" >/dev/null
+trap 'popd >/dev/null 2>&1 || true' EXIT
+
+# Shell environment wins over .env (see env-standards.md). Remember whether the
+# devcontainer build inputs came from the shell: ${localEnv:...} in
+# devcontainer.json cannot see .env, only the host process environment.
+shell_image_registry="${IMAGE_REGISTRY:-}"
+shell_agent_dev_base_image="${AGENT_DEV_BASE_IMAGE:-}"
+load_env "${PROJECT_DIR}/.env"
+if [[ -z "$shell_image_registry" && -n "${IMAGE_REGISTRY:-}" ]]; then
+    warn "IMAGE_REGISTRY=${IMAGE_REGISTRY} comes from .env, not this shell. The devcontainer build reads only the host shell environment; export it before reopening the container: export IMAGE_REGISTRY=${IMAGE_REGISTRY}"
+fi
+if [[ -z "$shell_agent_dev_base_image" && -n "${AGENT_DEV_BASE_IMAGE:-}" ]]; then
+    warn "AGENT_DEV_BASE_IMAGE=${AGENT_DEV_BASE_IMAGE} comes from .env, not this shell. Export it before reopening the container: export AGENT_DEV_BASE_IMAGE=${AGENT_DEV_BASE_IMAGE}"
+fi
 
 ########################################
 # Parse Arguments
@@ -94,17 +123,18 @@ docker info >/dev/null 2>&1 || fail "Docker daemon is not reachable."
 
 IMAGE_REGISTRY="${IMAGE_REGISTRY:-local}"
 AGENT_IMAGE="${IMAGE_REGISTRY}/agent-dev-env:latest"
-DEV_BASE_IMAGE="${DEV_BASE_IMAGE:-${IMAGE_REGISTRY}/web-deploy-dev-base:latest}"
+AGENT_DEV_BASE_IMAGE="${AGENT_DEV_BASE_IMAGE:-web-deploy-dev-base:latest}"
+AGENT_DEV_BASE_REF="${IMAGE_REGISTRY}/${AGENT_DEV_BASE_IMAGE}"
 
-if [[ -z "$(docker images -q "${DEV_BASE_IMAGE}" 2>/dev/null)" ]]; then
-    warn "Development base image ${DEV_BASE_IMAGE} not found. Build web-deploy-env bases first (e.g. run web-deploy-env/scripts/bootstrap.sh) or set DEV_BASE_IMAGE."
+if [[ -z "$(docker images -q "${AGENT_DEV_BASE_REF}" 2>/dev/null)" ]]; then
+    fail "Development base image ${AGENT_DEV_BASE_REF} not found. Run web-deploy-env/scripts/bootstrap.sh first, or set AGENT_DEV_BASE_IMAGE to an image you already built."
 fi
 
 if [[ "$FORCE_OVERWRITE" == true ]] || [[ -z "$(docker images -q "${AGENT_IMAGE}" 2>/dev/null)" ]]; then
     info "Building agent-dev-env image: ${AGENT_IMAGE}..."
     docker build -t "${AGENT_IMAGE}" \
       --build-arg IMAGE_REGISTRY="${IMAGE_REGISTRY}" \
-      --build-arg DEV_BASE_IMAGE="${DEV_BASE_IMAGE}" \
+      --build-arg AGENT_DEV_BASE_IMAGE="${AGENT_DEV_BASE_IMAGE}" \
       -f "${SUBMODULE_DIR}/.devcontainer/base/Dockerfile" \
       "${SUBMODULE_DIR}"
     success "Built agent-dev-env image."
@@ -127,33 +157,48 @@ for template_path in "$SOURCE_TEMPLATES_DIR"/*/; do
     target_path="$TARGET_DEVCONTAINER_DIR/$template_name"
 
     if [[ "$MODE" == "symlink" ]]; then
-        # A real directory (e.g. from a previous --copy run) must be replaced
-        # explicitly: `ln -sfn src dir` would create dir/src instead.
-        if [[ -d "$target_path" && ! -L "$target_path" ]]; then
+        rel_target="../${SUBMODULE_REL}/.devcontainer/${template_name}"
+        # A symlink is toolkit-owned: converge it to the expected target without
+        # --force. A real directory/file is project-owned and needs --force.
+        if [[ -L "$target_path" ]]; then
+            if [[ "$(readlink "$target_path")" == "$rel_target" ]]; then
+                success "Template already linked: $template_name"
+                continue
+            fi
+            rm -f "$target_path"
+        elif [[ -d "$target_path" ]]; then
             if [[ "$FORCE_OVERWRITE" == "false" ]]; then
                 warn "Skipping $template_name (directory exists, use --force to replace it with a symlink)."
                 continue
             fi
             info "Replacing directory $target_path with a symlink..."
             rm -rf "$target_path"
-        elif [[ -e "$target_path" && "$FORCE_OVERWRITE" == "false" ]]; then
-            warn "Skipping $template_name (already exists, use --force to overwrite)."
-            continue
+        elif [[ -e "$target_path" ]]; then
+            if [[ "$FORCE_OVERWRITE" == "false" ]]; then
+                warn "Skipping $template_name (already exists, use --force to overwrite)."
+                continue
+            fi
+            rm -rf "$target_path"
         fi
-        rel_target="../${SUBMODULE_REL}/.devcontainer/${template_name}"
         ln -sfn "$rel_target" "$target_path"
         success "Linked template: $template_name"
     else
-        if [[ -d "$target_path" && "$FORCE_OVERWRITE" == "false" ]]; then
+        # A symlink is toolkit-owned, so --copy replaces it without --force.
+        # A real directory/file is project-owned and needs --force.
+        if [[ -L "$target_path" ]]; then
+            rm -f "$target_path"
+        elif [[ -d "$target_path" && "$FORCE_OVERWRITE" == "false" ]]; then
+            warn "Skipping $template_name (directory exists, use --force to overwrite)."
+            continue
+        elif [[ -e "$target_path" && "$FORCE_OVERWRITE" == "false" ]]; then
             warn "Skipping $template_name (already exists, use --force to overwrite)."
-        else
-            if [[ -e "$target_path" || -L "$target_path" ]]; then
-                info "Replacing existing $target_path..."
-                rm -rf "$target_path"
-            fi
-            cp -R "$template_path" "$target_path"
-            success "Copied template: $template_name"
+            continue
+        elif [[ -e "$target_path" ]]; then
+            info "Replacing existing $target_path..."
+            rm -rf "$target_path"
         fi
+        cp -R "$template_path" "$target_path"
+        success "Copied template: $template_name"
     fi
 done
 

@@ -61,6 +61,7 @@ Document each default in one place (the example file or a single table), not sev
 
 - Example files comment out optional or generated values instead of assigning an empty string.
 - Do not distinguish “set but empty” from “unset” unless an external interface requires it; document the reason when it does.
+- When an interpolated value is placed in a YAML/Compose scalar, quote it in the Compose file with double quotes; see `container-standards.md` §4. In `.env` files, keep `KEY=value` unquoted for simple values and quote only when the value needs shell quoting (spaces or shell metacharacters).
 
 ---
 
