@@ -1,6 +1,6 @@
 # MCP Etiquette & Tool Usage Guidelines
 
-This document defines how to efficiently use MCP tools (memory, sqlite, search, web-fetch, playwright).
+This document defines how to efficiently use MCP tools (memory, search, web-fetch, playwright).
 
 MCP tools are external system calls and must be used deliberately to minimize cost, latency, and context usage.
 
@@ -24,7 +24,6 @@ Skills are the primary orchestration layer over MCP tools.
 
 ## 1. Local State (Preferred fallback)
 - `memory`
-- `sqlite`
 
 Use when:
 - required information already exists in system memory or database
@@ -85,7 +84,7 @@ Do not skip directly to raw tool usage when Skills exist.
 
 # 3. SQLite Safety Rules
 
-When using `sqlite`:
+When inspecting SQLite databases (for example with the `sqlite3` CLI):
 
 ## 3.1 Schema Awareness
 Always inspect schema before querying.

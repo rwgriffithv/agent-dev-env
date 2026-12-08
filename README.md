@@ -72,7 +72,7 @@ agent-dev-env/
 | Dependency | Required | Purpose |
 |---|---|---|
 | **Docker** | Yes | Build and run containers. Setup scripts use it for deployment. |
-| **Ollama** | Yes | Local LLM inference. `setup-host.sh` can install it when passed `--install-ollama` (official install script). |
+| **Ollama** | Optional | Local LLM inference. Opt-in via `setup-host.sh --install-ollama` (official install script); see `TODO.md` for the default-provider decision. |
 | **VS Code** | Recommended | Dev Container support. Any Dev Container-compatible editor works. |
 
 ---
@@ -119,7 +119,7 @@ The setup and bootstrap processes are idempotent.
 > devcontainer, they will abort with a clear error message.
 >
 > Devcontainer initialization is handled by the `postCreateCommand` defined in
-> `.devcontainer/devcontainer.json`, which runs `configure.sh` on container start.
+> `.devcontainer/base/devcontainer.json`, which runs `configure.sh` on container start.
 
 ---
 

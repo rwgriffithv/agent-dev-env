@@ -49,16 +49,6 @@
         "--config",
         "__WORKSPACE__/agent-dev-env/.devcontainer/base/playwright-mcp.json"
       ]
-    },
-    "sqlite": {
-      "type": "local",
-      "command": [
-        "npx",
-        "-y",
-        "@mokei/mcp-sqlite@0.16.2",
-        "--db",
-        "__WORKSPACE__/data/app/sqlite/dev.db"
-      ]
     }
   },
   "permission": {
