@@ -70,16 +70,15 @@ When working:
    feature work, debugging, refactoring, documentation, review/audit.
 
 2. Identify target and scope:
-   - parent project
-   - submodule
-   - temporary untracked work (e.g. scripts in `/tmp/opencode/`)
+   - parent project, inside its repository working tree
+   - submodules, inside their repository working trees
+   - temporary work, outside any repository
 
 3. Select relevant rules:
-   - use `agent-dev-env/rules/` for infrastructure, general principles, and submodule tooling
+   - use `agent-dev-env/rules/` for infrastructure, general principles, and work on submodule files
    - use `rules/` for parent-project application work
-   - when work spans both, apply each set to the files it governs; neither justifies violating the other
-   - relax repository conventions (layout, docs, commits, tests) for throwaway work; safety, secrets, and destructive-operation rules always apply
-   - temporary means outside the repository; anything written into the tree is durable and meets full standards
+   - when work spans parent and submodules, apply each set to the files it governs; neither overrides the other
+   - relax repository conventions (layout, docs, commits, tests) for temporary work; safety, secrets, and destructive-operation rules always apply
 
 4. Apply only the selected rules.
 
