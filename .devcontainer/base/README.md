@@ -11,7 +11,7 @@ These files define the shared runtime that is bootstrapped into projects consumi
 | `devcontainer.json` | Defines the VS Code Dev Container configuration and runtime settings.                                         |
 | `Dockerfile`        | Builds the container image with the OpenCode CLI, ShellCheck, Chrome (for the Playwright MCP), and supporting dependencies. |
 | `configure.sh`      | Configures OpenCode inside the container after creation or content updates.                                   |
-| `opencode.json`     | Default OpenCode configuration, including model providers, MCP servers, permissions, and instruction sources. |
+| `opencode.json`     | OpenCode configuration: provider endpoints (no default model), MCP servers, permissions, and instruction sources. |
 | `playwright-mcp.json` | Playwright MCP browser settings: Chrome with its sandbox disabled, since containers cannot create the required namespaces. |
 
 ---
@@ -78,9 +78,11 @@ The base dev container is responsible for providing the shared runtime used by e
 * ShellCheck for static analysis of shell scripts
 * Google Chrome (stable) for the Playwright MCP
 * Playwright browser sync from each project's `@playwright/test` (run by `configure.sh`)
-* connectivity to a locally running Ollama instance
+* connectivity to a locally running Ollama instance (models are user-supplied; none are bundled)
 * shared MCP server configuration
 * the default OpenCode runtime configuration
+
+The base container does not select a default model or download local models. Remote models are chosen in the OpenCode CLI; local Ollama models are opt-in and documented in the toolkit README.
 
 Agent behavior is defined elsewhere in the `agent-dev-env` toolkit through the `rules/`, `skills/`, and `AGENTS.md` resources, which are linked into the consuming project during the bootstrap process.
 

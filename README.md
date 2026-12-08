@@ -72,7 +72,7 @@ agent-dev-env/
 | Dependency | Required | Purpose |
 |---|---|---|
 | **Docker** | Yes | Build and run containers. Setup scripts use it for deployment. |
-| **Ollama** | Optional | Local LLM inference. Opt-in via `setup-host.sh --install-ollama` (official install script); see `TODO.md` for the default-provider decision. |
+| **Ollama** | Optional | Local LLM inference. Opt-in via `setup-host.sh --install-ollama`; no models are downloaded. See [Local Ollama Models](#local-ollama-models-optional). |
 | **VS Code** | Recommended | Dev Container support. Any Dev Container-compatible editor works. |
 
 ---
@@ -96,7 +96,7 @@ Create/update the `.env` file in your project root if your project needs one. `a
 Setup host dependencies and bootstrap the parent repository (run on host, not in devcontainer):
 
 ```bash
-./agent-dev-env/scripts/setup-host.sh --install-ollama --pull-models   # optional flags
+./agent-dev-env/scripts/setup-host.sh   # add --install-ollama for optional local inference
 ./web-deploy-env/scripts/bootstrap.sh   # builds the default base images (required by devcontainer)
 ./agent-dev-env/scripts/bootstrap.sh
 
@@ -114,12 +114,52 @@ The setup and bootstrap processes are idempotent.
 - Dev Containers CLI >= 0.92.0 is recommended; older versions print a benign `InvalidDefaultArgInFrom` warning while building their own `updateUID.Dockerfile`.
 
 > **Important:** These scripts run on the **host machine**, not inside a devcontainer.
-> They install system packages, configure Ollama, pull models, and set up project symlinks —
+> They install system packages, optionally install/configure Ollama, and set up project symlinks —
 > all operations that belong on the host. If you attempt to run them inside a
 > devcontainer, they will abort with a clear error message.
 >
 > Devcontainer initialization is handled by the `postCreateCommand` defined in
 > `.devcontainer/base/devcontainer.json`, which runs `configure.sh` on container start.
+
+---
+
+# Local Ollama Models (Optional)
+
+`agent-dev-env` does not select a default model and does not download local models. Remote models are chosen in the OpenCode CLI; local inference is entirely opt-in.
+
+To use Ollama:
+
+1. Install and configure Ollama on the host (optional):
+
+   ```bash
+   ./agent-dev-env/scripts/setup-host.sh --install-ollama
+   ```
+
+   On systemd hosts this sets `OLLAMA_HOST=0.0.0.0` so the devcontainer can reach the host at `host.docker.internal:11434`. The script never pulls models.
+
+2. Pull the model you want (example only):
+
+   ```bash
+   ollama pull qwen2.5-coder:7b
+   ```
+
+3. Register it under `providers.ollama.models` in your project's `opencode.json` (or the generated global config), then select it in the OpenCode model picker:
+
+   ```json
+   {
+     "providers": {
+       "ollama": {
+         "models": {
+           "qwen2.5-coder:7b": { "name": "Qwen 2.5 Coder 7B" }
+         }
+       }
+     }
+   }
+   ```
+
+   The shared config already defines the Ollama provider endpoint, so you only add the model you pulled.
+
+See [`skills/local-ollama/SKILL.md`](skills/local-ollama/SKILL.md) for the full agent recipe and guardrails. Ollama has no authentication: never expose port `11434` publicly.
 
 ---
 
@@ -205,7 +245,7 @@ The devcontainer is designed for **trusted local development** and does **not** 
 
 - **No Docker socket** (`/var/run/docker.sock`): not mounted, so the container cannot control the host Docker daemon. If a project truly needs in-container Docker, add the CLI and map the host Docker group deliberately, and treat the container as host-root.
 - **Host gateway** (`host.docker.internal:host-gateway`): lets the container reach host services such as Ollama on `11434`. Do not expose untrusted workloads with this route available.
-- **Ollama exposure** (local development only): `setup-host.sh` sets `OLLAMA_HOST=0.0.0.0` so devcontainers can reach the host at `11434`. Ollama has **no authentication**; never expose it to the public internet or through a tunnel/reverse proxy. Restrict port `11434` with a host firewall (allow only your LAN and the Docker bridge) or bind it to a specific bridge/host-gateway address when your setup permits.
+- **Ollama exposure** (local development only): with `--install-ollama`, `setup-host.sh` sets `OLLAMA_HOST=0.0.0.0` so devcontainers can reach the host at `11434`. Ollama has **no authentication**; never expose it to the public internet or through a tunnel/reverse proxy. Restrict port `11434` with a host firewall (allow only your LAN and the Docker bridge) or bind it to a specific bridge/host-gateway address when your setup permits.
 - **Secrets** (tunnel tokens): injected via `.env`/environment variables. `.env` is gitignored; never commit it or bake secrets into images.
 - **Deployed services** expose only the app behind Caddy/Cloudflare; health endpoints stay on Caddy localhost (see `web-deploy-env`).
 

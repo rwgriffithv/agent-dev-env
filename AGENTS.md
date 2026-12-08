@@ -58,7 +58,8 @@ Rules must never assume application structure or business logic.
 ## Dev Container (`.devcontainer/`)
 
 - Provide a reproducible runtime environment
-- Support OpenCode + Ollama workflows
+- Support OpenCode, with optional local Ollama workflows
+- Keep model choice user-owned: no default model and no automatic model downloads
 - Include necessary tooling for MCP servers and browser automation
 - Remain framework-agnostic
 
