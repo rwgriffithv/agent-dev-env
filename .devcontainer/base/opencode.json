@@ -41,41 +41,41 @@
     "agent-dev-env/rules/rules.md"
   ],
   "mcp": {
-    "web-fetch": {
-      "type": "local",
-      "command": [
-        "npx",
-        "-y",
-        "mcp-server-fetch-typescript@0.1.1"
-      ]
-    },
-    "memory": {
-      "type": "local",
-      "command": [
-        "npx",
-        "-y",
-        "@modelcontextprotocol/server-memory@2.2.2"
-      ]
-    },
-    "playwright": {
-      "type": "local",
-      "command": [
-        "npx",
-        "-y",
-        "@playwright/mcp@0.0.86",
-        "--headless",
-        "--config",
-        "__WORKSPACE__/agent-dev-env/.devcontainer/base/playwright-mcp.json"
-      ]
+    "servers": {
+      "web-fetch": {
+        "type": "local",
+        "command": [
+          "npx",
+          "-y",
+          "mcp-server-fetch-typescript@0.1.1"
+        ]
+      },
+      "memory": {
+        "type": "local",
+        "command": [
+          "npx",
+          "-y",
+          "@modelcontextprotocol/server-memory@2.2.2"
+        ]
+      },
+      "playwright": {
+        "type": "local",
+        "command": [
+          "npx",
+          "-y",
+          "@playwright/mcp@0.0.86",
+          "--headless",
+          "--config",
+          "__WORKSPACE__/agent-dev-env/.devcontainer/base/playwright-mcp.json"
+        ]
+      }
     }
   },
-  "permission": {
-    "bash": {
-      "*": "ask"
-    },
-    "git": {
-      "*": "ask"
-    },
-    "*": "allow"
-  }
+  "permissions": [
+    {
+      "action": "shell",
+      "resource": "*",
+      "effect": "ask"
+    }
+  ]
 }
