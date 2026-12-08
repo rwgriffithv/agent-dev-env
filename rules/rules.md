@@ -72,11 +72,17 @@ When working:
    - debugging
    - refactoring
 
-2. Select relevant rules:
+2. Identify target and scope:
+   - parent project
+   - submodule
+   - temporary untracked work (e.g. scripts in `/tmp/opencode/`)
+
+3. Select relevant rules:
    - use `agent-dev-env/rules/` for infrastructure, general principles, and submodule tooling tasks
    - use `rules/` for parent project application specific tasks
+   - relax constraints for temporary untracked work
 
-3. Ignore unrelated rules for the current task
+4. Ignore unrelated rules for the current task
 
 ---
 
