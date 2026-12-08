@@ -41,7 +41,8 @@ Stable and reusable across projects.
 - project-specific constraints
 - domain or application logic
 
-These take precedence over shared rules when applicable.
+These take precedence over shared rules for files the project owns. They do not
+override submodule-owned behavior; apply the submodule's own rules to its files.
 
 ---
 
@@ -65,12 +66,8 @@ Only apply relevant rules for the task at hand.
 
 When working:
 
-1. Identify task type:
-   - automation / scripting
-   - architecture / design
-   - feature work
-   - debugging
-   - refactoring
+1. Identify task type (for example): automation/scripting, architecture/design,
+   feature work, debugging, refactoring, documentation, review/audit.
 
 2. Identify target and scope:
    - parent project
@@ -78,11 +75,13 @@ When working:
    - temporary untracked work (e.g. scripts in `/tmp/opencode/`)
 
 3. Select relevant rules:
-   - use `agent-dev-env/rules/` for infrastructure, general principles, and submodule tooling tasks
-   - use `rules/` for parent project application specific tasks
-   - relax constraints for temporary untracked work
+   - use `agent-dev-env/rules/` for infrastructure, general principles, and submodule tooling
+   - use `rules/` for parent-project application work
+   - when work spans both, apply each set to the files it governs; neither justifies violating the other
+   - relax repository conventions (layout, docs, commits, tests) for throwaway work; safety, secrets, and destructive-operation rules always apply
+   - temporary means outside the repository; anything written into the tree is durable and meets full standards
 
-4. Ignore unrelated rules for the current task
+4. Apply only the selected rules.
 
 ---
 
