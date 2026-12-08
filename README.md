@@ -245,7 +245,7 @@ The devcontainer is designed for **trusted local development** and does **not** 
 
 - **No Docker socket** (`/var/run/docker.sock`): not mounted, so the container cannot control the host Docker daemon. If a project truly needs in-container Docker, add the CLI and map the host Docker group deliberately, and treat the container as host-root.
 - **Host gateway** (`host.docker.internal:host-gateway`): lets the container reach host services such as Ollama on `11434`. Do not expose untrusted workloads with this route available.
-- **Ollama exposure** (local development only): with `--install-ollama`, `setup-host.sh` sets `OLLAMA_HOST=0.0.0.0` so devcontainers can reach the host at `11434`. Ollama has **no authentication**; never expose it to the public internet or through a tunnel/reverse proxy. Restrict port `11434` with a host firewall (allow only your LAN and the Docker bridge) or bind it to a specific bridge/host-gateway address when your setup permits.
+- **Ollama exposure** (local development only): with `--install-ollama`, `setup-host.sh` sets `OLLAMA_HOST=0.0.0.0` on systemd hosts so devcontainers can reach the host at `11434`. Ollama has **no authentication**; never expose it to the public internet or through a tunnel/reverse proxy. Restrict port `11434` with a host firewall (allow only your LAN and the Docker bridge) or bind it to a specific bridge/host-gateway address when your setup permits.
 - **Secrets** (tunnel tokens): injected via `.env`/environment variables. `.env` is gitignored; never commit it or bake secrets into images.
 - **Deployed services** expose only the app behind Caddy/Cloudflare; health endpoints stay on Caddy localhost (see `web-deploy-env`).
 
