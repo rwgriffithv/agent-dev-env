@@ -1,6 +1,6 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  "provider": {
+  "providers": {
     "ollama": {
       "npm": "@ai-sdk/openai-compatible",
       "name": "Ollama (Local)",
@@ -16,6 +16,24 @@
           "name": "Qwen 2.5 Coder 3B"
         }
       }
+    },
+    "opencode": {
+      "models": {
+        "deepseek-v4.1-flash-free": {
+          "limit": {
+            "context": 380000,
+            "input": 360000,
+            "output": 32768
+          }
+        }
+      }
+    }
+  },
+  "compaction": {
+    "auto": true,
+    "buffer": "10%",
+    "keep": {
+      "tokens": 15000
     }
   },
   "instructions": [
