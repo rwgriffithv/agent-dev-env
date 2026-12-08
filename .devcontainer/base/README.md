@@ -67,6 +67,15 @@ The devcontainer bind-mounts `${localWorkspaceFolder}/.opencode-state` onto the 
 - OpenCode configuration (`~/.config/opencode`) is intentionally not persisted: `configure.sh` owns it and regenerates it from the toolkit defaults.
 - The image pre-creates both XDG parents and owns them as `developer`, so a missing mount never leaves root-owned directories behind.
 
+### Permission policy
+
+`opencode.json` allows shell commands by default and layers a short blacklist on top, so routine work runs without prompts:
+
+- **Denied:** `sudo`, `su`, `mkfs*`, `dd`, `mount`, `umount`, `shutdown`, `reboot`, `git push --force*`, `git push -f`, and edits under `.git/`.
+- **Ask:** `git push`, `ssh`, and `scp`, which affect remotes or other hosts.
+
+This is an accident guard, not a security boundary. Shell matching is literal glob text, so flag reordering or alternate binaries can bypass a rule; the container itself is unprivileged with no Docker socket. Saved "Allow always" approvals from the client remain project-scoped and cannot override a deny.
+
 ---
 
 ## Responsibilities

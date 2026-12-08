@@ -65,9 +65,74 @@
   },
   "permissions": [
     {
+      "action": "edit",
+      "resource": ".git/*",
+      "effect": "deny"
+    },
+    {
       "action": "shell",
-      "resource": "*",
+      "resource": "sudo *",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "su *",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "mkfs*",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "dd *",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "mount *",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "umount *",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "shutdown *",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "reboot *",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "git push *",
       "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "ssh *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "scp *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "git push --force*",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "git push -f *",
+      "effect": "deny"
     }
   ]
 }
