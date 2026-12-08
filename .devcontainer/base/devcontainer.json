@@ -19,12 +19,5 @@
   "runArgs": [
     "--add-host=host.docker.internal:host-gateway"
   ],
-  "postCreateCommand": "bash ${containerWorkspaceFolder}/agent-dev-env/.devcontainer/base/configure.sh",
-  "customizations": {
-    "vscode": {
-      "extensions": [
-        "Continue.continue"
-      ]
-    }
-  }
+  "postCreateCommand": "bash ${containerWorkspaceFolder}/agent-dev-env/.devcontainer/base/configure.sh"
 }
