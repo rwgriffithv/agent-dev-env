@@ -7,14 +7,6 @@
       "options": {
         "baseURL": "http://host.docker.internal:11434/v1",
         "apiKey": "ollama"
-      },
-      "models": {
-        "qwen2.5-coder:7b": {
-          "name": "Qwen 2.5 Coder 7B"
-        },
-        "qwen2.5-coder:3b": {
-          "name": "Qwen 2.5 Coder 3B"
-        }
       }
     },
     "opencode": {

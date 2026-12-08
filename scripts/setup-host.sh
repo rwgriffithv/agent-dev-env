@@ -57,7 +57,6 @@ load_env "${PROJECT_DIR}/.env"
 
 FORCE_OVERWRITE=false
 INSTALL_OLLAMA=false
-PULL_MODELS=false
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --force)
@@ -67,22 +66,22 @@ while [[ $# -gt 0 ]]; do
         --install-ollama)
             INSTALL_OLLAMA=true
             ;;
-        --pull-models)
-            PULL_MODELS=true
-            ;;
         -h|--help)
             cat <<EOF
 Usage: setup-host.sh [options]
 
 Options:
-  --force           Re-apply config and re-pull selected models
-  --install-ollama  Install Ollama if missing (uses official install script)
-  --pull-models     Pull default local models after Ollama is ready
+  --force           Re-apply configuration
+  --install-ollama  Install/configure Ollama for devcontainer access (optional)
   -h, --help        Show this help
 
 Notes:
   - Run on the host (not inside a devcontainer).
-  - Ollama install uses https://ollama.com/install.sh when --install-ollama is set.
+  - Ollama is optional. --install-ollama installs it with the official install
+    script and, on systemd hosts, configures OLLAMA_HOST=0.0.0.0 for devcontainer
+    access.
+  - No local models are downloaded. Pull the model you want yourself:
+    ollama pull <model>
 EOF
             exit 0
             ;;
@@ -155,68 +154,45 @@ elif [[ "$INSTALL_OLLAMA" == true ]]; then
     curl -fsSL https://ollama.com/install.sh | sh
     changed=true
 else
-    warn "Ollama not installed. Re-run with --install-ollama to install it."
+    info "Ollama not installed (optional). Re-run with --install-ollama for local models."
 fi
 
-# Configure Ollama service (systemd-based hosts only)
-if command -v ollama >/dev/null && command -v systemctl >/dev/null 2>&1; then
-    OVERRIDE="/etc/systemd/system/ollama.service.d/override.conf"
-    if [ "$FORCE_OVERWRITE" = false ] && [[ -f "$OVERRIDE" ]] && grep -q 'OLLAMA_HOST=0.0.0.0' "$OVERRIDE"; then
-        success "Ollama configuration already correct."
+# Configure Ollama service only when the operator opted in. Ollama has no
+# authentication, so host-network exposure is never applied implicitly.
+if command -v ollama >/dev/null; then
+    if [[ "$INSTALL_OLLAMA" != true ]]; then
+        info "Ollama detected; pass --install-ollama to configure host access for the devcontainer."
+    elif ! command -v systemctl >/dev/null 2>&1; then
+        warn "systemctl not available; skipping Ollama service configuration. Ensure Ollama listens on 0.0.0.0 if needed."
     else
-        info "Configuring Ollama for network access..."
-        sudo mkdir -p /etc/systemd/system/ollama.service.d
-        # Ollama has no authentication. 0.0.0.0 is for local development only:
-        # never expose 11434 publicly; restrict it with a host firewall.
-        # Never silently discard operator-added settings: back up first.
-        if [[ -f "$OVERRIDE" ]]; then
-            backup="${OVERRIDE}.bak.$(date +%Y%m%d%H%M%S)"
-            sudo cp -a "$OVERRIDE" "$backup"
-            warn "Backed up existing Ollama override to $backup."
-        fi
-        cat <<EOF | sudo tee "$OVERRIDE" >/dev/null
+        OVERRIDE="/etc/systemd/system/ollama.service.d/override.conf"
+        if [ "$FORCE_OVERWRITE" = false ] && [[ -f "$OVERRIDE" ]] && grep -q 'OLLAMA_HOST=0.0.0.0' "$OVERRIDE"; then
+            success "Ollama configuration already correct."
+        else
+            info "Configuring Ollama for network access..."
+            sudo mkdir -p /etc/systemd/system/ollama.service.d
+            # Ollama has no authentication. 0.0.0.0 is for local development only:
+            # never expose 11434 publicly; restrict it with a host firewall.
+            # Never silently discard operator-added settings: back up first.
+            if [[ -f "$OVERRIDE" ]]; then
+                backup="${OVERRIDE}.bak.$(date +%Y%m%d%H%M%S)"
+                sudo cp -a "$OVERRIDE" "$backup"
+                warn "Backed up existing Ollama override to $backup."
+            fi
+            cat <<EOF | sudo tee "$OVERRIDE" >/dev/null
 [Service]
 Environment="OLLAMA_HOST=0.0.0.0"
 EOF
-        sudo systemctl daemon-reload
-        changed=true
+            sudo systemctl daemon-reload
+            changed=true
+        fi
+
+        if ! systemctl is-active --quiet ollama || [ "$changed" = true ]; then
+            info "Restarting Ollama service..."
+            sudo systemctl enable --now ollama
+            sudo systemctl restart ollama
+        fi
     fi
-
-    if ! systemctl is-active --quiet ollama || [ "$changed" = true ]; then
-        info "Restarting Ollama service..."
-        sudo systemctl enable --now ollama
-        sudo systemctl restart ollama
-    fi
-elif command -v ollama >/dev/null; then
-    warn "systemctl not available; skipping Ollama service configuration. Ensure Ollama listens on 0.0.0.0 if needed."
-fi
-
-# Wait for Ollama to be ready before pulling models
-if command -v ollama >/dev/null && [[ "$PULL_MODELS" == true ]]; then
-    info "Waiting for Ollama to be ready..."
-    for i in $(seq 1 30); do
-        if ollama list > /dev/null 2>&1; then
-            success "Ollama is ready."
-            break
-        fi
-        if [ "$i" -eq 30 ]; then
-            fail "Ollama did not become ready within 30 seconds."
-        fi
-        sleep 1
-    done
-
-    pull_model() {
-        local model="$1"
-        if [ "$FORCE_OVERWRITE" = false ] && grep -qxF "$model" < <(ollama list | awk '{print $1}'); then
-            success "$model already present."
-        else
-            info "Pulling $model..."
-            ollama pull "$model"
-        fi
-    }
-
-    pull_model qwen2.5-coder:7b
-    pull_model qwen2.5-coder:3b
 fi
 
 ########################################

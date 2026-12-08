@@ -72,8 +72,8 @@ fi
 if curl -fs http://host.docker.internal:11434/api/tags >/dev/null 2>&1; then
     OLLAMA_STATUS="✓ Connected"
 else
-    warn "Failed to reach Ollama API endpoints."
-    OLLAMA_STATUS="⚠ Unreachable"
+    info "Ollama not reachable (optional; local models are user-configured)."
+    OLLAMA_STATUS="– Not configured"
 fi
 
 ########################################
