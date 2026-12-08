@@ -25,7 +25,7 @@ Use this skill whenever you need external information, library documentation, or
 - **Constraint:** Do not fetch more than 3 distinct URLs. Filter to extract only technical patterns/syntax; ignore HTML/CSS bloat.
 
 ### Phase 3: Synthesis & Local Validation
-- Write a summary of findings.
+- Write a summary of findings. If it must survive the session, put it in `docs/tmp/` (see `agent-artifacts.md`); otherwise keep it in the response.
 - **Rule Cross-Reference:** Compare findings against `rules/`. If research conflicts with local standards, explicitly highlight the discrepancy.
 
 ### Phase 4: Knowledge Persistence

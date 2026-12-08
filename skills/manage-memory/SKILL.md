@@ -9,7 +9,8 @@ description: Manage the project Knowledge Graph; create associative links betwee
 - Curate high-level connections to speed up agent decision-making.
 
 ## When to use me
-- **Use Documentation (`docs/`)** for: Definitive technical specs, post-mortems, architectural blueprints, and human-readable onboarding guides.
+- **Use Documentation (`docs/`)** for: definitive technical specs, architecture decisions, and human-readable onboarding guides.
+- **Use `docs/tmp/`** for working material: plans, audits, post-mortems, and research notes (see `agent-artifacts.md`).
 - **Use Memory (Graph):** For connecting the dots. (e.g., "Note that this file affects that API," "This variable naming convention is related to that project rule," "We tried this fix and it failed").
 
 ## Execution Rules

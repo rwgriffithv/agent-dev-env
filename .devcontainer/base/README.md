@@ -69,7 +69,7 @@ The devcontainer bind-mounts `${localWorkspaceFolder}/.opencode-state` onto the 
 
 ### Scratch directory
 
-The image creates `/tmp/opencode` with mode `0700`, owned by `developer`. Tooling and the agent use it for temporary files that should not live in the workspace; it is container-local and discarded on rebuild.
+The image creates `/tmp/opencode` with mode `0700`, owned by `developer`. Tooling and the agent use it for temporary files that should not live in the workspace; it is container-local and discarded on rebuild. See `rules/agent-artifacts.md` for the full policy on session state, scratch, and working documents.
 
 ### Permission policy
 

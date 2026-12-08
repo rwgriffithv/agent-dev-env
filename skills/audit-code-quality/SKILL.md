@@ -54,7 +54,7 @@ description: Proactive scan of a codebase for security, linting, architectural i
 - If an issue is "architectural" (e.g., deeply coupled components), do not fix it immediately. Use `architect-feature` to plan a refactor instead.
 
 ### Phase 5: Reporting (Replaces Memory)
-Create a formal report file:
+Create a formal report file (working material: it persists across rebuilds and is not published documentation):
 - **Path:** `docs/tmp/YYYY-MM-DD-audit-report.md`
 - **Required Template:**
   - **Scope:** Files/modules audited.

@@ -23,12 +23,12 @@ Use when a runtime failure, stack trace, or failing log needs root-cause analysi
     - **Go examples:** nil pointer dereference on an optional field, a data race on shared state, a goroutine/`defer` leak, channel deadlock, or context cancellation being ignored.
 
 ### Phase 3: Verification (The "Repro")
-- If the issue is complex, create a small reproduction script or if it is a webdev frontend issue use `playwright-ui-test` to trigger the specific error path.
+- If the issue is complex, create a small reproduction script in `/tmp/opencode/` (disposable scratch, discarded on rebuild) or, if it is a webdev frontend issue, use `playwright-ui-test` to trigger the specific error path.
 - **Go repros:** `go test -run TestName -count=1 ./pkg` (bypasses the test cache), `go test -race ./pkg` for concurrency bugs, `GOTRACEBACK=all ./server` for full goroutine dumps, `dlv test ./pkg -- -test.run TestName` for a debugger, and `go tool pprof` on a `-cpuprofile`/`-memprofile` when the symptom is load-related.
 - **Do not** attempt a fix until you have a reliable way to verify that the error occurs.
 
 ### Phase 4: Documentation (Replaces Memory)
-Instead of saving to memory, create a file:
+Instead of saving to memory, create a file (working material: it persists across rebuilds and is not published documentation):
 - **Path:** `docs/tmp/YYYY-MM-DD-[issue-summary]-post-mortem.md`
 - **Required Template:**
   - **Issue:** Summary of the bug.

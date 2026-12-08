@@ -22,19 +22,19 @@ Use before implementing a complex feature or refactor that needs a design, a pat
 - **Justification:** Write a 3-sentence justification for why this approach is better than the alternative.
 
 ### Phase 3: The Blueprint
-- Create a `docs/tmp/PLAN-<title>.md` file.
+- Create a `docs/tmp/PLAN-<title>.md` file (working material: it persists across rebuilds and is not published documentation).
 - Map out the files that need to be created or modified.
 - Load and list any rules that apply to this plan (starting from `agent-dev-env/rules/rules.md`).
 
 
 ### Phase 4: Approval
-- **Stop.** Present the `PLAN.md` to the user.
+- **Stop.** Present the `docs/tmp/PLAN-<title>.md` blueprint to the user.
 - **Requirement:** Do not generate code until the user approves the blueprint.
 
 
 ### Phase 5: Documentation (Replaces Memory)
-Instead of saving to memory, generate:
-- **Path:** `docs/architecture/YYYY-MM-DD-[feature-name].md`
+Keep the working plan in `docs/tmp/`; record the durable design separately:
+- **Path:** follow the project's documentation layout (for example, `docs/architecture/`) and `documentation-standards.md`.
 - **Required Template:**
   - **Context:** Why we are building this.
   - **Design Decisions:** Trade-offs and patterns used (e.g., Factory, Observer).

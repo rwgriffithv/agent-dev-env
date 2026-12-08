@@ -30,9 +30,7 @@ Use when the user asks to run a local model, configure Ollama with OpenCode, or 
    ```
    The toolkit's default provider already points at `http://host.docker.internal:11434/v1`; do not duplicate it.
 6. **Select it.** Use the OpenCode model picker, or set `model` to `ollama/<model>` in a project or global config. Confirm with a short prompt.
-
-## Guardrails
-- No model downloads in `setup-host.sh`, `bootstrap.sh`, or the devcontainer build.
-- Do not add a default `model` to the shared `opencode.json`.
-- Do not commit user-specific model choices to `agent-dev-env`.
-- If the user wants a different provider, leave the Ollama block alone and add their config separately.
+7. **No model downloads** in `setup-host.sh`, `bootstrap.sh`, or the devcontainer build.
+8. **No default model** in the shared `opencode.json`.
+9. **Do not commit user-specific model choices** to `agent-dev-env`.
+10. **Leave other providers alone.** If the user wants a different provider, keep the Ollama block and add their config separately.
