@@ -67,6 +67,10 @@ The devcontainer bind-mounts `${localWorkspaceFolder}/.opencode-state` onto the 
 - OpenCode configuration (`~/.config/opencode`) is intentionally not persisted: `configure.sh` owns it and regenerates it from the toolkit defaults.
 - The image pre-creates both XDG parents and owns them as `developer`, so a missing mount never leaves root-owned directories behind.
 
+### Scratch directory
+
+The image creates `/tmp/opencode` with mode `0700`, owned by `developer`. Tooling and the agent use it for temporary files that should not live in the workspace; it is container-local and discarded on rebuild.
+
 ### Permission policy
 
 `opencode.json` allows shell commands by default and layers a short blacklist on top, so routine work runs without prompts:

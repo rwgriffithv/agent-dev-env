@@ -94,6 +94,7 @@ RUN mkdir -p \
     && chown -R developer:developer \
     /workspaces \
     /home/developer/.config \
-    /home/developer/.local
+    /home/developer/.local \
+    && install -d -m 0700 -o developer -g developer /tmp/opencode
 
 USER developer
