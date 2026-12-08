@@ -35,7 +35,9 @@ Use before implementing a complex feature or refactor that needs a design, a pat
 ### Phase 5: Documentation (Replaces Memory)
 Keep the working plan in `docs/tmp/`; record the durable design separately:
 - **Path:** follow the project's documentation layout (for example, `docs/architecture/`) and `documentation-standards.md`.
+- **Filename:** `<kebab-case-feature>.md`; do not prefix it with a date. Record the date in the document header instead.
 - **Required Template:**
+  - **Date:** When the design was recorded.
   - **Context:** Why we are building this.
   - **Design Decisions:** Trade-offs and patterns used (e.g., Factory, Observer).
   - **Blueprint:** Links to relevant files in `app/`.
