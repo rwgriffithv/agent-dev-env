@@ -155,6 +155,39 @@ func TestSeedFailsWhenRenameCannotRevoke(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "revoke sessions") {
 		t.Fatalf("err = %v, want revoke-sessions error", err)
 	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if fake.users["sub-1"].Username != "old@example.com" {
+		t.Errorf("username = %q after failed revoke; want it unchanged", fake.users["sub-1"].Username)
+	}
+}
+
+func TestSeedRejectsBannedRenameWithoutMutating(t *testing.T) {
+	fake, server := newFakeAuthServer(t)
+	future := time.Now().Add(time.Hour).Unix()
+	fake.mu.Lock()
+	fake.users = map[string]*User{
+		"sub-1": {Sub: "sub-1", Username: "old@example.com", Name: "Remote Dev", IsActive: true, BannedUntil: &future},
+	}
+	fake.password = map[string]string{"old@example.com": "a-long-unique-password"}
+	fake.mu.Unlock()
+
+	err := SeedReconcile(context.Background(), seedClient(server.URL), SeedConfig{
+		Username: "new@example.com",
+		Password: "a-long-unique-password",
+		Name:     "Remote Dev",
+	}, testLogger())
+	if err == nil || !strings.Contains(err.Error(), "banned") {
+		t.Fatalf("err = %v, want banned error", err)
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if fake.users["sub-1"].Username != "old@example.com" {
+		t.Errorf("username = %q; a banned account must not be renamed", fake.users["sub-1"].Username)
+	}
+	if fake.revokeCalls["sub-1"] != 0 {
+		t.Errorf("revoke calls = %d; a banned account must not be revoked by seed", fake.revokeCalls["sub-1"])
+	}
 }
 
 func TestSeedRefusesAmbiguousAccounts(t *testing.T) {

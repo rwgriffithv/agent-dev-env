@@ -50,15 +50,19 @@ func SeedReconcile(ctx context.Context, client *Client, cfg SeedConfig, logger *
 			logger.Info("created remote-dev account", "username", created.Username)
 			return nil
 		case 1:
+			if err := bannedError(&all[0]); err != nil {
+				return err
+			}
+			// Revoke before the rename: a rename keeps the same sub, and if
+			// revocation failed after it, the next seed would see the new
+			// username already in place and never retry the revocation. That
+			// would leave an old refresh cookie able to continue the session.
+			if err := client.RevokeTokens(ctx, all[0].Sub); err != nil {
+				return fmt.Errorf("revoke sessions before renaming account %q: %w", all[0].Username, err)
+			}
 			renamed, err := client.RenameUser(ctx, all[0].Sub, cfg.Username)
 			if err != nil {
 				return fmt.Errorf("rename account %q: %w", all[0].Username, err)
-			}
-			// A rename keeps the same sub, so a browser holding a valid
-			// refresh cookie would otherwise continue the old session. Revoke
-			// now so any identity change forces a fresh login.
-			if err := client.RevokeTokens(ctx, renamed.Sub); err != nil {
-				return fmt.Errorf("revoke sessions after renaming account %q: %w", renamed.Username, err)
 			}
 			logger.Info("renamed remote-dev account; existing sessions were revoked", "from", all[0].Username, "to", renamed.Username)
 			user = renamed
@@ -76,9 +80,8 @@ func SeedReconcile(ctx context.Context, client *Client, cfg SeedConfig, logger *
 		}
 	}
 
-	if user.BannedUntil != nil && *user.BannedUntil > time.Now().Unix() {
-		until := time.Unix(*user.BannedUntil, 0).UTC().Format(time.RFC3339)
-		return fmt.Errorf("account %q is banned until %s; unban it deliberately before seeding", cfg.Username, until)
+	if err := bannedError(user); err != nil {
+		return err
 	}
 
 	if !user.IsActive {
@@ -98,6 +101,14 @@ func SeedReconcile(ctx context.Context, client *Client, cfg SeedConfig, logger *
 		logger.Info("remote-dev password already current", "username", user.Username)
 	}
 	return nil
+}
+
+func bannedError(user *User) error {
+	if user.BannedUntil == nil || *user.BannedUntil <= time.Now().Unix() {
+		return nil
+	}
+	until := time.Unix(*user.BannedUntil, 0).UTC().Format(time.RFC3339)
+	return fmt.Errorf("account %q is banned until %s; unban it deliberately before seeding", user.Username, until)
 }
 
 func describeUsers(users []User) string {
