@@ -158,8 +158,11 @@ $EDITOR .env.remote-dev      # change REMOTE_DEV_USERNAME and/or REMOTE_DEV_PASS
 The seed job is idempotent and reconciles the single account:
 
 - A changed **username** renames the existing account in place, preserving its
-  `sub` and the app's role assignments. It does not create a second account; if
-  auth contains more than one account, seed refuses with an error.
+  `sub` and the app's role assignments. It does not create a second account. If
+  the configured username is absent and auth holds more than one account, seed
+  refuses rather than guessing which one to rename. Extra accounts alongside
+  the configured one are warned about and left untouched; they cannot sign in
+  because the app only accepts `REMOTE_DEV_USERNAME`.
 - A changed **password** updates the hash and invalidates outstanding tokens.
 - `seed` then recreates the `remote-dev` app so the new username applies to the
   login gate immediately. Live connections drop; a changed password requires

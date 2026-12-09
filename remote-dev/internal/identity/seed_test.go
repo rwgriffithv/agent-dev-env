@@ -111,6 +111,31 @@ func TestSeedRefusesAmbiguousAccounts(t *testing.T) {
 	}
 }
 
+func TestSeedKeepsTheConfiguredAccountWithAnExtra(t *testing.T) {
+	fake, server := newFakeAuthServer(t)
+	fake.mu.Lock()
+	fake.users["sub-2"] = &User{Sub: "sub-2", Username: "other@example.com", Name: "Other", IsActive: true}
+	fake.password["other@example.com"] = "another-long-password"
+	fake.mu.Unlock()
+
+	err := SeedReconcile(context.Background(), seedClient(server.URL), SeedConfig{
+		Username: "dev@example.com",
+		Password: "a-long-unique-password",
+		Name:     "Remote Dev",
+	}, testLogger())
+	if err != nil {
+		t.Fatalf("SeedReconcile: %v", err)
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if fake.users["sub-1"].Username != "dev@example.com" {
+		t.Errorf("configured account renamed to %q", fake.users["sub-1"].Username)
+	}
+	if fake.users["sub-2"].Username != "other@example.com" {
+		t.Errorf("extra account changed to %q", fake.users["sub-2"].Username)
+	}
+}
+
 func TestSeedReactivatesInactiveAccount(t *testing.T) {
 	fake, server := newFakeAuthServer(t)
 	fake.mu.Lock()
