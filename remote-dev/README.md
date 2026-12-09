@@ -175,6 +175,34 @@ reconciles and the app reads the new configuration in the same start:
   A password changed directly through the auth management API while the app
   runs still ends live sessions at the next revalidation tick.
 
+#### Extra accounts left by an older seed
+
+The seed refuses to guess when `REMOTE_DEV_USERNAME` is absent and auth holds
+more than one active account, and the error lists them. An older seed or a
+manual test can leave an extra account. Remove the extra deliberately, then run
+`up` again:
+
+```bash
+set -a; . ./.env.remote-dev; set +a
+export REMOTE_DEV_WORKSPACE_DIR="$PWD"
+export REMOTE_DEV_AUTH_DATA_DIR="${REMOTE_DEV_AUTH_DATA_DIR:-$HOME/.local/share/agent-dev-env/remote-dev/auth}"
+
+compose() {
+  docker compose -f agent-dev-env/remote-dev/docker-compose.yml \
+    --project-directory "$PWD" --profile seed "$@"
+}
+
+# List active accounts: read "sub" and "username" from the JSON items.
+compose run --rm --entrypoint bash seed -c \
+  'curl -fsS -H "Authorization: Bearer $AUTH_API_TOKEN" \
+    "$AUTH_URL/auth/api/v1/users?limit=50"'
+
+# Soft-delete the extra sub; repeat with ?purge=true to remove it for good.
+compose run --rm -e SUB='<extra-sub>' --entrypoint bash seed -c \
+  'curl -fsS -X DELETE -H "Authorization: Bearer $AUTH_API_TOKEN" \
+    "$AUTH_URL/auth/api/v1/users/$SUB"'
+```
+
 ---
 
 ## Architecture
@@ -567,6 +595,7 @@ In **Chrome on Android** (not only desktop emulation), verify:
 | Tunnel URL returns 530/524 or intermittently times out while the stack is healthy | Cloudflare reached the edge but could not complete the request through the tunnel; the app logs stay silent because the request never arrives. Confirm the app locally (`./remote-dev.sh shell`, then `curl -m 5 -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/login`) and Caddy→app (`docker exec <caddy> wget -qO- -T 5 http://remote-dev:8080/login`). Restart the tunnel container (`docker restart <tunnel>`). If you opted into `REMOTE_DEV_TUNNEL_PROTOCOL=quic`, a wedged QUIC connection can cause this; remove the override and recreate the tunnel. On the default HTTP/2 path, check the tunnel and edge configuration instead. |
 | Cannot write the workspace | The container runs as UID 1000. Check `stat -c %u .`; a future `REMOTE_DEV_UID`/`GID` build arg is not implemented. |
 | Account says banned or soft-deleted | The seed refuses to launder a deliberate ban or deletion. Resolve it in auth deliberately. |
+| `up` says `auth has N accounts` | More than one active account exists and the configured name is absent. The error lists them; remove the extra deliberately with [Extra accounts](#extra-accounts-left-by-an-older-seed), then rerun `up`. |
 | `remote-dev.sh` refuses to run | It is host-only; unset `REMOTE_CONTAINERS`/`CODESPACES`. |
 | Playwright browsers are missing | The entrypoint sets `REMOTE_DEV_NO_PLAYWRIGHT=1` to avoid re-downloading on every recreate. Run `npx playwright install chromium` inside the shell when needed. |
 | OpenCode repeatedly says "Restarting service…" | Another container is sharing `~/.local/state/opencode` (the managed-service registration in `service.json`). Keep runtime state per-container; only `.opencode-state` data may be shared. |

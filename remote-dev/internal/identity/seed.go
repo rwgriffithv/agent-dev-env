@@ -63,7 +63,7 @@ func SeedReconcile(ctx context.Context, client *Client, cfg SeedConfig, logger *
 			logger.Info("renamed remote-dev account; existing sessions were revoked", "from", all[0].Username, "to", renamed.Username)
 			user = renamed
 		default:
-			return fmt.Errorf("auth has %d accounts; remote-dev seeds exactly one. Keep REMOTE_DEV_USERNAME at the existing account or purge the extra accounts deliberately", len(all))
+			return fmt.Errorf("auth has %d accounts (%s); remote-dev seeds exactly one. Soft-delete or purge the extra account deliberately, then rerun", len(all), describeUsers(all))
 		}
 	} else {
 		// An extra account can be left behind by an older seed that created a
@@ -98,6 +98,14 @@ func SeedReconcile(ctx context.Context, client *Client, cfg SeedConfig, logger *
 		logger.Info("remote-dev password already current", "username", user.Username)
 	}
 	return nil
+}
+
+func describeUsers(users []User) string {
+	labels := make([]string, 0, len(users))
+	for _, user := range users {
+		labels = append(labels, fmt.Sprintf("%s (%s)", user.Username, user.Sub))
+	}
+	return strings.Join(labels, ", ")
 }
 
 func findUser(users []User, username string) *User {

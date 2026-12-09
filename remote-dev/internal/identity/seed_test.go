@@ -171,6 +171,11 @@ func TestSeedRefusesAmbiguousAccounts(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "exactly one") {
 		t.Fatalf("err = %v, want ambiguous-accounts error", err)
 	}
+	for _, want := range []string{"dev@example.com", "other@example.com"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("err = %v, want it to list %q", err, want)
+		}
+	}
 }
 
 func TestSeedKeepsTheConfiguredAccountWithAnExtra(t *testing.T) {
