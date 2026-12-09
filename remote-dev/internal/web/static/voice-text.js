@@ -10,13 +10,16 @@
   var MAX_UTTERANCE_CHARS = 200;
 
   // SpeechStream turns one assistant message into speakable sentences. It
-  // buffers deltas by ordinal, strips markdown, skips fenced code, and emits
-  // prose through onSentence. It is deliberately free of browser state so the
-  // Node test can exercise it without a window.
+  // buffers deltas in arrival order, strips markdown, skips fenced code, and
+  // emits prose through onSentence. It is deliberately free of browser state
+  // so the Node test can exercise it without a window.
+  //
+  // OpenCode's `ordinal` is the text-part index, not a per-delta sequence:
+  // every delta for the same part carries the same ordinal. Deltas must
+  // therefore be appended, never deduplicated by ordinal.
   function SpeechStream(onSentence) {
     this.onSentence = typeof onSentence === 'function' ? onSentence : function () {};
-    this.next = 0;
-    this.parts = Object.create(null);
+    this.ordinal = -1;
     this.pending = '';
     this.chars = 0;
     this.truncated = false;
@@ -26,44 +29,18 @@
   }
 
   SpeechStream.prototype.delta = function (ordinal, text) {
-    if (typeof ordinal !== 'number' || typeof text !== 'string') {
+    if (typeof text !== 'string') {
       return;
     }
-    if (this.parts[ordinal] !== undefined) {
-      return;
+    // Track the part only for diagnostics; text is appended in arrival order.
+    if (typeof ordinal === 'number') {
+      this.ordinal = ordinal;
     }
-    this.parts[ordinal] = text;
-    this.drain();
+    this.feed(text);
   };
 
   SpeechStream.prototype.end = function () {
-    this.drain();
     this.extract(true);
-  };
-
-  // Deliver deltas in order. A missing ordinal means the stream was joined
-  // mid-message, so advance to the lowest buffered ordinal instead of waiting
-  // forever for text that was emitted before the subscription.
-  SpeechStream.prototype.drain = function () {
-    for (;;) {
-      if (this.parts[this.next] === undefined) {
-        var lowest = -1;
-        for (var key in this.parts) {
-          var ordinal = parseInt(key, 10);
-          if (ordinal >= this.next && (lowest === -1 || ordinal < lowest)) {
-            lowest = ordinal;
-          }
-        }
-        if (lowest === -1) {
-          return;
-        }
-        this.next = lowest;
-      }
-      var chunk = this.parts[this.next];
-      delete this.parts[this.next];
-      this.next += 1;
-      this.feed(chunk);
-    }
   };
 
   SpeechStream.prototype.feed = function (chunk) {

@@ -62,7 +62,9 @@ type Event struct {
 	Data json.RawMessage `json:"data"`
 }
 
-// TextDelta is the payload of session.text.delta.
+// TextDelta is the payload of session.text.delta. Ordinal is the text-part
+// index, not a per-delta sequence: every delta for one part repeats the same
+// ordinal and must be appended in arrival order.
 type TextDelta struct {
 	SessionID string `json:"sessionID"`
 	MessageID string `json:"assistantMessageID"`

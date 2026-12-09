@@ -44,26 +44,28 @@ test('SpeechStream handles four-backtick fences', () => {
   assert.deepEqual(spoken, ['Before', 'After.']);
 });
 
-test('SpeechStream orders deltas and ignores duplicates', () => {
+test('SpeechStream appends every delta of one text part', () => {
+  // OpenCode's ordinal is the text-part index; all deltas of a part share it.
   const { spoken, stream } = collect();
   stream.delta(0, 'Hello');
-  stream.delta(1, ' world.');
-  stream.delta(1, ' world.');
+  stream.delta(0, ' world');
+  stream.delta(0, '. More text.');
   stream.end();
-  assert.deepEqual(spoken, ['Hello world.']);
+  assert.deepEqual(spoken, ['Hello world.', 'More text.']);
 });
 
-test('SpeechStream resumes mid-message from the first buffered ordinal', () => {
+test('SpeechStream speaks a mid-message delta without waiting for ordinal 0', () => {
   const { spoken, stream } = collect();
-  stream.delta(5, 'Resumed here.');
+  stream.delta(5, 'Resumed here. ');
+  stream.delta(5, 'And more.');
   stream.end();
-  assert.deepEqual(spoken, ['Resumed here.']);
+  assert.deepEqual(spoken, ['Resumed here.', 'And more.']);
 });
 
 test('SpeechStream splits sentences across deltas', () => {
   const { spoken, stream } = collect();
   stream.delta(0, 'One. Two');
-  stream.delta(1, ' three. Four.');
+  stream.delta(0, ' three. Four.');
   stream.end();
   assert.deepEqual(spoken, ['One.', 'Two three.', 'Four.']);
 });

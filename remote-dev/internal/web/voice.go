@@ -30,9 +30,9 @@ type VoiceSource interface {
 
 // voiceFrame is the SSE payload for one assistant text event. The browser only
 // needs deltas and a final flush marker; SessionID and MessageID let it keep
-// messages apart and ignore duplicates by ordinal. The upstream full text is
-// deliberately not relayed: speaking it would replay text emitted before the
-// user enabled voice.
+// messages apart, and Ordinal identifies the text part (deltas of one part
+// share it). The upstream full text is deliberately not relayed: speaking it
+// would replay text emitted before the user enabled voice.
 type voiceFrame struct {
 	Event     string `json:"event"`
 	SessionID string `json:"sessionID"`

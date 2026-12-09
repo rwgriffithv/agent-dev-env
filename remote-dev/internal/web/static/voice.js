@@ -170,6 +170,7 @@
   var speechReplays = 0;
   var speechGeneration = 0;
   var messages = Object.create(null);
+  var textFrames = 0;
   var voicesResolved = false;
   var preferredVoice = null;
 
@@ -512,6 +513,11 @@
     }
 
     if (frame.event === 'delta') {
+      textFrames += 1;
+      if (textFrames === 1 || textFrames % 10 === 0) {
+        debugLog('delta n=' + textFrames + ' ord=' + frame.ordinal +
+          ' len=' + (typeof frame.delta === 'string' ? frame.delta.length : 0));
+      }
       stream.delta(frame.ordinal, frame.delta);
       return;
     }
@@ -519,6 +525,7 @@
     if (frame.event === 'ended') {
       // Only flush the tail. ended.text is intentionally not spoken: it would
       // replay text emitted before voice was enabled.
+      debugLog('ended ord=' + frame.ordinal + ' frames=' + textFrames);
       stream.end();
       delete messages[key];
     }
@@ -542,6 +549,7 @@
     for (var index = 0; index < chunks.length; index += 1) {
       pushUtterance(chunks[index]);
     }
+    debugLog('sentence chars=' + text.length + ' queue=' + queue.length);
     pumpSpeech();
   }
 
