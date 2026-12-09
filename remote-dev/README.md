@@ -162,7 +162,8 @@ $EDITOR .env.remote-dev      # change REMOTE_DEV_USERNAME and/or REMOTE_DEV_PASS
 reconciles and the app reads the new configuration in the same start:
 
 - A changed **username** renames the existing account in place, preserving its
-  `sub` and the app's role assignments. It does not create a second account.
+  `sub` (and any downstream role assignments keyed by it). It does not create a
+  second account.
   The rename also revokes the account's tokens, so a browser holding the old
   session cookie must sign in again with the new name. If the configured
   username is absent and auth holds more than one account, the seed refuses

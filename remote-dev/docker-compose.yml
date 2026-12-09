@@ -204,7 +204,8 @@ services:
       start_period: 20s
 
   # One-shot account reconciliation. The only service that receives the
-  # password and management token; it exits before the long-running stack.
+  # password; only auth and this job receive the management token. It exits
+  # before the long-running stack.
   seed:
     profiles: ["seed"]
     image: "${REMOTE_DEV_IMAGE_REGISTRY:-local}/${REMOTE_DEV_PROJECT_NAME:?}-remote-dev:latest"
