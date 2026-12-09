@@ -464,7 +464,15 @@ containers. The remote stack does not start the app dev server.
 contains password hashes and session rows; it is outside the mounted workspace
 and disposable because the seed reconciles the account from
 `REMOTE_DEV_USERNAME` and `REMOTE_DEV_PASSWORD`. It is not part of
-`backup.sh`. To back it up manually:
+`backup.sh`.
+
+Deleting the directory is a **full auth reset**, not part of a normal rotation:
+change credentials with `down`, edit the env file, `up`. Delete it only to
+discard a broken or ambiguous account state (for example, extra accounts that
+make a rename refuse). The next `up` creates one account with a new `sub`, so
+any state keyed by the old `sub` is orphaned and all sessions are gone.
+
+To back it up manually:
 
 ```bash
 sqlite3 "$HOME/.local/share/agent-dev-env/remote-dev/auth/db/auth.db" \
