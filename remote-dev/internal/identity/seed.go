@@ -19,11 +19,11 @@ type SeedConfig struct {
 // deliberately not a general account manager: it refuses to launder a
 // deliberate ban or soft-delete, and it only touches the configured username.
 func SeedReconcile(ctx context.Context, client *Client, cfg SeedConfig, logger *slog.Logger) error {
-	active, err := client.ListUsers(ctx, cfg.Username, false)
+	active, _, err := client.ListUsers(ctx, cfg.Username, false)
 	if err != nil {
 		return fmt.Errorf("list active users: %w", err)
 	}
-	tombstones, err := client.ListUsers(ctx, cfg.Username, true)
+	tombstones, _, err := client.ListUsers(ctx, cfg.Username, true)
 	if err != nil {
 		return fmt.Errorf("list deleted users: %w", err)
 	}
@@ -37,11 +37,11 @@ func SeedReconcile(ctx context.Context, client *Client, cfg SeedConfig, logger *
 		// The deployment owns exactly one account. A new username means a
 		// rename, not a second account: creating one would leave the old
 		// credential valid and the new sub without its role assignments.
-		all, err := client.ListUsers(ctx, "", false)
+		all, total, err := client.ListUsers(ctx, "", false)
 		if err != nil {
 			return fmt.Errorf("list accounts: %w", err)
 		}
-		switch len(all) {
+		switch total {
 		case 0:
 			created, err := client.CreateUser(ctx, cfg.Username, cfg.Name, cfg.Password)
 			if err != nil {
@@ -67,16 +67,16 @@ func SeedReconcile(ctx context.Context, client *Client, cfg SeedConfig, logger *
 			logger.Info("renamed remote-dev account; existing sessions were revoked", "from", all[0].Username, "to", renamed.Username)
 			user = renamed
 		default:
-			return fmt.Errorf("auth has %d accounts (%s); remote-dev seeds exactly one. Soft-delete or purge the extra account deliberately, then rerun", len(all), describeUsers(all))
+			return fmt.Errorf("auth has %d accounts (%s); remote-dev seeds exactly one. Soft-delete or purge the extra account deliberately, then rerun", total, describeUsers(all, total))
 		}
 	} else {
 		// An extra account can be left behind by an older seed that created a
 		// new account on a username change. It cannot sign in because the app
 		// only accepts the configured username, but surface it for deliberate
 		// cleanup rather than hiding it.
-		all, listErr := client.ListUsers(ctx, "", false)
-		if listErr == nil && len(all) > 1 {
-			logger.Warn("auth has multiple accounts; the app only accepts the configured username", "accounts", len(all))
+		all, total, listErr := client.ListUsers(ctx, "", false)
+		if listErr == nil && total > 1 {
+			logger.Warn("auth has multiple accounts; the app only accepts the configured username", "accounts", total, "sample", describeUsers(all, total))
 		}
 	}
 
@@ -118,12 +118,16 @@ func bannedError(user *User) error {
 	return fmt.Errorf("account %q is banned until %s; unban it deliberately before seeding", user.Username, until)
 }
 
-func describeUsers(users []User) string {
+func describeUsers(users []User, total int) string {
 	labels := make([]string, 0, len(users))
 	for _, user := range users {
 		labels = append(labels, fmt.Sprintf("%s (%s)", user.Username, user.Sub))
 	}
-	return strings.Join(labels, ", ")
+	description := strings.Join(labels, ", ")
+	if total > len(users) {
+		description += fmt.Sprintf(", and %d more", total-len(users))
+	}
+	return description
 }
 
 func findUser(users []User, username string) *User {

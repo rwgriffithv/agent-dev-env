@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -147,7 +148,17 @@ func (f *fakeAuth) handler() http.Handler {
 				items = append(items, *user)
 			}
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": len(items)})
+		total := len(items)
+		limit := 50
+		if raw := r.URL.Query().Get("limit"); raw != "" {
+			if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 && parsed <= 200 {
+				limit = parsed
+			}
+		}
+		if limit < len(items) {
+			items = items[:limit]
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": total})
 	})
 	mux.HandleFunc("POST /auth/api/v1/users", func(w http.ResponseWriter, r *http.Request) {
 		if !f.requireManagement(w, r) {

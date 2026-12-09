@@ -2,6 +2,7 @@ package identity
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"strings"
@@ -208,6 +209,29 @@ func TestSeedRefusesAmbiguousAccounts(t *testing.T) {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("err = %v, want it to list %q", err, want)
 		}
+	}
+}
+
+func TestSeedReportsTheFullAccountCountBeyondThePage(t *testing.T) {
+	fake, server := newFakeAuthServer(t)
+	fake.mu.Lock()
+	fake.users = map[string]*User{}
+	for index := 0; index < 12; index++ {
+		sub := fmt.Sprintf("sub-%02d", index)
+		fake.users[sub] = &User{Sub: sub, Username: fmt.Sprintf("user%02d@example.com", index), IsActive: true}
+	}
+	fake.mu.Unlock()
+
+	err := SeedReconcile(context.Background(), seedClient(server.URL), SeedConfig{
+		Username: "new@example.com",
+		Password: "a-long-unique-password",
+		Name:     "Remote Dev",
+	}, testLogger())
+	if err == nil || !strings.Contains(err.Error(), "auth has 12 accounts") {
+		t.Fatalf("err = %v, want the full account count", err)
+	}
+	if !strings.Contains(err.Error(), "and 2 more") {
+		t.Errorf("err = %v, want the page remainder to be explicit", err)
 	}
 }
 

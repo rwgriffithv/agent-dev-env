@@ -243,23 +243,26 @@ func (c *Client) management(ctx context.Context, method, path string, body any) 
 	return c.do(ctx, method, path, body, map[string]string{"Authorization": "Bearer " + c.APIToken})
 }
 
-// ListUsers lists accounts filtered by username. deleted selects tombstones.
-func (c *Client) ListUsers(ctx context.Context, username string, deleted bool) ([]User, error) {
+// ListUsers lists a page of accounts filtered by username. deleted selects
+// tombstones. The returned total is the full match count, which can exceed the
+// page size; callers that need an exact count must use it instead of len(items).
+func (c *Client) ListUsers(ctx context.Context, username string, deleted bool) ([]User, int, error) {
 	path := "/auth/api/v1/users?username=" + url.QueryEscape(username) + "&limit=10"
 	if deleted {
 		path += "&deleted=true"
 	}
 	resp, err := c.management(ctx, http.MethodGet, path, nil)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	var payload struct {
 		Items []User `json:"items"`
+		Total int    `json:"total"`
 	}
 	if err := c.decode(resp, &payload); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	return payload.Items, nil
+	return payload.Items, payload.Total, nil
 }
 
 // CreateUser creates the seeded account.
