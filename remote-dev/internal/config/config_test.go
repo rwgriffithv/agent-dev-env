@@ -67,6 +67,22 @@ func TestLoadServeRejectsBadInput(t *testing.T) {
 	}
 }
 
+func TestLoadHealthcheck(t *testing.T) {
+	cfg, err := LoadHealthcheck(env(map[string]string{
+		"REMOTE_DEV_WORKDIR":      "/workspaces/project",
+		"REMOTE_DEV_TMUX_SESSION": "custom-session",
+	}))
+	if err != nil {
+		t.Fatalf("LoadHealthcheck: %v", err)
+	}
+	if cfg.TmuxSession != "custom-session" {
+		t.Errorf("TmuxSession = %q, want custom-session", cfg.TmuxSession)
+	}
+	if _, err := LoadHealthcheck(env(map[string]string{"REMOTE_DEV_TMUX_SESSION": "bad session"})); err == nil {
+		t.Fatal("expected invalid tmux session error")
+	}
+}
+
 func TestLoadSeed(t *testing.T) {
 	values := map[string]string{
 		"REMOTE_DEV_USERNAME": "dev@example.com",

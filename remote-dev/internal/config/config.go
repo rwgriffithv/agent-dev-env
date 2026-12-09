@@ -229,5 +229,12 @@ func LoadHealthcheck(getenv Getenv) (Config, error) {
 	if err := validateWorkdir(workdir); err != nil {
 		return Config{}, err
 	}
-	return Config{Workdir: workdir}, nil
+	// Load the same session name `serve` uses. Check ignores it today, but
+	// keeping the two configurations in sync stops a later backend check from
+	// silently validating a different session than the app runs.
+	tmuxSession := stringEnv(getenv, "REMOTE_DEV_TMUX_SESSION", DefaultTmuxSession)
+	if !sessionPattern.MatchString(tmuxSession) {
+		return Config{}, fmt.Errorf("REMOTE_DEV_TMUX_SESSION must be 1-64 characters of letters, digits, underscore, or hyphen")
+	}
+	return Config{Workdir: workdir, TmuxSession: tmuxSession}, nil
 }

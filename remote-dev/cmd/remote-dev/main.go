@@ -154,7 +154,7 @@ func runHealthcheck() {
 		fmt.Fprintln(os.Stderr, "remote-dev healthcheck:", err)
 		os.Exit(1)
 	}
-	backend := terminal.NewBackend(cfg.Workdir, config.DefaultTmuxSession)
+	backend := terminal.NewBackend(cfg.Workdir, cfg.TmuxSession)
 	if err := backend.Check(); err != nil {
 		fmt.Fprintln(os.Stderr, "remote-dev healthcheck:", err)
 		os.Exit(1)
