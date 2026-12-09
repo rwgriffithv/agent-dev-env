@@ -387,6 +387,19 @@ compose() {
     "${compose_cmd[@]}" "$@"
 }
 
+# Teardown and read-only commands must still run when a secret or identity
+# value was cleared after the stack started. Compose interpolates the whole
+# model even for `down`, `ps`, and `logs`; these placeholders satisfy the `:?`
+# guards without changing the project identity, which `-p` pins. `up` and
+# `seed` keep validating the real values first.
+allow_incomplete_env() {
+    export REMOTE_DEV_DOMAIN="${REMOTE_DEV_DOMAIN:-unconfigured.invalid}"
+    export REMOTE_DEV_TUNNEL_TOKEN="${REMOTE_DEV_TUNNEL_TOKEN:-unconfigured}"
+    export REMOTE_DEV_USERNAME="${REMOTE_DEV_USERNAME:-unconfigured}"
+    export REMOTE_DEV_AUTH_API_TOKEN="${REMOTE_DEV_AUTH_API_TOKEN:-unconfigured}"
+    export REMOTE_DEV_AUTH_SIGNING_SECRET="${REMOTE_DEV_AUTH_SIGNING_SECRET:-unconfigured}"
+}
+
 ########################################
 # Commands
 ########################################
@@ -451,6 +464,7 @@ cmd_down() {
     require_env_file
     validate_workspace_name
     check_docker
+    allow_incomplete_env
     compose down --remove-orphans
     success "Remote dev stopped. The workspace and auth data directory are untouched."
 }
@@ -477,6 +491,7 @@ cmd_logs() {
     require_env_file
     validate_workspace_name
     check_docker
+    allow_incomplete_env
     compose logs --tail="${REMOTE_DEV_LOG_TAIL:-200}" -f "$@"
 }
 
@@ -485,8 +500,10 @@ cmd_status() {
     require_env_file
     validate_workspace_name
     check_docker
+    local display_domain="${REMOTE_DEV_DOMAIN:-<unconfigured>}"
+    allow_incomplete_env
     compose ps
-    printf '\nURL: https://%s\n' "${REMOTE_DEV_DOMAIN:-<unconfigured>}"
+    printf '\nURL: https://%s\n' "$display_domain"
 }
 
 cmd_config() {
