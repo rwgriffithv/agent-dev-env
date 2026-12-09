@@ -250,13 +250,6 @@ validate_auth_data_dir() {
     if [[ "$resolved" == "$home" || "$home" == "$resolved"/* ]]; then
         fail "REMOTE_DEV_AUTH_DATA_DIR must be a dedicated directory, not HOME or one of its ancestors."
     fi
-    # Reject shared system roots themselves. A dedicated subdirectory (for
-    # example /tmp/remote-dev-auth) is fine; chmod 700 on /tmp or /home is not.
-    case "$resolved" in
-        /tmp|/var/tmp|/dev/shm|/run|/var/run|/usr|/etc|/var|/srv|/opt|/mnt|/media|/workspaces)
-            fail "REMOTE_DEV_AUTH_DATA_DIR must be a dedicated directory, not the shared path $resolved."
-            ;;
-    esac
 }
 
 check_docker() {
