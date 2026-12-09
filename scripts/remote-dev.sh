@@ -442,7 +442,7 @@ cmd_up() {
     info "Starting auth..."
     compose up -d auth
     wait_for_services 120 "${compose_cmd[@]}" ||
-        fail "Auth did not become healthy. Inspect with ./remote-dev.sh logs auth."
+        fail "Auth did not become healthy. Inspect with ./remote-dev.sh status and ./remote-dev.sh logs auth."
 
     info "Seeding the single remote-dev account..."
     compose --profile seed run --rm seed
@@ -450,7 +450,7 @@ cmd_up() {
     info "Starting the stack..."
     compose up -d
     wait_for_services 180 "${compose_cmd[@]}" ||
-        fail "The stack did not become healthy. Inspect with ./remote-dev.sh logs."
+        fail "The stack did not become healthy. Inspect with ./remote-dev.sh status and ./remote-dev.sh logs."
 
     success "Remote dev is running."
     printf '  %-14s %s\n' "URL:" "https://${REMOTE_DEV_DOMAIN}"
@@ -481,7 +481,7 @@ cmd_seed() {
     compose build auth remote-dev
     compose up -d auth
     wait_for_services 120 "${compose_cmd[@]}" ||
-        fail "Auth did not become healthy. Inspect with ./remote-dev.sh logs auth."
+        fail "Auth did not become healthy. Inspect with ./remote-dev.sh status and ./remote-dev.sh logs auth."
     compose --profile seed run --rm seed
     success "Seed complete. Changed passwords revoke existing sessions."
 }

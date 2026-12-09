@@ -82,8 +82,9 @@ incomplete configuration.
 
 `up` uses the shared `wait_for_services` helper from `web-deploy-env`, which
 polls `docker compose ps --all`; an exited or created service fails the wait
-instead of being hidden. The seed job runs with `run --rm`, so it is gone before
-the long-running stack is checked.
+instead of being hidden. On failure the message points at `status`, which shows
+the stopped container, and `logs`. The seed job runs with `run --rm`, so it is
+gone before the long-running stack is checked.
 
 ---
 
@@ -514,6 +515,7 @@ desktop emulation), verify:
 | `Base image` rebuilt but stack unchanged | `./remote-dev.sh up` rebuilds the derived image. |
 | Login says "temporarily unavailable" | `./remote-dev.sh logs auth`; confirm auth is healthy. |
 | Login works, terminal says unavailable | `./remote-dev.sh logs remote-dev`; confirm `tmux` is in the image and the workspace mount exists. |
+| `up` fails with a service not healthy, or a service exits right after start | `./remote-dev.sh status` lists stopped containers (`compose ps --all`), so an `exited` or `created` service is visible instead of hidden. Inspect it with `./remote-dev.sh logs <service>`. |
 | Tunnel hostname returns 502 | `./remote-dev.sh logs caddy tunnel`; confirm the dashboard service is `http://caddy:80`. |
 | Tunnel URL returns 530/524 or intermittently times out while the stack is healthy | Cloudflare reached the edge but could not complete the request through the tunnel; the app logs stay silent because the request never arrives. Confirm the app locally (`./remote-dev.sh shell`, then `curl -m 5 -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/login`) and Caddy→app (`docker exec <caddy> wget -qO- -T 5 http://remote-dev:8080/login`). Restart the tunnel container (`docker restart <tunnel>`). If you opted into `REMOTE_DEV_TUNNEL_PROTOCOL=quic`, a wedged QUIC connection can cause this; remove the override and recreate the tunnel. On the default HTTP/2 path, check the tunnel and edge configuration instead. |
 | Cannot write the workspace | The container runs as UID 1000. Check `stat -c %u .`; a future `REMOTE_DEV_UID`/`GID` build arg is not implemented. |
