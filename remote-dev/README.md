@@ -298,9 +298,9 @@ Disabling interface animations keeps the dialog and its text usable without
 that burst. Spinners and transitions inside the remote TUI are static as a
 result; the local devcontainer is unaffected.
 
-Test on a real Android device with current Chrome, not only emulation. The
-operator verification matrix is current Android Chrome; iPhone and older
-Android versions are out of scope for this deployment.
+Test in Chrome on a real Android device, not only emulation. Supported browsers
+are Chrome on desktop and Chrome on Android; there is no device matrix and other
+browsers are out of scope for this deployment.
 
 ---
 
@@ -424,14 +424,15 @@ runner. Those tests are JavaScript because the shipped helpers are browser
 JavaScript, and a Go copy could drift. CI and the devcontainer install Node, so
 the tests are required there; a minimal host without `node` on `PATH` skips them
 instead of failing. DOM, `speechSynthesis`, and the WebSocket transport have no
-automated browser fixture; they are covered only by manual testing on a current
-Android device (voice, IME, and mobile layout).
+automated browser fixture; they are covered only by manual testing in Chrome on
+desktop and Chrome on Android (voice, IME, and mobile layout).
 
 ### Manual verification (operator)
 
 Run these after `./remote-dev.sh up`, on the Docker host. They cover the parts
 that have no automated test: the Compose model, the pinned edge images, the live
-tunnel, and browser behavior on a real Android device.
+tunnel, and browser behavior. Supported browsers are **Chrome on desktop and
+Chrome on Android**; other browsers are out of scope.
 
 ```bash
 ./remote-dev.sh config          # Compose model, including the seed profile
@@ -482,8 +483,17 @@ tunnel, and browser behavior on a real Android device.
   `docker pull`) when a pin changes; the Compose/Dockerfile tags remain the
   source of truth.
 
-On a real **Android device with current Chrome** (not iPhone, and not only
-desktop emulation), verify:
+In **Chrome on desktop**, verify:
+
+1. Sign in over the public URL and open the shell.
+2. Resize the window; the terminal refits and the page stays usable.
+3. Paste into the shell and copy a selection.
+4. Toggle **Buffer**, type several lines, edit, and send; the text is sent once.
+5. Toggle **Voice**: accept the privacy prompt, dictate into the shell and the
+   OpenCode composer, hear assistant prose sentence by sentence, confirm tool
+   and reasoning output is silent, and toggle off to stop.
+
+In **Chrome on Android** (not only desktop emulation), verify:
 
 1. Sign in over the public URL and open the shell.
 2. Key bar: Ctrl/Alt are sticky; Esc, Tab, arrows, PgUp/PgDn, paste, and copy
