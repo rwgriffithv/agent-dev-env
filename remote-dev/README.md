@@ -139,9 +139,14 @@ long-lived tunnel connection can wedge on lossy or mobile/NAT paths, making the
 public URL intermittently unreachable while every container still reports
 healthy. Use QUIC only to test the faster transport.
 
-If you use local Ollama from the remote shell, add
-`extra_hosts: ["host.docker.internal:host-gateway"]` to the `remote-dev`
-service; the default stack does not add the host-gateway mapping.
+If you use local Ollama from the remote shell, `setup-host.sh --install-ollama`
+binds it to the Docker bridge gateway (the script prints the address, usually
+`172.17.0.1:11434`). The remote-dev stack does not add a host-gateway alias, so
+point the client at that bridge address. The shared OpenCode provider config
+uses `host.docker.internal`; the local devcontainer maps it, and in the remote
+shell you can either use the bridge address or add
+`extra_hosts: ["host.docker.internal:host-gateway"]` to the `remote-dev` service
+(it resolves to the same address and adds no exposure).
 
 ### Password rotation
 

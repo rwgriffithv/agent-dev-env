@@ -78,8 +78,9 @@ Options:
 Notes:
   - Run on the host (not inside a devcontainer).
   - Ollama is optional. --install-ollama installs it with the official install
-    script and, on systemd hosts, configures OLLAMA_HOST=0.0.0.0 for devcontainer
-    access.
+    script and, on systemd hosts, binds it to the Docker bridge gateway (for
+    example 172.17.0.1:11434) so containers can reach it without exposing it on
+    0.0.0.0 or the LAN.
   - No local models are downloaded. Pull the model you want yourself:
     ollama pull <model>
 EOF
@@ -157,40 +158,63 @@ else
     info "Ollama not installed (optional). Re-run with --install-ollama for local models."
 fi
 
+# The Docker bridge gateway is the address containers use to reach the host.
+# Binding Ollama there keeps it off 0.0.0.0 and off the LAN while remaining
+# reachable from devcontainers (the local devcontainer maps
+# host.docker.internal to this gateway). The address can change if Docker is
+# recreated, so the script prints the resolved value.
+ollama_bind_addr() {
+    local addr=""
+    addr="$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}' 2>/dev/null || true)"
+    if [[ "$addr" == "<no value>" ]]; then
+        addr=""
+    fi
+    if [[ -z "$addr" ]] && command -v ip >/dev/null 2>&1; then
+        addr="$(ip -4 -o addr show docker0 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -n1)"
+    fi
+    printf '%s' "$addr"
+}
+
 # Configure Ollama service only when the operator opted in. Ollama has no
 # authentication, so host-network exposure is never applied implicitly.
 if command -v ollama >/dev/null; then
     if [[ "$INSTALL_OLLAMA" != true ]]; then
         info "Ollama detected; pass --install-ollama to configure host access for the devcontainer."
     elif ! command -v systemctl >/dev/null 2>&1; then
-        warn "systemctl not available; skipping Ollama service configuration. Ensure Ollama listens on 0.0.0.0 if needed."
+        warn "systemctl not available; skipping Ollama service configuration. Bind Ollama to the Docker bridge gateway yourself (never 0.0.0.0)."
     else
-        OVERRIDE="/etc/systemd/system/ollama.service.d/override.conf"
-        if [ "$FORCE_OVERWRITE" = false ] && [[ -f "$OVERRIDE" ]] && grep -q 'OLLAMA_HOST=0.0.0.0' "$OVERRIDE"; then
-            success "Ollama configuration already correct."
+        OLLAMA_ADDR="$(ollama_bind_addr)"
+        if [[ -z "$OLLAMA_ADDR" ]]; then
+            warn "Could not determine the Docker bridge gateway; skipping Ollama service configuration."
         else
-            info "Configuring Ollama for network access..."
-            sudo mkdir -p /etc/systemd/system/ollama.service.d
-            # Ollama has no authentication. 0.0.0.0 is for local development only:
-            # never expose 11434 publicly; restrict it with a host firewall.
-            # Never silently discard operator-added settings: back up first.
-            if [[ -f "$OVERRIDE" ]]; then
-                backup="${OVERRIDE}.bak.$(date +%Y%m%d%H%M%S)"
-                sudo cp -a "$OVERRIDE" "$backup"
-                warn "Backed up existing Ollama override to $backup."
-            fi
-            cat <<EOF | sudo tee "$OVERRIDE" >/dev/null
+            OLLAMA_HOST_VALUE="${OLLAMA_ADDR}:11434"
+            OVERRIDE="/etc/systemd/system/ollama.service.d/override.conf"
+            if [ "$FORCE_OVERWRITE" = false ] && [[ -f "$OVERRIDE" ]] && grep -qF "OLLAMA_HOST=${OLLAMA_HOST_VALUE}" "$OVERRIDE"; then
+                success "Ollama configuration already correct (${OLLAMA_HOST_VALUE})."
+            else
+                info "Configuring Ollama to listen on the Docker bridge (${OLLAMA_HOST_VALUE})..."
+                sudo mkdir -p /etc/systemd/system/ollama.service.d
+                # Ollama has no authentication. The bridge address is reachable
+                # only from Docker networks, not the LAN. Never silently discard
+                # operator-added settings: back up first.
+                if [[ -f "$OVERRIDE" ]]; then
+                    backup="${OVERRIDE}.bak.$(date +%Y%m%d%H%M%S)"
+                    sudo cp -a "$OVERRIDE" "$backup"
+                    warn "Backed up existing Ollama override to $backup."
+                fi
+                cat <<EOF | sudo tee "$OVERRIDE" >/dev/null
 [Service]
-Environment="OLLAMA_HOST=0.0.0.0"
+Environment="OLLAMA_HOST=${OLLAMA_HOST_VALUE}"
 EOF
-            sudo systemctl daemon-reload
-            changed=true
-        fi
+                sudo systemctl daemon-reload
+                changed=true
+            fi
 
-        if ! systemctl is-active --quiet ollama || [ "$changed" = true ]; then
-            info "Restarting Ollama service..."
-            sudo systemctl enable --now ollama
-            sudo systemctl restart ollama
+            if ! systemctl is-active --quiet ollama || [ "$changed" = true ]; then
+                info "Restarting Ollama service..."
+                sudo systemctl enable --now ollama
+                sudo systemctl restart ollama
+            fi
         fi
     fi
 fi
