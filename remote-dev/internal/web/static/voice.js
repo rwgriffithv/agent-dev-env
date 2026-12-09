@@ -18,7 +18,8 @@
   }
   if (canSpeak && (!clientLogic || typeof clientLogic.utteranceTimeout !== 'function' ||
     typeof clientLogic.speechResumeOffset !== 'function' ||
-    typeof clientLogic.isSpeechInterruption !== 'function')) {
+    typeof clientLogic.isSpeechInterruption !== 'function' ||
+    typeof clientLogic.chooseVoice !== 'function')) {
     canSpeak = false;
   }
   if (!SpeechRecognition && !canSpeak) {
@@ -62,19 +63,79 @@
     }
   }
 
-  var debugEnabled = readPreference('rd-voice-debug') === '1';
+  var debugEnabled = readPreference('rd-voice-debug') === '1' || debugRequested();
+  var debugPanel = null;
 
-  // Debug logs carry lengths and error codes only, never transcript or
-  // assistant text. Enable with localStorage.setItem('rd-voice-debug', '1').
+  function debugRequested() {
+    try {
+      if ((window.location.search || '').indexOf('voice-debug') !== -1) {
+        return true;
+      }
+      return window.location.hash === '#voice-debug';
+    } catch (error) {
+      return false;
+    }
+  }
+
+  // Debug logs carry lengths, voice names, and error codes only, never
+  // transcript or assistant text. Enable with `?voice-debug=1` (also renders
+  // an on-screen panel, usable on a phone) or localStorage[rd-voice-debug]=1.
   function debugLog(message) {
     if (!debugEnabled) {
       return;
     }
+    var line = new Date().toISOString().slice(11, 23) + ' ' + message;
     try {
-      console.debug('[voice] ' + message);
+      console.debug('[voice] ' + line);
     } catch (error) {
-      // Console is unavailable; diagnostics are not essential.
+      // Console is unavailable; the panel still works.
     }
+    var panel = ensureDebugPanel();
+    if (!panel) {
+      return;
+    }
+    var entry = document.createElement('div');
+    entry.textContent = line;
+    panel.body.appendChild(entry);
+    while (panel.body.childNodes.length > 200) {
+      panel.body.removeChild(panel.body.firstChild);
+    }
+    panel.body.scrollTop = panel.body.scrollHeight;
+  }
+
+  function ensureDebugPanel() {
+    if (debugPanel) {
+      return debugPanel;
+    }
+    if (!document.body) {
+      return null;
+    }
+    var wrap = document.createElement('div');
+    wrap.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:2147483647;' +
+      'max-height:40vh;overflow:auto;background:rgba(0,0,0,.88);color:#9f9;' +
+      'font:10px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;padding:4px 6px;' +
+      'white-space:pre-wrap;';
+    var head = document.createElement('div');
+    head.style.cssText = 'display:flex;justify-content:space-between;gap:8px;color:#ddd;';
+    var title = document.createElement('span');
+    title.textContent = 'Voice debug';
+    var close = document.createElement('button');
+    close.type = 'button';
+    close.textContent = '\u00d7';
+    close.style.cssText = 'background:transparent;color:#ddd;border:1px solid #666;' +
+      'border-radius:3px;font:inherit;padding:0 6px;';
+    close.addEventListener('click', function () {
+      wrap.remove();
+      debugPanel = null;
+    });
+    head.appendChild(title);
+    head.appendChild(close);
+    var body = document.createElement('div');
+    wrap.appendChild(head);
+    wrap.appendChild(body);
+    document.body.appendChild(wrap);
+    debugPanel = { wrap: wrap, body: body };
+    return debugPanel;
   }
 
   function writePreference(key, value) {
@@ -90,6 +151,8 @@
   var wantListening = false;
   var listening = false;
   var pausedForSpeech = false;
+  var recognitionFailed = false;
+  var dictationNote = '';
   var restartTimer = 0;
   var recognition = null;
   var eventSource = null;
@@ -103,16 +166,20 @@
   var pendingSpeechStart = null;
   var utteranceFullText = '';
   var utteranceOffset = 0;
+  var utteranceBoundaries = 0;
   var speechReplays = 0;
   var speechGeneration = 0;
   var messages = Object.create(null);
+  var voicesResolved = false;
+  var preferredVoice = null;
 
   function updateUi() {
     toggle.setAttribute('aria-pressed', enabled ? 'true' : 'false');
     var title = 'Dictate into the terminal and read OpenCode replies';
     if (enabled) {
-      if (!SpeechRecognition) {
-        title = 'Reading OpenCode replies; dictation is unavailable in this browser';
+      if (!SpeechRecognition || recognitionFailed) {
+        title = 'Reading OpenCode replies; ' +
+          (dictationNote || 'dictation is unavailable in this browser');
       } else if (canSpeak && upstreamState === 'waiting') {
         title = 'Voice on; waiting for the OpenCode service';
       } else {
@@ -120,6 +187,7 @@
       }
     }
     toggle.title = title;
+    toggle.setAttribute('aria-label', title);
   }
 
   function enableVoice(userGesture) {
@@ -136,6 +204,8 @@
     userEnabled = userGesture;
     writePreference(STORAGE_KEY, '1');
     updateUi();
+    debugLog('enable stt=' + !!SpeechRecognition + ' tts=' + canSpeak +
+      ' android=' + /Android/i.test(navigator.userAgent || ''));
     if (canSpeak) {
       openEvents();
     }
@@ -152,6 +222,10 @@
     stopListening();
     cancelSpeech();
     closeEvents();
+    // Allow a later enable to retry after a transient recognition failure.
+    recognitionFailed = false;
+    dictationNote = '';
+    debugLog('disable');
     updateUi();
   }
 
@@ -203,22 +277,21 @@
     // from firing barge-in that would cancel the assistant mid-sentence.
 
     recognition.onerror = function (event) {
-      var fatal = event.error === 'not-allowed' || event.error === 'service-not-allowed' ||
-        event.error === 'audio-capture' || event.error === 'network' ||
-        event.error === 'language-not-supported';
+      var error = event && event.error ? event.error : '';
+      var fatal = error === 'not-allowed' || error === 'service-not-allowed' ||
+        error === 'audio-capture' || error === 'network' ||
+        error === 'language-not-supported';
       if (!fatal) {
+        debugLog('recognition error ' + (error || '(none)'));
         return;
       }
-      var message = 'Speech recognition is unavailable in this browser.';
-      if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
-        message = 'Microphone permission was denied. Enable it in your browser settings to dictate.';
-      } else if (event.error === 'network') {
-        message = 'Speech recognition needs a network connection in this browser.';
+      var message = 'dictation is unavailable in this browser';
+      if (error === 'not-allowed' || error === 'service-not-allowed') {
+        message = 'dictation needs microphone permission';
+      } else if (error === 'network') {
+        message = 'dictation needs a speech service this browser blocks';
       }
-      disableVoice();
-      if (userEnabled) {
-        window.alert(message);
-      }
+      failDictation(message);
     };
 
     recognition.onend = function () {
@@ -238,7 +311,7 @@
   }
 
   function startListening() {
-    if (!SpeechRecognition || !enabled || pausedForSpeech) {
+    if (!SpeechRecognition || !enabled || pausedForSpeech || recognitionFailed) {
       return;
     }
     wantListening = true;
@@ -249,18 +322,39 @@
     try {
       recognition.start();
       listening = true;
+      debugLog('recognition start');
     } catch (error) {
-      listening = false;
-      // A refused start usually means no user gesture or a permission
-      // problem; fall back to off rather than showing a pressed button that
-      // does nothing.
-      if (error && error.name === 'NotAllowedError') {
-        disableVoice();
-        if (userEnabled) {
-          window.alert('Microphone permission was denied. Enable it in your browser settings to dictate.');
-        }
+      // InvalidStateError means the engine is still running even though a
+      // previous stop() reported otherwise; keep the flag truthful.
+      if (error && error.name === 'InvalidStateError') {
+        listening = true;
+        return;
       }
+      listening = false;
+      if (error && error.name === 'NotAllowedError') {
+        failDictation('dictation needs microphone permission');
+        return;
+      }
+      debugLog('recognition start failed ' + (error && error.name ? error.name : 'error'));
     }
+  }
+
+  // failDictation keeps the Voice mode (and therefore TTS) on when only speech
+  // recognition is unavailable, e.g. Brave blocks the recognition service.
+  function failDictation(message) {
+    if (!canSpeak) {
+      disableVoice();
+      if (userEnabled) {
+        window.alert(message);
+      }
+      return;
+    }
+    recognitionFailed = true;
+    dictationNote = message;
+    wantListening = false;
+    stopListening();
+    debugLog('dictation off: ' + message);
+    updateUi();
   }
 
   function stopListening() {
@@ -359,10 +453,12 @@
       // New stream, new text. Drop any partial message buffers from before a
       // reconnect so stale deltas cannot be spliced together.
       messages = Object.create(null);
+      debugLog('stream open');
     };
     eventSource.onerror = function () {
       // EventSource reconnects on its own; keep the mode on.
       upstreamState = 'waiting';
+      debugLog('stream error');
       updateUi();
     };
     eventSource.addEventListener('status', function (event) {
@@ -372,6 +468,7 @@
       } catch (error) {
         upstreamState = '';
       }
+      debugLog('stream status=' + (upstreamState || 'unknown'));
       updateUi();
     });
     eventSource.addEventListener('text', function (event) {
@@ -473,6 +570,7 @@
     var generation = speechGeneration;
     utteranceFullText = text;
     utteranceOffset = 0;
+    utteranceBoundaries = 0;
     speechReplays = 0;
     speaking = true;
     clearResumeTimer();
@@ -513,25 +611,74 @@
   function buildUtterance(spoken, generation, base) {
     var utterance = new SpeechSynthesisUtterance(spoken);
     utterance.lang = navigator.language || 'en-US';
+    var voice = pickVoice();
+    if (voice) {
+      utterance.voice = voice;
+    }
+    utterance.onstart = function () {
+      if (generation === speechGeneration) {
+        debugLog('start chars=' + spoken.length + ' synth=' + synthState());
+      }
+    };
     // Re-arm on each word so the watchdog measures a stall, not the total
     // duration. Engines that never emit onboundary keep the generous fallback.
     utterance.onboundary = function (event) {
       if (generation === speechGeneration) {
+        utteranceBoundaries += 1;
         utteranceOffset = base + clientLogic.speechResumeOffset(
           spoken,
           event && event.charIndex,
           event && event.charLength
         );
+        if (utteranceBoundaries === 1 || utteranceBoundaries % 20 === 0) {
+          debugLog('boundary n=' + utteranceBoundaries + ' offset=' + utteranceOffset);
+        }
         armSpeechTimer(generation, spoken);
       }
     };
     utterance.onend = function () {
+      if (generation === speechGeneration) {
+        debugLog('end boundaries=' + utteranceBoundaries + ' offset=' +
+          utteranceOffset + '/' + utteranceFullText.length + ' synth=' + synthState());
+      }
       finishUtterance(generation);
     };
     utterance.onerror = function (event) {
       onSpeechError(event, generation, spoken, base);
     };
     return utterance;
+  }
+
+  function synthState() {
+    var synth = window.speechSynthesis;
+    if (!synth) {
+      return 'none';
+    }
+    return 'speaking=' + synth.speaking + ' pending=' + synth.pending +
+      ' paused=' + synth.paused;
+  }
+
+  // pickVoice resolves once getVoices() is non-empty. A local voice avoids
+  // Chrome's remote-voice truncation (roughly 15 s) and is usually steadier on
+  // Android; the browser default is used if no voice is available.
+  function pickVoice() {
+    if (voicesResolved) {
+      return preferredVoice;
+    }
+    if (!window.speechSynthesis || typeof window.speechSynthesis.getVoices !== 'function') {
+      voicesResolved = true;
+      return null;
+    }
+    var voices = window.speechSynthesis.getVoices();
+    if (!voices || voices.length === 0) {
+      return null;
+    }
+    voicesResolved = true;
+    preferredVoice = clientLogic.chooseVoice(voices, navigator.language || 'en-US');
+    debugLog('voice=' + (preferredVoice ? preferredVoice.name : 'default') +
+      ' local=' + (preferredVoice ? preferredVoice.localService : 'n/a') +
+      ' count=' + voices.length);
+    return preferredVoice;
   }
 
   function beginSpeech(generation, utterance) {
@@ -700,6 +847,18 @@
     resumeListeningAfterSpeech();
   }
 
+  if (canSpeak && window.speechSynthesis &&
+    typeof window.speechSynthesis.addEventListener === 'function') {
+    window.speechSynthesis.addEventListener('voiceschanged', function () {
+      voicesResolved = false;
+      preferredVoice = null;
+      debugLog('voices changed');
+    });
+  }
+
+  debugLog('init stt=' + !!SpeechRecognition + ' tts=' + canSpeak +
+    ' android=' + /Android/i.test(navigator.userAgent || '') +
+    ' debug=' + debugEnabled);
   updateUi();
   if (readPreference(STORAGE_KEY) === '1') {
     // Restore the user's choice. The browser may refuse to start the mic

@@ -185,12 +185,43 @@
       error === 'audio-busy' || error === 'synthesis-failed';
   }
 
+  // chooseVoice prefers a local (on-device) voice for the page language.
+  // Chrome's remote voices stop mid-utterance after roughly 15 s and are the
+  // common source of truncated speech. Returns null to use the browser default.
+  function chooseVoice(voices, lang) {
+    if (!Array.isArray(voices) || voices.length === 0) {
+      return null;
+    }
+    var wanted = String(lang || '').toLowerCase();
+    var base = wanted.split('-')[0];
+    var fallback = null;
+    for (var index = 0; index < voices.length; index += 1) {
+      var voice = voices[index];
+      if (!voice) {
+        continue;
+      }
+      var language = String(voice.lang || '').toLowerCase();
+      var matches = !base || !language || language.indexOf(base) === 0;
+      if (!matches) {
+        continue;
+      }
+      if (!fallback) {
+        fallback = voice;
+      }
+      if (voice.localService) {
+        return voice;
+      }
+    }
+    return fallback;
+  }
+
   RemoteDev.logic = {
     trimLastCodePoint: trimLastCodePoint,
     reduceFullBuffer: reduceFullBuffer,
     closeOutcome: closeOutcome,
     utteranceTimeout: utteranceTimeout,
     speechResumeOffset: speechResumeOffset,
-    isSpeechInterruption: isSpeechInterruption
+    isSpeechInterruption: isSpeechInterruption,
+    chooseVoice: chooseVoice
   };
 })();

@@ -342,7 +342,13 @@ the terminal degrades cleanly on unsupported browsers.
   sentences instead of restarting per sentence. Set
   `localStorage.setItem('rd-voice-debug', '1')` in the browser console for
   length and error-code logs; text is never logged. Nothing is stored or sent
-  back to OpenCode, and there is no backend enable flag.
+  back to OpenCode, and there is no backend enable flag. Load the page with
+  `?voice-debug=1` to show the same log in an on-screen panel (usable on a
+  phone). The client prefers a local TTS voice when one matches the page
+  language, because Chrome's remote voices truncate long utterances. If only
+  speech recognition is unavailable (for example, Brave blocks the recognition
+  service), the toggle stays on for TTS and the title says dictation is
+  unavailable instead of turning the mode off.
 
 ---
 
@@ -552,7 +558,8 @@ In **Chrome on Android** (not only desktop emulation), verify:
 | Android types text twice or re-inserts text after a reconnect | xterm.js keeps a hidden textarea for IME input. A pasted value or a long-press selection (its `contextmenu` path) can stay there and be committed later. The app cancels the default paste insertion, suppresses touch `contextmenu`, and clears the textarea on socket open/close; touch long-press selection and the Copy key are disabled. Reload once after upgrading. |
 | Tapping a Gboard/SwiftKey suggestion or typing fast reprints the current line | xterm.js 6.0.0 assumes its hidden textarea is append-only, so an IME word replacement re-sends the whole line. `app.js` now mirrors keyCode 229 edits and sends only the difference. Rebuild the remote-dev image and reload once; the fixed asset is content-hashed. |
 | Mobile typing feels laggy but desktop is fine | This is client-side: the DOM renderer, full-screen OpenCode redraws, IME event work, keyboard/resize churn, and mobile RTT. The server logs show no `write_error`; output flow control applies backpressure rather than disconnecting. Mobile disables cursor blink and lowers scrollback. The DOM renderer was kept after real-device testing; WebGL is deliberately not shipped. If lag returns, profile the client renderer and redraw volume before changing the server. |
-| Voice reads a few words, then goes silent or stops mid-sentence | The microphone session was still closing when TTS started, or the engine reported an interruption. The client now aborts recognition, waits for `onend`, and replays the unspoken tail from the last word boundary (bounded). It also keeps the mic off for 1.5 s between streamed sentences. Rebuild the image and reload once; enable `localStorage.setItem('rd-voice-debug','1')` for length/error-code logs (no text). |
+| Voice reads a few words, then goes silent or stops mid-sentence | Enable diagnostics with `?voice-debug=1` (or `localStorage.setItem('rd-voice-debug','1')`) and reload; the on-screen panel logs lengths, the selected voice, and error codes, never text. The client aborts recognition before speaking, waits for the session to close, replays the unspoken tail after an interruption, and prefers a local TTS voice. If the panel shows `speak` with no `start`/`end`/`error`, the Android TTS engine is dropping the utterance and the selected voice or engine is the next thing to change. |
+| Dictation says the speech service is unavailable (Brave, some Chromium builds) | Brave blocks Chrome's speech-recognition service, and some builds report `network`. The Voice toggle now keeps working for TTS and only disables dictation; the button title says dictation is unavailable. Use Chrome for dictation, or use the terminal keyboard. |
 | Voice stops when the phone screen locks or Chrome is backgrounded | Chrome on Android cancels synthesis and refuses `speak()` once the page is backgrounded; this is a browser limitation, not the app. Keep the page visible while listening. |
 
 ---

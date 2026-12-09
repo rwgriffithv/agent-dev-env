@@ -127,3 +127,23 @@ test('isSpeechInterruption treats engine cancellation as replayable', () => {
   assert.equal(logic.isSpeechInterruption(''), false);
   assert.equal(logic.isSpeechInterruption(undefined), false);
 });
+
+test('chooseVoice prefers a local voice for the page language', () => {
+  const voices = [
+    { name: 'remote en', lang: 'en-US', localService: false },
+    { name: 'local en', lang: 'en-GB', localService: true },
+    { name: 'local de', lang: 'de-DE', localService: true }
+  ];
+  assert.equal(logic.chooseVoice(voices, 'en-US').name, 'local en');
+});
+
+test('chooseVoice falls back to the first language match then null', () => {
+  const voices = [
+    { name: 'remote de', lang: 'de-DE', localService: false },
+    { name: 'remote en', lang: 'en-US', localService: false }
+  ];
+  assert.equal(logic.chooseVoice(voices, 'en-US').name, 'remote en');
+  assert.equal(logic.chooseVoice(voices, 'fr-FR'), null);
+  assert.equal(logic.chooseVoice([], 'en-US'), null);
+  assert.equal(logic.chooseVoice(null, 'en-US'), null);
+});
