@@ -16,7 +16,9 @@
     // a TTS stream the client cannot turn into utterances.
     canSpeak = false;
   }
-  if (canSpeak && (!clientLogic || typeof clientLogic.utteranceTimeout !== 'function')) {
+  if (canSpeak && (!clientLogic || typeof clientLogic.utteranceTimeout !== 'function' ||
+    typeof clientLogic.speechResumeOffset !== 'function' ||
+    typeof clientLogic.isSpeechInterruption !== 'function')) {
     canSpeak = false;
   }
   if (!SpeechRecognition && !canSpeak) {
@@ -40,6 +42,15 @@
   var MAX_UTTERANCE_TIMEOUT = 120000;
   var UTTERANCE_MS_PER_CHAR = 250;
   var MAX_MESSAGE_STREAMS = 64;
+  // Chrome on Android mutes or truncates synthesis that starts while the
+  // microphone session is still closing. Wait for recognition.onend, then let
+  // the audio route settle before speaking.
+  var RECOGNITION_STOP_FALLBACK_MS = 400;
+  var SPEECH_SETTLE_MS = 120;
+  // Do not restart the mic in the short gaps between streamed sentences.
+  var RESUME_GRACE_MS = 1500;
+  // Bound replays of an interrupted utterance so a broken engine cannot loop.
+  var MAX_SPEECH_REPLAYS = 4;
 
   // Storage is best-effort: private modes and policy can throw, and the
   // toggle must still be reachable.
@@ -48,6 +59,21 @@
       return window.localStorage.getItem(key);
     } catch (error) {
       return null;
+    }
+  }
+
+  var debugEnabled = readPreference('rd-voice-debug') === '1';
+
+  // Debug logs carry lengths and error codes only, never transcript or
+  // assistant text. Enable with localStorage.setItem('rd-voice-debug', '1').
+  function debugLog(message) {
+    if (!debugEnabled) {
+      return;
+    }
+    try {
+      console.debug('[voice] ' + message);
+    } catch (error) {
+      // Console is unavailable; diagnostics are not essential.
     }
   }
 
@@ -72,6 +98,12 @@
   var queuedChars = 0;
   var speaking = false;
   var speechTimer = 0;
+  var speechStartTimer = 0;
+  var resumeTimer = 0;
+  var pendingSpeechStart = null;
+  var utteranceFullText = '';
+  var utteranceOffset = 0;
+  var speechReplays = 0;
   var speechGeneration = 0;
   var messages = Object.create(null);
 
@@ -191,6 +223,11 @@
 
     recognition.onend = function () {
       listening = false;
+      if (pendingSpeechStart && enabled) {
+        // The microphone session is closed; start the queued utterance now.
+        startPendingSpeech();
+        return;
+      }
       if (!enabled || !wantListening || document.hidden || pausedForSpeech) {
         return;
       }
@@ -244,24 +281,34 @@
 
   // Pause recognition while TTS is speaking so the speaker output cannot echo
   // back into the mic or cancel playback. resumeListeningAfterSpeech restores
-  // the user's listening preference once the queue drains.
+  // the user's listening preference once the queue drains. abort() is used
+  // instead of stop(): on Chrome Android stop() may wait for a final result and
+  // keeps the microphone session (and audio focus) alive, which mutes the
+  // speech that starts next. Returns true when a stop was actually requested.
   function pauseListeningForSpeech() {
     if (!SpeechRecognition) {
-      return;
+      return false;
     }
     pausedForSpeech = true;
+    clearResumeTimer();
     if (restartTimer) {
       window.clearTimeout(restartTimer);
       restartTimer = 0;
     }
-    if (recognition && listening) {
+    var stopping = !!(recognition && listening);
+    if (stopping) {
       try {
-        recognition.stop();
+        if (typeof recognition.abort === 'function') {
+          recognition.abort();
+        } else {
+          recognition.stop();
+        }
       } catch (error) {
         // Already stopped.
       }
     }
     listening = false;
+    return stopping;
   }
 
   function resumeListeningAfterSpeech() {
@@ -424,29 +471,119 @@
     // from a finished utterance cannot re-arm or finish the next one.
     speechGeneration += 1;
     var generation = speechGeneration;
-    var utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = navigator.language || 'en-US';
+    utteranceFullText = text;
+    utteranceOffset = 0;
+    speechReplays = 0;
     speaking = true;
-    pauseListeningForSpeech();
-    armSpeechTimer(generation, text);
+    clearResumeTimer();
+    var stopping = pauseListeningForSpeech();
+    var utterance = buildUtterance(text, generation, 0);
+    pendingSpeechStart = function () {
+      beginSpeech(generation, utterance);
+    };
+    if (stopping) {
+      // recognition.onend starts the utterance when the microphone closes.
+      // The fallback covers engines that do not fire onend after abort().
+      clearSpeechStartTimer();
+      speechStartTimer = window.setTimeout(function () {
+        speechStartTimer = 0;
+        startPendingSpeech();
+      }, RECOGNITION_STOP_FALLBACK_MS);
+    } else {
+      startPendingSpeech();
+    }
+  }
+
+  // startPendingSpeech runs the queued start after a short settle delay so
+  // Android has released the recording audio route before TTS begins.
+  function startPendingSpeech() {
+    var start = pendingSpeechStart;
+    if (!start) {
+      return;
+    }
+    pendingSpeechStart = null;
+    clearSpeechStartTimer();
+    window.setTimeout(function () {
+      if (speaking) {
+        start();
+      }
+    }, SPEECH_SETTLE_MS);
+  }
+
+  function buildUtterance(spoken, generation, base) {
+    var utterance = new SpeechSynthesisUtterance(spoken);
+    utterance.lang = navigator.language || 'en-US';
     // Re-arm on each word so the watchdog measures a stall, not the total
     // duration. Engines that never emit onboundary keep the generous fallback.
-    utterance.onboundary = function () {
+    utterance.onboundary = function (event) {
       if (generation === speechGeneration) {
-        armSpeechTimer(generation, text);
+        utteranceOffset = base + clientLogic.speechResumeOffset(
+          spoken,
+          event && event.charIndex,
+          event && event.charLength
+        );
+        armSpeechTimer(generation, spoken);
       }
     };
     utterance.onend = function () {
       finishUtterance(generation);
     };
-    utterance.onerror = function () {
-      finishUtterance(generation);
+    utterance.onerror = function (event) {
+      onSpeechError(event, generation, spoken, base);
     };
+    return utterance;
+  }
+
+  function beginSpeech(generation, utterance) {
+    if (generation !== speechGeneration || !speaking) {
+      return;
+    }
+    clearSpeechTimer();
+    armSpeechTimer(generation, utteranceFullText);
+    debugLog('speak chars=' + utteranceFullText.length + ' replays=' + speechReplays);
     try {
       window.speechSynthesis.speak(utterance);
     } catch (error) {
       finishUtterance(generation);
     }
+  }
+
+  // onSpeechError replays the unspoken tail after an engine interruption.
+  // Chrome reports interruptions as interrupted/canceled and collapses other
+  // failures into synthesis-failed; treating those as completion is what cut
+  // long replies off after the first few words.
+  function onSpeechError(event, generation, spoken, base) {
+    if (generation !== speechGeneration) {
+      return;
+    }
+    var error = event && event.error ? event.error : '';
+    var progressed = utteranceOffset > base;
+    if (!clientLogic.isSpeechInterruption(error) ||
+      speechReplays >= MAX_SPEECH_REPLAYS ||
+      (!progressed && speechReplays >= 1)) {
+      debugLog('speech stopped error=' + (error || '(none)') +
+        ' offset=' + utteranceOffset + '/' + utteranceFullText.length +
+        ' speaking=' + (window.speechSynthesis ? window.speechSynthesis.speaking : 'n/a'));
+      finishUtterance(generation);
+      return;
+    }
+    var offset = progressed ? utteranceOffset : base;
+    var remainder = utteranceFullText.slice(offset);
+    if (!remainder) {
+      finishUtterance(generation);
+      return;
+    }
+    speechReplays += 1;
+    debugLog('speech ' + error + ' offset=' + offset + '/' +
+      utteranceFullText.length + ' replay=' + speechReplays);
+    clearSpeechTimer();
+    // Speak after the error handler returns; the engine has already stopped.
+    window.setTimeout(function () {
+      if (generation !== speechGeneration || !speaking) {
+        return;
+      }
+      beginSpeech(generation, buildUtterance(remainder, generation, offset));
+    }, SPEECH_SETTLE_MS);
   }
 
   function finishUtterance(generation) {
@@ -456,10 +593,12 @@
     // Invalidate late events from this utterance before starting the next.
     speechGeneration += 1;
     clearSpeechTimer();
+    clearSpeechStartTimer();
+    pendingSpeechStart = null;
     speaking = false;
     pumpSpeech();
     if (!speaking) {
-      resumeListeningAfterSpeech();
+      scheduleResumeListening();
     }
   }
 
@@ -470,8 +609,11 @@
     if (generation !== speechGeneration) {
       return;
     }
+    debugLog('speech watchdog chars=' + utteranceFullText.length);
     speechGeneration += 1;
     clearSpeechTimer();
+    clearSpeechStartTimer();
+    pendingSpeechStart = null;
     speaking = false;
     if (canSpeak) {
       try {
@@ -482,7 +624,37 @@
     }
     pumpSpeech();
     if (!speaking) {
+      scheduleResumeListening();
+    }
+  }
+
+  // scheduleResumeListening holds the microphone off through the short gaps
+  // between streamed sentences; restarting it per sentence mutes TTS on
+  // Android and produces churn in the recognition service.
+  function scheduleResumeListening() {
+    if (!pausedForSpeech || resumeTimer) {
+      return;
+    }
+    resumeTimer = window.setTimeout(function () {
+      resumeTimer = 0;
+      if (speaking || queue.length > 0) {
+        return;
+      }
       resumeListeningAfterSpeech();
+    }, RESUME_GRACE_MS);
+  }
+
+  function clearResumeTimer() {
+    if (resumeTimer) {
+      window.clearTimeout(resumeTimer);
+      resumeTimer = 0;
+    }
+  }
+
+  function clearSpeechStartTimer() {
+    if (speechStartTimer) {
+      window.clearTimeout(speechStartTimer);
+      speechStartTimer = 0;
     }
   }
 
@@ -512,6 +684,9 @@
   function cancelSpeech() {
     speechGeneration += 1;
     clearSpeechTimer();
+    clearSpeechStartTimer();
+    clearResumeTimer();
+    pendingSpeechStart = null;
     queue = [];
     queuedChars = 0;
     speaking = false;

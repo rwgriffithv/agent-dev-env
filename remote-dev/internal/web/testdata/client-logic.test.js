@@ -106,3 +106,24 @@ test('trimLastCodePoint removes a whole surrogate pair', () => {
   assert.equal(logic.trimLastCodePoint('a\u{1F600}'), 'a');
   assert.equal(logic.trimLastCodePoint('ab'), 'a');
 });
+
+test('speechResumeOffset resumes after the spoken word', () => {
+  const text = 'one two three four';
+  assert.equal(logic.speechResumeOffset(text, 0, 3), 3);
+  assert.equal(logic.speechResumeOffset(text, 4, 3), 7);
+  assert.equal(logic.speechResumeOffset(text, 100, 5), text.length);
+  assert.equal(logic.speechResumeOffset(text, -1, 2), 0);
+  assert.equal(logic.speechResumeOffset(text, NaN, 2), 0);
+  // A missing charLength leaves the offset at the word start instead of
+  // skipping the word that was being spoken.
+  assert.equal(logic.speechResumeOffset(text, 4, undefined), 4);
+});
+
+test('isSpeechInterruption treats engine cancellation as replayable', () => {
+  for (const error of ['interrupted', 'canceled', 'audio-busy', 'synthesis-failed']) {
+    assert.equal(logic.isSpeechInterruption(error), true, error);
+  }
+  assert.equal(logic.isSpeechInterruption('not-allowed'), false);
+  assert.equal(logic.isSpeechInterruption(''), false);
+  assert.equal(logic.isSpeechInterruption(undefined), false);
+});

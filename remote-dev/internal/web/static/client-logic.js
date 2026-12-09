@@ -157,10 +157,40 @@
     return timeout;
   }
 
+  // speechResumeOffset maps a boundary event back to a character offset in the
+  // utterance so an interrupted utterance can be replayed from the next word.
+  // charIndex/charLength are relative to `text`; both are engine-dependent.
+  function speechResumeOffset(text, charIndex, charLength) {
+    var value = String(text == null ? '' : text);
+    var length = value.length;
+    var offset = Number(charIndex);
+    if (!isFinite(offset) || offset < 0) {
+      return 0;
+    }
+    var spoken = Number(charLength);
+    if (isFinite(spoken) && spoken > 0) {
+      offset += spoken;
+    }
+    if (offset > length) {
+      offset = length;
+    }
+    return offset;
+  }
+
+  // isSpeechInterruption reports engine stops that are safe to replay. Chrome
+  // reports cancellations as interrupted/canceled and collapses most other
+  // failures into synthesis-failed.
+  function isSpeechInterruption(error) {
+    return error === 'interrupted' || error === 'canceled' ||
+      error === 'audio-busy' || error === 'synthesis-failed';
+  }
+
   RemoteDev.logic = {
     trimLastCodePoint: trimLastCodePoint,
     reduceFullBuffer: reduceFullBuffer,
     closeOutcome: closeOutcome,
-    utteranceTimeout: utteranceTimeout
+    utteranceTimeout: utteranceTimeout,
+    speechResumeOffset: speechResumeOffset,
+    isSpeechInterruption: isSpeechInterruption
   };
 })();
