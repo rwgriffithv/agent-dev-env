@@ -279,6 +279,22 @@ func (c *Client) CreateUser(ctx context.Context, username, name, password string
 	return &user, nil
 }
 
+// RenameUser changes the account username while keeping its sub (and any role
+// assignments keyed by sub in downstream applications).
+func (c *Client) RenameUser(ctx context.Context, sub, username string) (*User, error) {
+	resp, err := c.management(ctx, http.MethodPatch, "/auth/api/v1/users/"+url.PathEscape(sub), map[string]string{
+		"username": username,
+	})
+	if err != nil {
+		return nil, err
+	}
+	var user User
+	if err := c.decode(resp, &user); err != nil {
+		return nil, err
+	}
+	return &user, nil
+}
+
 // SetUserActive reconciles the account's active flag.
 func (c *Client) SetUserActive(ctx context.Context, sub string, active bool) error {
 	resp, err := c.management(ctx, http.MethodPatch, "/auth/api/v1/users/"+url.PathEscape(sub), map[string]bool{

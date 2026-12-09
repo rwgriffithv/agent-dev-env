@@ -9,7 +9,7 @@
 #   ./remote-dev.sh init     create .env.remote-dev, secrets, state directories
 #   ./remote-dev.sh up       build, seed, and start the stack
 #   ./remote-dev.sh down     stop the stack (keeps auth data and workspace)
-#   ./remote-dev.sh seed     rerun the one-shot account job (password rotation)
+#   ./remote-dev.sh seed     rerun the one-shot account job (credential rotation)
 #   ./remote-dev.sh logs     follow logs
 #   ./remote-dev.sh status   show container status
 #   ./remote-dev.sh config   validate the Compose file without printing secrets
@@ -483,7 +483,15 @@ cmd_seed() {
     wait_for_services 120 "${compose_cmd[@]}" ||
         fail "Auth did not become healthy. Inspect with ./remote-dev.sh status and ./remote-dev.sh logs auth."
     compose --profile seed run --rm seed
-    success "Seed complete. Changed passwords revoke existing sessions."
+    # The app holds REMOTE_DEV_USERNAME in its environment and enforces it at
+    # login and on every session revalidation. Recreate it so a username change
+    # applies now instead of after the container is next replaced; a changed
+    # password also drops live sessions immediately instead of waiting for the
+    # five-minute revalidation tick.
+    compose up -d --force-recreate remote-dev
+    wait_for_services 60 "${compose_cmd[@]}" ||
+        fail "remote-dev did not become healthy after seeding. Inspect with ./remote-dev.sh status and ./remote-dev.sh logs remote-dev."
+    success "Seed complete. Credential changes apply now; a changed password signs out live sessions."
 }
 
 cmd_logs() {
@@ -540,7 +548,7 @@ Commands:
   init     Create .env.remote-dev, generated secrets, and state directories.
   up       Build, seed the single account, and start the stack.
   down     Stop this Compose project (keeps the workspace and auth data).
-  seed     Rerun the one-shot account job (use after changing the password).
+  seed     Rerun the one-shot account job (use after changing username or password).
   logs     Follow logs: ./remote-dev.sh logs [service]
   status   Show container status and the URL.
   config   Validate the Compose file without printing secrets.

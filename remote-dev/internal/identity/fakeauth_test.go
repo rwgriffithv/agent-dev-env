@@ -167,13 +167,23 @@ func (f *fakeAuth) handler() http.Handler {
 			return
 		}
 		var body struct {
-			IsActive *bool `json:"isActive"`
+			Username string `json:"username"`
+			IsActive *bool  `json:"isActive"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		f.mu.Lock()
 		user := f.users[r.PathValue("sub")]
-		if user != nil && body.IsActive != nil {
-			user.IsActive = *body.IsActive
+		if user != nil {
+			if body.Username != "" && body.Username != user.Username {
+				if password, ok := f.password[user.Username]; ok {
+					delete(f.password, user.Username)
+					f.password[body.Username] = password
+				}
+				user.Username = body.Username
+			}
+			if body.IsActive != nil {
+				user.IsActive = *body.IsActive
+			}
 		}
 		f.mu.Unlock()
 		if user == nil {

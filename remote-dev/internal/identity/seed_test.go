@@ -65,6 +65,52 @@ func TestSeedResetsChangedPassword(t *testing.T) {
 	}
 }
 
+func TestSeedRenamesTheSingleExistingAccount(t *testing.T) {
+	fake, server := newFakeAuthServer(t)
+	fake.mu.Lock()
+	fake.users = map[string]*User{
+		"sub-1": {Sub: "sub-1", Username: "old@example.com", Name: "Remote Dev", IsActive: true},
+	}
+	fake.password = map[string]string{"old@example.com": "a-long-unique-password"}
+	fake.mu.Unlock()
+
+	err := SeedReconcile(context.Background(), seedClient(server.URL), SeedConfig{
+		Username: "new@example.com",
+		Password: "a-long-unique-password",
+		Name:     "Remote Dev",
+	}, testLogger())
+	if err != nil {
+		t.Fatalf("SeedReconcile: %v", err)
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if len(fake.users) != 1 {
+		t.Fatalf("users = %d, want 1 (rename, not create)", len(fake.users))
+	}
+	if fake.users["sub-1"].Username != "new@example.com" {
+		t.Errorf("username = %q, want new@example.com", fake.users["sub-1"].Username)
+	}
+	if fake.password["new@example.com"] != "a-long-unique-password" {
+		t.Error("password did not follow the rename")
+	}
+}
+
+func TestSeedRefusesAmbiguousAccounts(t *testing.T) {
+	fake, server := newFakeAuthServer(t)
+	fake.mu.Lock()
+	fake.users["sub-2"] = &User{Sub: "sub-2", Username: "other@example.com", Name: "Other", IsActive: true}
+	fake.mu.Unlock()
+
+	err := SeedReconcile(context.Background(), seedClient(server.URL), SeedConfig{
+		Username: "new@example.com",
+		Password: "a-long-unique-password",
+		Name:     "Remote Dev",
+	}, testLogger())
+	if err == nil || !strings.Contains(err.Error(), "exactly one") {
+		t.Fatalf("err = %v, want ambiguous-accounts error", err)
+	}
+}
+
 func TestSeedReactivatesInactiveAccount(t *testing.T) {
 	fake, server := newFakeAuthServer(t)
 	fake.mu.Lock()

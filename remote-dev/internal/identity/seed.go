@@ -34,12 +34,31 @@ func SeedReconcile(ctx context.Context, client *Client, cfg SeedConfig, logger *
 
 	user := findUser(active, cfg.Username)
 	if user == nil {
-		created, err := client.CreateUser(ctx, cfg.Username, cfg.Name, cfg.Password)
+		// The deployment owns exactly one account. A new username means a
+		// rename, not a second account: creating one would leave the old
+		// credential valid and the new sub without its role assignments.
+		all, err := client.ListUsers(ctx, "", false)
 		if err != nil {
-			return fmt.Errorf("create account: %w", err)
+			return fmt.Errorf("list accounts: %w", err)
 		}
-		logger.Info("created remote-dev account", "username", created.Username)
-		return nil
+		switch len(all) {
+		case 0:
+			created, err := client.CreateUser(ctx, cfg.Username, cfg.Name, cfg.Password)
+			if err != nil {
+				return fmt.Errorf("create account: %w", err)
+			}
+			logger.Info("created remote-dev account", "username", created.Username)
+			return nil
+		case 1:
+			renamed, err := client.RenameUser(ctx, all[0].Sub, cfg.Username)
+			if err != nil {
+				return fmt.Errorf("rename account %q: %w", all[0].Username, err)
+			}
+			logger.Info("renamed remote-dev account", "from", all[0].Username, "to", renamed.Username)
+			user = renamed
+		default:
+			return fmt.Errorf("auth has %d accounts; remote-dev seeds exactly one. Keep REMOTE_DEV_USERNAME at the existing account or purge the extra accounts deliberately", len(all))
+		}
 	}
 
 	if user.BannedUntil != nil && *user.BannedUntil > time.Now().Unix() {

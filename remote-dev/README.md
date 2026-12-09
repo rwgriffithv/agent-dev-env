@@ -59,7 +59,7 @@ the perimeter.
 | `./remote-dev.sh init` | Create `.env.remote-dev`, generate missing auth secrets, create the auth data dir and `.opencode-state`, add the env file to `.gitignore`. Idempotent. |
 | `./remote-dev.sh up` | Validate the env, build images, start auth, run the seed job, start the stack, wait for health, print the URL. |
 | `./remote-dev.sh down` | Stop only this Compose project. Keeps the workspace and auth data. |
-| `./remote-dev.sh seed` | Rerun the one-shot account job. Use this after changing `REMOTE_DEV_PASSWORD`. |
+| `./remote-dev.sh seed` | Rerun the one-shot account job after changing `REMOTE_DEV_USERNAME` and/or `REMOTE_DEV_PASSWORD`, then recreate the app so the change applies. |
 | `./remote-dev.sh logs [service]` | Follow logs (`tunnel`, `caddy`, `auth`, `remote-dev`, `seed`). |
 | `./remote-dev.sh status` | Show container status (including stopped services) and the URL. |
 | `./remote-dev.sh config` | Validate the Compose file without printing secrets. |
@@ -148,15 +148,26 @@ shell you can either use the bridge address or add
 `extra_hosts: ["host.docker.internal:host-gateway"]` to the `remote-dev` service
 (it resolves to the same address and adds no exposure).
 
-### Password rotation
+### Username and password rotation
 
 ```bash
-$EDITOR .env.remote-dev      # change REMOTE_DEV_PASSWORD
+$EDITOR .env.remote-dev      # change REMOTE_DEV_USERNAME and/or REMOTE_DEV_PASSWORD
 ./remote-dev.sh seed
 ```
 
-The seed job is idempotent and the auth service revokes existing sessions only
-when the password actually changes.
+The seed job is idempotent and reconciles the single account:
+
+- A changed **username** renames the existing account in place, preserving its
+  `sub` and the app's role assignments. It does not create a second account; if
+  auth contains more than one account, seed refuses with an error.
+- A changed **password** updates the hash and invalidates outstanding tokens.
+- `seed` then recreates the `remote-dev` app so the new username applies to the
+  login gate immediately. Live connections drop; a changed password requires
+  signing in again. tmux sessions survive, so the shell reattaches after login.
+
+Without the restart, the running app would keep its old `REMOTE_DEV_USERNAME`,
+and an already-open terminal would keep its access token until the five-minute
+revalidation tick.
 
 ---
 
@@ -488,9 +499,10 @@ Chrome on Android**; other browsers are out of scope.
   Android device. The shell WebSocket and the voice SSE stream both work, and
   the tunnel logs show a connected tunnel rather than a reconnect loop.
 - **Revocation:** change `REMOTE_DEV_PASSWORD`, run `./remote-dev.sh seed`, and
-  confirm the open terminal closes (code `4003` after token expiry or `4004`
-  when the identity changes). The browser returns to `/login` only on a real
-  `401`/`403`; a transport drop alone reconnects.
+  confirm the open terminal drops when the app is recreated. The browser then
+  fails to refresh and returns to `/login`; a transport drop alone reconnects.
+  A username change keeps the same `sub`, renames the account in place, and
+  requires signing in with the new name.
 - **Auth data-dir guard:** on a disposable host, run
   `REMOTE_DEV_AUTH_DATA_DIR=/tmp ./remote-dev.sh init`; it must refuse the
   existing `1777` directory instead of re-moding it. Do not point the real
