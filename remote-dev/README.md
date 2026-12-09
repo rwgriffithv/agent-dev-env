@@ -74,6 +74,12 @@ Compose use, matching `deploy.sh`. **Run `./remote-dev.sh down` before changing
 `REMOTE_DEV_DOMAIN` or renaming the directory**; the new name does not tear down
 the previous project.
 
+`down`, `status`, and `logs` do not require the secret values. Compose still
+interpolates the whole model, so the script supplies inert placeholders for a
+cleared tunnel token, auth secret, domain, or username; the pinned project name
+keeps the command pointed at the right stack. `up` and `seed` still reject an
+incomplete configuration.
+
 ---
 
 ## Configuration
@@ -219,6 +225,9 @@ The app binary and entrypoint are root-owned `0755`; the runtime user is
   produces. Output is delayed, not dropped or disconnected; a peer that stops
   reading is closed by the 10 s write timeout. `queue_full` is no longer a
   close cause.
+- Input is bounded by a 10 s PTY write deadline. A shell that stops reading
+  input closes the socket with `terminal_write_failed`; it cannot pin the
+  handler or its tmux client.
 - Frames: binary PTY bytes; small JSON control messages for `resize`, `ping`,
   `ready`, `error`, and `exit`.
 - `/healthz` checks `tmux` and the workspace; it does not depend on auth.
