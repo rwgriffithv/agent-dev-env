@@ -59,7 +59,7 @@ the perimeter.
 | `./remote-dev.sh init` | Create `.env.remote-dev`, generate missing auth secrets, create the auth data dir and `.opencode-state`, add the env file to `.gitignore`. Idempotent. |
 | `./remote-dev.sh up` | Validate the env, build images, start auth, run the seed job, start the stack, wait for health, print the URL. |
 | `./remote-dev.sh down` | Stop only this Compose project. Keeps the workspace and auth data. |
-| `./remote-dev.sh seed` | Rerun the one-shot account job after changing `REMOTE_DEV_USERNAME` and/or `REMOTE_DEV_PASSWORD`, then recreate the app so the change applies. |
+| `./remote-dev.sh seed` | Rerun the one-shot account job after changing `REMOTE_DEV_USERNAME` and/or `REMOTE_DEV_PASSWORD`; recreates the app only when the username changed. |
 | `./remote-dev.sh logs [service]` | Follow logs (`tunnel`, `caddy`, `auth`, `remote-dev`, `seed`). |
 | `./remote-dev.sh status` | Show container status (including stopped services) and the URL. |
 | `./remote-dev.sh config` | Validate the Compose file without printing secrets. |
@@ -164,13 +164,15 @@ The seed job is idempotent and reconciles the single account:
   the configured one are warned about and left untouched; they cannot sign in
   because the app only accepts `REMOTE_DEV_USERNAME`.
 - A changed **password** updates the hash and invalidates outstanding tokens.
-- `seed` then recreates the `remote-dev` app so the new username applies to the
-  login gate immediately. Live connections drop; a changed password requires
-  signing in again. tmux sessions survive, so the shell reattaches after login.
+- `seed` then runs `compose up -d remote-dev`. Compose recreates the app only
+  when its rendered config changed, which is the username case. A password-only
+  change does **not** restart the app: existing sessions end on the next
+  five-minute revalidation tick, when auth rejects the old access token. That is
+  deliberate — a restart would drop the connection before auth could be tested.
+  tmux sessions survive either way, so the shell reattaches after login.
 
-Without the restart, the running app would keep its old `REMOTE_DEV_USERNAME`,
-and an already-open terminal would keep its access token until the five-minute
-revalidation tick.
+Without the config-triggered recreate, the running app would keep its old
+`REMOTE_DEV_USERNAME` and reject the new name.
 
 ---
 
@@ -501,11 +503,13 @@ Chrome on Android**; other browsers are out of scope.
 - **Live tunnel:** open `https://<REMOTE_DEV_DOMAIN>` from a desktop and the
   Android device. The shell WebSocket and the voice SSE stream both work, and
   the tunnel logs show a connected tunnel rather than a reconnect loop.
-- **Revocation:** change `REMOTE_DEV_PASSWORD`, run `./remote-dev.sh seed`, and
-  confirm the open terminal drops when the app is recreated. The browser then
-  fails to refresh and returns to `/login`; a transport drop alone reconnects.
-  A username change keeps the same `sub`, renames the account in place, and
-  requires signing in with the new name.
+- **Revocation:** with the app already running, change `REMOTE_DEV_PASSWORD`,
+  run `./remote-dev.sh seed`, and leave the terminal open. It must close within
+  five minutes (`4003`/`4004`) while the container is **not** restarted; the
+  browser then fails to refresh and returns to `/login`. If the app restarted,
+  that was a transport drop, not a revocation test. A username change does
+  recreate the app (its env changed), keeps the same `sub`, and requires
+  signing in with the new name.
 - **Auth data-dir guard:** on a disposable host, run
   `REMOTE_DEV_AUTH_DATA_DIR=/tmp ./remote-dev.sh init`; it must refuse the
   existing `1777` directory instead of re-moding it. Do not point the real

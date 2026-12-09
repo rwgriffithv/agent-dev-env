@@ -483,15 +483,14 @@ cmd_seed() {
     wait_for_services 120 "${compose_cmd[@]}" ||
         fail "Auth did not become healthy. Inspect with ./remote-dev.sh status and ./remote-dev.sh logs auth."
     compose --profile seed run --rm seed
-    # The app holds REMOTE_DEV_USERNAME in its environment and enforces it at
-    # login and on every session revalidation. Recreate it so a username change
-    # applies now instead of after the container is next replaced; a changed
-    # password also drops live sessions immediately instead of waiting for the
-    # five-minute revalidation tick.
-    compose up -d --force-recreate remote-dev
+    # Reconcile the app only when its rendered config changed (notably
+    # REMOTE_DEV_USERNAME). A password-only change must NOT restart the app:
+    # the point of the revocation check is to observe auth rejecting the old
+    # access token at the next five-minute revalidation, not a transport drop.
+    compose up -d remote-dev
     wait_for_services 60 "${compose_cmd[@]}" ||
         fail "remote-dev did not become healthy after seeding. Inspect with ./remote-dev.sh status and ./remote-dev.sh logs remote-dev."
-    success "Seed complete. Credential changes apply now; a changed password signs out live sessions."
+    success "Seed complete. A username change recreates the app; a password change ends live sessions within five minutes."
 }
 
 cmd_logs() {
