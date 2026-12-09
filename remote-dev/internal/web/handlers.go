@@ -255,11 +255,19 @@ func (s *Server) authorizeAPI(w http.ResponseWriter, r *http.Request) error {
 		return nil
 	case sessionUnauthenticated:
 		s.writeJSON(w, http.StatusUnauthorized, apiResult{Error: "unauthenticated"})
+		// Return a non-nil sentinel rather than relying on resolveSession's
+		// error: the caller treats nil as authorized, and this invariant must
+		// not depend on another function's internals.
+		return errors.New("api authorization: unauthenticated")
 	case sessionWrongAccount:
 		s.writeJSON(w, http.StatusForbidden, apiResult{Error: "forbidden"})
+		return errors.New("api authorization: wrong account")
 	default:
 		s.Logger.Error("api authorization failed", "err", err)
 		s.writeJSON(w, http.StatusServiceUnavailable, apiResult{Error: "unavailable"})
+		if err == nil {
+			err = errors.New("api authorization: session unavailable")
+		}
+		return err
 	}
-	return err
 }
