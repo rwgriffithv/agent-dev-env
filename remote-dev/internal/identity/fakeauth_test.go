@@ -28,17 +28,22 @@ type fakeAuth struct {
 	// refreshDelay makes the refresh handler slow so a test can exercise the
 	// rotation cache when auth takes longer than its TTL.
 	refreshDelay time.Duration
+	// revokeCalls counts successful management revoke calls by sub.
+	revokeCalls map[string]int
+	// revokeStatus forces a revoke error when non-zero.
+	revokeStatus int
 }
 
 func newFakeAuth() *fakeAuth {
 	user := User{Sub: "sub-1", Username: "dev@example.com", Name: "Remote Dev", IsActive: true}
 	return &fakeAuth{
-		users:    map[string]*User{"sub-1": &user},
-		deleted:  map[string]*User{},
-		password: map[string]string{"dev@example.com": "a-long-unique-password"},
-		access:   "access-1",
-		refresh:  "refresh-1",
-		user:     user,
+		users:       map[string]*User{"sub-1": &user},
+		deleted:     map[string]*User{},
+		password:    map[string]string{"dev@example.com": "a-long-unique-password"},
+		access:      "access-1",
+		refresh:     "refresh-1",
+		user:        user,
+		revokeCalls: map[string]int{},
 	}
 }
 
@@ -191,6 +196,27 @@ func (f *fakeAuth) handler() http.Handler {
 			return
 		}
 		writeJSON(w, http.StatusOK, user)
+	})
+	mux.HandleFunc("POST /auth/api/v1/users/{sub}/revoke-tokens", func(w http.ResponseWriter, r *http.Request) {
+		if !f.requireManagement(w, r) {
+			return
+		}
+		sub := r.PathValue("sub")
+		f.mu.Lock()
+		_, ok := f.users[sub]
+		status := f.revokeStatus
+		if ok && status == 0 {
+			f.revokeCalls[sub]++
+		}
+		f.mu.Unlock()
+		switch {
+		case status != 0:
+			writeError(w, status, "forced")
+		case !ok:
+			writeError(w, http.StatusNotFound, "not_found")
+		default:
+			writeJSON(w, http.StatusOK, map[string]bool{"success": true})
+		}
 	})
 	mux.HandleFunc("POST /auth/api/v1/users/{sub}/password", func(w http.ResponseWriter, r *http.Request) {
 		if !f.requireManagement(w, r) {

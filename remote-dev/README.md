@@ -59,7 +59,6 @@ the perimeter.
 | `./remote-dev.sh init` | Create `.env.remote-dev`, generate missing auth secrets, create the auth data dir and `.opencode-state`, add the env file to `.gitignore`. Idempotent. |
 | `./remote-dev.sh up` | Validate the env, build images, start auth, run the seed job, start the stack, wait for health, print the URL. |
 | `./remote-dev.sh down` | Stop only this Compose project. Keeps the workspace and auth data. |
-| `./remote-dev.sh seed` | Rerun the one-shot account job after changing `REMOTE_DEV_USERNAME` and/or `REMOTE_DEV_PASSWORD`; recreates the app only when the username changed. |
 | `./remote-dev.sh logs [service]` | Follow logs (`tunnel`, `caddy`, `auth`, `remote-dev`, `seed`). |
 | `./remote-dev.sh status` | Show container status (including stopped services) and the URL. |
 | `./remote-dev.sh config` | Validate the Compose file without printing secrets. |
@@ -77,8 +76,8 @@ the previous project.
 `down`, `status`, and `logs` do not require the secret values. Compose still
 interpolates the whole model, so the script supplies inert placeholders for a
 cleared tunnel token, auth secret, domain, or username; the pinned project name
-keeps the command pointed at the right stack. `up` and `seed` still reject an
-incomplete configuration.
+keeps the command pointed at the right stack. `up` still rejects an incomplete
+configuration.
 
 `up` uses the shared `wait_for_services` helper from `web-deploy-env`, which
 polls `docker compose ps --all`; an exited or created service fails the wait
@@ -150,29 +149,31 @@ shell you can either use the bridge address or add
 
 ### Username and password rotation
 
+Rotate credentials by stopping the stack first, editing the env file, and
+starting it again:
+
 ```bash
+./remote-dev.sh down
 $EDITOR .env.remote-dev      # change REMOTE_DEV_USERNAME and/or REMOTE_DEV_PASSWORD
-./remote-dev.sh seed
+./remote-dev.sh up
 ```
 
-The seed job is idempotent and reconciles the single account:
+`up` runs the idempotent seed job before starting the stack, so the account
+reconciles and the app reads the new configuration in the same start:
 
 - A changed **username** renames the existing account in place, preserving its
-  `sub` and the app's role assignments. It does not create a second account. If
-  the configured username is absent and auth holds more than one account, seed
-  refuses rather than guessing which one to rename. Extra accounts alongside
-  the configured one are warned about and left untouched; they cannot sign in
+  `sub` and the app's role assignments. It does not create a second account.
+  The rename also revokes the account's tokens, so a browser holding the old
+  session cookie must sign in again with the new name. If the configured
+  username is absent and auth holds more than one account, the seed refuses
+  rather than guessing which one to rename. Extra accounts alongside the
+  configured one are warned about and left untouched; they cannot sign in
   because the app only accepts `REMOTE_DEV_USERNAME`.
 - A changed **password** updates the hash and invalidates outstanding tokens.
-- `seed` then runs `compose up -d remote-dev`. Compose recreates the app only
-  when its rendered config changed, which is the username case. A password-only
-  change does **not** restart the app: existing sessions end on the next
-  five-minute revalidation tick, when auth rejects the old access token. That is
-  deliberate — a restart would drop the connection before auth could be tested.
-  tmux sessions survive either way, so the shell reattaches after login.
-
-Without the config-triggered recreate, the running app would keep its old
-`REMOTE_DEV_USERNAME` and reject the new name.
+- Because the stack was stopped first, no terminal session survives the
+  rotation; tmux sessions do, so the shell reattaches after the next login.
+  A password changed directly through the auth management API while the app
+  runs still ends live sessions at the next revalidation tick.
 
 ---
 
@@ -433,7 +434,8 @@ containers. The remote stack does not start the app dev server.
 
 `./remote-dev.sh down` stops only this project. The auth data directory
 contains password hashes and session rows; it is outside the mounted workspace
-and disposable because the seed recreates the account. It is not part of
+and disposable because the seed reconciles the account from
+`REMOTE_DEV_USERNAME` and `REMOTE_DEV_PASSWORD`. It is not part of
 `backup.sh`. To back it up manually:
 
 ```bash
@@ -503,13 +505,11 @@ Chrome on Android**; other browsers are out of scope.
 - **Live tunnel:** open `https://<REMOTE_DEV_DOMAIN>` from a desktop and the
   Android device. The shell WebSocket and the voice SSE stream both work, and
   the tunnel logs show a connected tunnel rather than a reconnect loop.
-- **Revocation:** with the app already running, change `REMOTE_DEV_PASSWORD`,
-  run `./remote-dev.sh seed`, and leave the terminal open. It must close within
-  five minutes (`4003`/`4004`) while the container is **not** restarted; the
-  browser then fails to refresh and returns to `/login`. If the app restarted,
-  that was a transport drop, not a revocation test. A username change does
-  recreate the app (its env changed), keeps the same `sub`, and requires
-  signing in with the new name.
+- **Credential rotation:** stop the stack, change `REMOTE_DEV_PASSWORD` (or
+  `REMOTE_DEV_USERNAME`), and run `./remote-dev.sh up`. The old browser must not
+  resume the session: signing in requires the new credential, and the previous
+  refresh cookie is rejected. A username rename keeps the same `sub` but still
+  revokes tokens, so the old cookie cannot continue the session.
 - **Auth data-dir guard:** on a disposable host, run
   `REMOTE_DEV_AUTH_DATA_DIR=/tmp ./remote-dev.sh init`; it must refuse the
   existing `1777` directory instead of re-moding it. Do not point the real

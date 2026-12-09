@@ -95,6 +95,68 @@ func TestSeedRenamesTheSingleExistingAccount(t *testing.T) {
 	}
 }
 
+func TestSeedRenameRevokesExistingSessions(t *testing.T) {
+	fake, server := newFakeAuthServer(t)
+	fake.mu.Lock()
+	fake.users = map[string]*User{
+		"sub-1": {Sub: "sub-1", Username: "old@example.com", Name: "Remote Dev", IsActive: true},
+	}
+	fake.password = map[string]string{"old@example.com": "a-long-unique-password"}
+	fake.mu.Unlock()
+
+	err := SeedReconcile(context.Background(), seedClient(server.URL), SeedConfig{
+		Username: "new@example.com",
+		Password: "a-long-unique-password",
+		Name:     "Remote Dev",
+	}, testLogger())
+	if err != nil {
+		t.Fatalf("SeedReconcile: %v", err)
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if fake.revokeCalls["sub-1"] != 1 {
+		t.Errorf("revoke calls = %d, want 1", fake.revokeCalls["sub-1"])
+	}
+}
+
+func TestSeedDoesNotRevokeWhenUsernameIsUnchanged(t *testing.T) {
+	fake, server := newFakeAuthServer(t)
+
+	err := SeedReconcile(context.Background(), seedClient(server.URL), SeedConfig{
+		Username: "dev@example.com",
+		Password: "a-new-long-password",
+		Name:     "Remote Dev",
+	}, testLogger())
+	if err != nil {
+		t.Fatalf("SeedReconcile: %v", err)
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if len(fake.revokeCalls) != 0 {
+		t.Errorf("revoke calls = %v, want none", fake.revokeCalls)
+	}
+}
+
+func TestSeedFailsWhenRenameCannotRevoke(t *testing.T) {
+	fake, server := newFakeAuthServer(t)
+	fake.mu.Lock()
+	fake.users = map[string]*User{
+		"sub-1": {Sub: "sub-1", Username: "old@example.com", Name: "Remote Dev", IsActive: true},
+	}
+	fake.password = map[string]string{"old@example.com": "a-long-unique-password"}
+	fake.revokeStatus = 500
+	fake.mu.Unlock()
+
+	err := SeedReconcile(context.Background(), seedClient(server.URL), SeedConfig{
+		Username: "new@example.com",
+		Password: "a-long-unique-password",
+		Name:     "Remote Dev",
+	}, testLogger())
+	if err == nil || !strings.Contains(err.Error(), "revoke sessions") {
+		t.Fatalf("err = %v, want revoke-sessions error", err)
+	}
+}
+
 func TestSeedRefusesAmbiguousAccounts(t *testing.T) {
 	fake, server := newFakeAuthServer(t)
 	fake.mu.Lock()

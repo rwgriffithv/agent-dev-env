@@ -295,6 +295,17 @@ func (c *Client) RenameUser(ctx context.Context, sub, username string) (*User, e
 	return &user, nil
 }
 
+// RevokeTokens bumps the account's token version and revokes its refresh-token
+// families, ending every existing session. It is used after a rename so a
+// still-valid browser cookie cannot continue the old session.
+func (c *Client) RevokeTokens(ctx context.Context, sub string) error {
+	resp, err := c.management(ctx, http.MethodPost, "/auth/api/v1/users/"+url.PathEscape(sub)+"/revoke-tokens", nil)
+	if err != nil {
+		return err
+	}
+	return c.decode(resp, nil)
+}
+
 // SetUserActive reconciles the account's active flag.
 func (c *Client) SetUserActive(ctx context.Context, sub string, active bool) error {
 	resp, err := c.management(ctx, http.MethodPatch, "/auth/api/v1/users/"+url.PathEscape(sub), map[string]bool{

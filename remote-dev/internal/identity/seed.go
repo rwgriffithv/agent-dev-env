@@ -54,7 +54,13 @@ func SeedReconcile(ctx context.Context, client *Client, cfg SeedConfig, logger *
 			if err != nil {
 				return fmt.Errorf("rename account %q: %w", all[0].Username, err)
 			}
-			logger.Info("renamed remote-dev account", "from", all[0].Username, "to", renamed.Username)
+			// A rename keeps the same sub, so a browser holding a valid
+			// refresh cookie would otherwise continue the old session. Revoke
+			// now so any identity change forces a fresh login.
+			if err := client.RevokeTokens(ctx, renamed.Sub); err != nil {
+				return fmt.Errorf("revoke sessions after renaming account %q: %w", renamed.Username, err)
+			}
+			logger.Info("renamed remote-dev account; existing sessions were revoked", "from", all[0].Username, "to", renamed.Username)
 			user = renamed
 		default:
 			return fmt.Errorf("auth has %d accounts; remote-dev seeds exactly one. Keep REMOTE_DEV_USERNAME at the existing account or purge the extra accounts deliberately", len(all))

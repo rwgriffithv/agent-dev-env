@@ -9,7 +9,6 @@
 #   ./remote-dev.sh init     create .env.remote-dev, secrets, state directories
 #   ./remote-dev.sh up       build, seed, and start the stack
 #   ./remote-dev.sh down     stop the stack (keeps auth data and workspace)
-#   ./remote-dev.sh seed     rerun the one-shot account job (credential rotation)
 #   ./remote-dev.sh logs     follow logs
 #   ./remote-dev.sh status   show container status
 #   ./remote-dev.sh config   validate the Compose file without printing secrets
@@ -390,8 +389,8 @@ compose() {
 # Teardown and read-only commands must still run when a secret or identity
 # value was cleared after the stack started. Compose interpolates the whole
 # model even for `down`, `ps`, and `logs`; these placeholders satisfy the `:?`
-# guards without changing the project identity, which `-p` pins. `up` and
-# `seed` keep validating the real values first.
+# guards without changing the project identity, which `-p` pins. `up` keeps
+# validating the real values first.
 allow_incomplete_env() {
     export REMOTE_DEV_DOMAIN="${REMOTE_DEV_DOMAIN:-unconfigured.invalid}"
     export REMOTE_DEV_TUNNEL_TOKEN="${REMOTE_DEV_TUNNEL_TOKEN:-unconfigured}"
@@ -469,30 +468,6 @@ cmd_down() {
     success "Remote dev stopped. The workspace and auth data directory are untouched."
 }
 
-cmd_seed() {
-    require_no_args "$@"
-    require_env_file
-    validate_required
-    validate_auth_data_dir
-    check_docker
-    ensure_base_image
-    ensure_dirs
-    warn_uid_mismatch
-    compose build auth remote-dev
-    compose up -d auth
-    wait_for_services 120 "${compose_cmd[@]}" ||
-        fail "Auth did not become healthy. Inspect with ./remote-dev.sh status and ./remote-dev.sh logs auth."
-    compose --profile seed run --rm seed
-    # Reconcile the app only when its rendered config changed (notably
-    # REMOTE_DEV_USERNAME). A password-only change must NOT restart the app:
-    # the point of the revocation check is to observe auth rejecting the old
-    # access token at the next five-minute revalidation, not a transport drop.
-    compose up -d remote-dev
-    wait_for_services 60 "${compose_cmd[@]}" ||
-        fail "remote-dev did not become healthy after seeding. Inspect with ./remote-dev.sh status and ./remote-dev.sh logs remote-dev."
-    success "Seed complete. A username change recreates the app; a password change ends live sessions within five minutes."
-}
-
 cmd_logs() {
     (($# <= 1)) || fail "logs accepts at most one service."
     require_env_file
@@ -519,9 +494,9 @@ cmd_config() {
     require_no_args "$@"
     require_env_file
     check_docker
-    # Validate the Compose model, not the operator's values: `up`, `seed`, and
-    # `config` interpolate the seed-only password non-fatally so this command
-    # works immediately after `init`, before the password is set.
+    # Validate the Compose model, not the operator's values: `up` and `config`
+    # interpolate the seed-only password non-fatally so this command works
+    # immediately after `init`, before the password is set.
     validate_workspace_name
     compose --profile seed config -q
     success "Compose configuration is valid."
@@ -547,7 +522,6 @@ Commands:
   init     Create .env.remote-dev, generated secrets, and state directories.
   up       Build, seed the single account, and start the stack.
   down     Stop this Compose project (keeps the workspace and auth data).
-  seed     Rerun the one-shot account job (use after changing username or password).
   logs     Follow logs: ./remote-dev.sh logs [service]
   status   Show container status and the URL.
   config   Validate the Compose file without printing secrets.
@@ -573,7 +547,6 @@ case "$command" in
     init) cmd_init "$@" ;;
     up) cmd_up "$@" ;;
     down) cmd_down "$@" ;;
-    seed) cmd_seed "$@" ;;
     logs) cmd_logs "$@" ;;
     status) cmd_status "$@" ;;
     config) cmd_config "$@" ;;
