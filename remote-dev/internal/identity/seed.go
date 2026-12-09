@@ -85,10 +85,17 @@ func SeedReconcile(ctx context.Context, client *Client, cfg SeedConfig, logger *
 	}
 
 	if !user.IsActive {
+		// Revoke before reactivation: deactivation does not bump the token
+		// version, so an unexpired access token would become valid again the
+		// moment the account is active. Revoking first also means a failure
+		// leaves the account inactive, so the next seed retries.
+		if err := client.RevokeTokens(ctx, user.Sub); err != nil {
+			return fmt.Errorf("revoke sessions before reactivating account %q: %w", user.Username, err)
+		}
 		if err := client.SetUserActive(ctx, user.Sub, true); err != nil {
 			return fmt.Errorf("reactivate account: %w", err)
 		}
-		logger.Info("reactivated remote-dev account", "username", user.Username)
+		logger.Info("reactivated remote-dev account; existing sessions were revoked", "username", user.Username)
 	}
 
 	changed, err := client.ResetPassword(ctx, user.Sub, cfg.Password)

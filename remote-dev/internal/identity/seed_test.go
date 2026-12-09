@@ -255,6 +255,31 @@ func TestSeedReactivatesInactiveAccount(t *testing.T) {
 	if !fake.users["sub-1"].IsActive {
 		t.Error("account was not reactivated")
 	}
+	if fake.revokeCalls["sub-1"] != 1 {
+		t.Errorf("revoke calls = %d, want 1 on reactivation", fake.revokeCalls["sub-1"])
+	}
+}
+
+func TestSeedLeavesAccountInactiveWhenReactivationRevokeFails(t *testing.T) {
+	fake, server := newFakeAuthServer(t)
+	fake.mu.Lock()
+	fake.users["sub-1"].IsActive = false
+	fake.revokeStatus = 500
+	fake.mu.Unlock()
+
+	err := SeedReconcile(context.Background(), seedClient(server.URL), SeedConfig{
+		Username: "dev@example.com",
+		Password: "a-long-unique-password",
+		Name:     "Remote Dev",
+	}, testLogger())
+	if err == nil || !strings.Contains(err.Error(), "revoke sessions") {
+		t.Fatalf("err = %v, want revoke-sessions error", err)
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if fake.users["sub-1"].IsActive {
+		t.Error("account was reactivated even though revocation failed")
+	}
 }
 
 func TestSeedRejectsBannedAccount(t *testing.T) {
