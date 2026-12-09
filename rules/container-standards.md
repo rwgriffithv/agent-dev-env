@@ -121,6 +121,8 @@ Dockerfiles define image contents; Compose defines how images run. Keep the spli
 
 Healthchecks belong in `docker-compose.yml`, not in a Dockerfile `HEALTHCHECK` instruction. Compose owns the runtime contract, so health probes, intervals, and retries stay visible and adjustable next to the service they guard.
 
+Deployment scripts that wait for readiness must use `docker compose ps --all` (or an equivalent that includes stopped containers). Without `--all`, Compose omits a service that exited immediately and the wait can report success with a dead service. Treat `created`, `exited`, and `dead` as not ready. Run one-shot jobs with `--rm` before the wait; a completed job left in the project is a stopped container and should fail it. Keep the wait in one shared helper rather than reimplementing the loop per script.
+
 ---
 
 # 10. Migration-Free Lifecycle

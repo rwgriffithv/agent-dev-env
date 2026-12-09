@@ -61,7 +61,7 @@ the perimeter.
 | `./remote-dev.sh down` | Stop only this Compose project. Keeps the workspace and auth data. |
 | `./remote-dev.sh seed` | Rerun the one-shot account job. Use this after changing `REMOTE_DEV_PASSWORD`. |
 | `./remote-dev.sh logs [service]` | Follow logs (`tunnel`, `caddy`, `auth`, `remote-dev`, `seed`). |
-| `./remote-dev.sh status` | Show container status and the URL. |
+| `./remote-dev.sh status` | Show container status (including stopped services) and the URL. |
 | `./remote-dev.sh config` | Validate the Compose file without printing secrets. |
 | `./remote-dev.sh shell` | Open a shell in the project workspace inside the `remote-dev` container. |
 
@@ -79,6 +79,11 @@ interpolates the whole model, so the script supplies inert placeholders for a
 cleared tunnel token, auth secret, domain, or username; the pinned project name
 keeps the command pointed at the right stack. `up` and `seed` still reject an
 incomplete configuration.
+
+`up` uses the shared `wait_for_services` helper from `web-deploy-env`, which
+polls `docker compose ps --all`; an exited or created service fails the wait
+instead of being hidden. The seed job runs with `run --rm`, so it is gone before
+the long-running stack is checked.
 
 ---
 
@@ -292,7 +297,9 @@ Disabling interface animations keeps the dialog and its text usable without
 that burst. Spinners and transitions inside the remote TUI are static as a
 result; the local devcontainer is unaffected.
 
-Test on a real iPhone (Safari) and Android Chrome, not only emulation.
+Test on a real Android device with current Chrome, not only emulation. The
+operator verification matrix is current Android Chrome; iPhone and older
+Android versions are out of scope for this deployment.
 
 ---
 
@@ -416,8 +423,85 @@ runner. Those tests are JavaScript because the shipped helpers are browser
 JavaScript, and a Go copy could drift. CI and the devcontainer install Node, so
 the tests are required there; a minimal host without `node` on `PATH` skips them
 instead of failing. DOM, `speechSynthesis`, and the WebSocket transport have no
-automated browser fixture; they are covered only by manual real-device testing
-(voice, IME, and mobile layout).
+automated browser fixture; they are covered only by manual testing on a current
+Android device (voice, IME, and mobile layout).
+
+### Manual verification (operator)
+
+Run these after `./remote-dev.sh up`, on the Docker host. They cover the parts
+that have no automated test: the Compose model, the pinned edge images, the live
+tunnel, and browser behavior on a real Android device.
+
+```bash
+./remote-dev.sh config          # Compose model, including the seed profile
+./remote-dev.sh status          # every service running/healthy, including stopped
+./remote-dev.sh logs tunnel     # no reconnect loop; Ctrl-C to stop
+```
+
+- **Compose model:** `./remote-dev.sh config` must print `Compose configuration
+  is valid.` It also proves `init` is usable before the password is set.
+- **Caddy config:** from the project root, validate the committed Caddyfile with
+  the pinned image:
+
+  ```bash
+  docker run --rm \
+    -e REMOTE_DEV_DOMAIN=rdev.example.com \
+    -e REMOTE_DEV_APP_PORT=8080 \
+    -v "$PWD/agent-dev-env/remote-dev/Caddyfile:/etc/caddy/Caddyfile:ro" \
+    caddy:2.11.9-alpine caddy validate --config /etc/caddy/Caddyfile
+  ```
+
+  Expected: `Valid configuration`.
+- **Pinned images:** `./remote-dev.sh status` must show `caddy`, `tunnel`, and
+  `remote-dev` healthy. Inspect the Caddy healthcheck (it uses
+  `wget --spider` from the pinned image):
+
+  ```bash
+  docker inspect --format '{{json .State.Health}}' \
+    "$(docker ps -q --filter label=com.agent-dev-env.role=caddy)"
+  ```
+
+  A read-only `cloudflared` that cannot write scratch space restarts; check
+  `docker inspect --format '{{.RestartCount}}'` for the tunnel container and
+  `./remote-dev.sh logs tunnel`.
+- **Live tunnel:** open `https://<REMOTE_DEV_DOMAIN>` from a desktop and the
+  Android device. The shell WebSocket and the voice SSE stream both work, and
+  the tunnel logs show a connected tunnel rather than a reconnect loop.
+- **Revocation:** change `REMOTE_DEV_PASSWORD`, run `./remote-dev.sh seed`, and
+  confirm the open terminal closes (code `4003` after token expiry or `4004`
+  when the identity changes). The browser returns to `/login` only on a real
+  `401`/`403`; a transport drop alone reconnects.
+- **Auth data-dir guard:** on a disposable host, run
+  `REMOTE_DEV_AUTH_DATA_DIR=/tmp ./remote-dev.sh init`; it must refuse the
+  existing `1777` directory instead of re-moding it. Do not point the real
+  stack at `/tmp`.
+- **UID/GID:** `id -u` and `id -g` should be `1000`; otherwise `up` warns and
+  the bind mounts must still be writable by UID 1000 inside the container.
+- **Image pins:** re-check with `docker buildx imagetools inspect` (or
+  `docker pull`) when a pin changes; the Compose/Dockerfile tags remain the
+  source of truth.
+
+On a real **Android device with current Chrome** (not iPhone, and not only
+desktop emulation), verify:
+
+1. Sign in over the public URL and open the shell.
+2. Key bar: Ctrl/Alt are sticky; Esc, Tab, arrows, PgUp/PgDn, paste, and copy
+   work.
+3. Rotate portrait/landscape with the keyboard open; the terminal refits and
+   the page does not scroll away.
+4. Drag inside the TUI to scroll it; the page stays fixed. PgUp/PgDn works.
+5. Type with Gboard or SwiftKey, including a suggestion tap and fast typing;
+   text is not duplicated or replayed after a reconnect.
+6. Toggle **Buffer**, type several lines, edit with Backspace, send with the
+   arrow or Enter, then toggle off; the visible text is sent once.
+7. Toggle **Voice**: accept the privacy prompt, dictate into the shell and the
+   OpenCode composer, hear assistant prose sentence by sentence, confirm tool
+   and reasoning output is silent, toggle off to stop, and background/foreground
+   the browser without duplicate speech.
+8. Switch to a CJK IME (Chinese, Japanese, or Korean), compose a word, choose a
+   candidate, and replace it; only the delta reaches the shell.
+9. Lock/unlock the phone or switch apps; the watchdog reconnects and no stale
+   input is replayed.
 
 ---
 

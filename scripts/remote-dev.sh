@@ -502,7 +502,9 @@ cmd_status() {
     check_docker
     local display_domain="${REMOTE_DEV_DOMAIN:-<unconfigured>}"
     allow_incomplete_env
-    compose ps
+    # Include stopped containers: a crashed service must stay visible, matching
+    # the shared health wait's `ps --all` contract.
+    compose ps --all
     printf '\nURL: https://%s\n' "$display_domain"
 }
 
