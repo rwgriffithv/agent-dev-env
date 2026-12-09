@@ -34,6 +34,7 @@ Goal: keep images small, fast to build, and predictable.
   - `rm -rf /var/lib/apt/lists/*`
 - Create directories and assign ownership in the same `RUN` (one layer): `install -d -o developer -g developer /path`, or `mkdir -p /path && chown developer:developer /path`.
 - Never `chown` files that came from an earlier layer in a separate step. Docker copies the complete content of every metadata-changed file into the new layer, so a later `chown -R` duplicates the data and inflates the image. Prefer creating files with their final owner, and restrict recursive ownership changes to paths created in the same layer.
+- Use `COPY --chmod=<mode>` when a copied file's mode must differ from its source (for example an entrypoint script). It sets the mode in the copy instruction instead of adding a separate `RUN chmod` layer. BuildKit, the supported builder, is required.
 - Clean tool caches produced by installs (Go module/build cache, npm cache, compiler output) in the same `RUN` that creates them.
 
 This reduces image size and improves build caching behavior.

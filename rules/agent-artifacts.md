@@ -21,8 +21,10 @@ in `/tmp`, and do not use the repository tree as scratch space.
 # 2. Persistent Agent State
 
 - OpenCode persists sessions, prompt history, context, and tool output under
-  the workspace's `.opencode-state/` directory. It is bind-mounted to
-  `~/.local/share/opencode` and `~/.local/state/opencode`, so context and
+  the workspace's `.opencode-state/` directory. The local devcontainer
+  bind-mounts it to `~/.local/share/opencode` and `~/.local/state/opencode`;
+  the remote dev container shares only the data directory
+  (`~/.local/share/opencode`) so sessions resume across both. Context and
   session handoffs survive devcontainer teardown and rebuilds.
 - Treat the directory as OpenCode-owned: do not write project files into it,
   do not delete or relocate it, and do not copy it into the repository.

@@ -161,6 +161,16 @@ In automated environments (CI, containers, dev tooling):
 * avoid assumptions about prior state unless explicitly validated
 * do not run schema or data migrations from scripts; migration tooling is separate (see `migration-standards.md`)
 
+### Lifecycle State vs. Shell Overrides
+
+Bootstrap and lifecycle commands often run from different shells. Generate and
+persist durable configuration and secrets in the owning env file; never copy a
+shell export into the file, and never assume an export survives to the next
+command. A shell value is a per-invocation override, not storage.
+
+`env-standards.md` §7 owns the data contract; this section defines only the
+script-side behavior.
+
 ---
 
 # 10. Static Analysis

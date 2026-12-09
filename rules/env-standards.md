@@ -88,7 +88,30 @@ Compose reads `.env` for `${VAR}` interpolation; `.env.<service>` files are not 
 
 ---
 
-# 7. Documentation
+# 7. Lifecycle State and Shell Overrides
+
+Lifecycle commands (`bootstrap`, `init`, `deploy`/`up`, `seed`, `down`) run as
+separate processes and often from different shells. The owned env file is the
+durable interface between them; the shell environment is a per-invocation
+override.
+
+- Generate and persist values in the owning env file. Never copy an exported
+  value into the file, and never assume an export from one lifecycle command
+  reaches the next.
+- A shell value may override the file for that one command, matching §6
+  precedence. That override is not the stored value and must not be relied on
+  by later commands.
+- Scripts may export values to their child processes (for example Compose) for
+  the duration of a command; that is process plumbing, not persistence.
+- To change a durable value, edit the file or run the script's explicit
+  persistence step.
+
+`scripting-standards.md` §9 defines the script-side behavior; this section owns
+the data contract.
+
+---
+
+# 8. Documentation
 
 - Example files are the authoritative variable list.
 - Docs link to the examples and explain the file split; do not repeat the full list in multiple documents.
@@ -97,7 +120,7 @@ Compose reads `.env` for `${VAR}` interpolation; `.env.<service>` files are not 
 
 ---
 
-# 8. Guiding Principle
+# 9. Guiding Principle
 
 Environment configuration should be:
 

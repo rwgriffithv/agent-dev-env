@@ -66,3 +66,36 @@ error cases, and concurrency behavior deterministically.
 
 Run tests with the race detector (`go test -race`) for anything that shares
 state between goroutines.
+
+---
+
+# 6. Static Frontend Assets
+
+A Go service may serve small, static JavaScript and CSS assets for a narrow,
+server-rendered UI: a login form, a terminal page, or a modest dashboard. That
+is acceptable when the assets need no build step, package manager, or
+client-side framework, and when the Go server remains the only authorization
+boundary. Keep them:
+
+- vendored or embedded in the binary, never fetched from a CDN at runtime;
+- plain browser-compatible JavaScript in strict-mode IIFEs, with no framework
+  runtime and no global state beyond one explicit namespace;
+- limited to presentation and same-origin calls to authenticated server
+  endpoints; never move authorization, validation, or secret handling into the
+  browser;
+- covered by the service's static tests and a restrictive CSP.
+
+Use a full TypeScript application (Next.js or another framework, per
+`typescript-standards.md`) when the UI has nontrivial state, routing, reusable
+components, or a team that benefits from type checking and a build pipeline. Do
+not let a static-asset directory grow into an untyped single-page application;
+move it to a TypeScript project instead.
+
+A browser terminal is a permitted exception to the size guidance above. It is
+one screen with no routing or reusable component tree, and the state it holds
+(streaming output, resize, reconnect, input composition) is transport state the
+server already owns. Keep such a client split into focused modules (session and
+transport, rendering, optional voice, mobile input), embedded and
+CSP-restricted, and covered by tests for its pure helpers. If it grows routing,
+client-side domain state, or a component library, migrate it to TypeScript
+rather than extending the exception.
