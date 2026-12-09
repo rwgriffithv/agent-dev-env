@@ -170,10 +170,11 @@ reconciles and the app reads the new configuration in the same start:
   configured one are warned about and left untouched; they cannot sign in
   because the app only accepts `REMOTE_DEV_USERNAME`.
 - A changed **password** updates the hash and invalidates outstanding tokens.
-- Because the stack was stopped first, no terminal session survives the
-  rotation; tmux sessions do, so the shell reattaches after the next login.
-  A password changed directly through the auth management API while the app
-  runs still ends live sessions at the next revalidation tick.
+- Because the stack was stopped first, live terminal and tmux sessions end;
+  the workspace, `.opencode-state`, and auth data persist. Sign in again and
+  open a new shell. A password changed directly through the auth management
+  API while the app runs still ends live sessions at the next revalidation
+  tick.
 
 #### Extra accounts left by an older seed
 
@@ -183,7 +184,10 @@ manual test can leave an extra account. Remove the extra deliberately, then run
 `up` again:
 
 ```bash
-set -a; . ./.env.remote-dev; set +a
+# Use the same parser as remote-dev.sh; sourcing the env file would expand
+# characters in a password.
+. web-deploy-env/scripts/lib/env.sh
+load_env .env.remote-dev
 export REMOTE_DEV_WORKSPACE_DIR="$PWD"
 export REMOTE_DEV_AUTH_DATA_DIR="${REMOTE_DEV_AUTH_DATA_DIR:-$HOME/.local/share/agent-dev-env/remote-dev/auth}"
 
