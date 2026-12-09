@@ -55,6 +55,10 @@ func ValidateSize(cols, rows uint16) error {
 type Session interface {
 	Read(p []byte) (int, error)
 	Write(p []byte) (int, error)
+	// SetWriteDeadline bounds one Write. A shell that stops reading input can
+	// otherwise block the caller forever; the web layer sets a deadline before
+	// each client frame and closes the socket when it expires.
+	SetWriteDeadline(t time.Time) error
 	Resize(cols, rows uint16) error
 	Close() error
 }
@@ -67,6 +71,13 @@ type ptySession struct {
 func (s *ptySession) Read(p []byte) (int, error) { return s.file.Read(p) }
 
 func (s *ptySession) Write(p []byte) (int, error) { return s.file.Write(p) }
+
+// SetWriteDeadline applies a deadline to the PTY master. The pty is pollable,
+// so a write to a full line-discipline buffer returns os.ErrDeadlineExceeded
+// instead of hanging the WebSocket handler.
+func (s *ptySession) SetWriteDeadline(t time.Time) error {
+	return s.file.SetWriteDeadline(t)
+}
 
 // Resize updates the PTY window size, which tmux forwards to the session.
 func (s *ptySession) Resize(cols, rows uint16) error {

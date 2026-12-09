@@ -23,19 +23,21 @@ import (
 )
 
 type fakeSession struct {
-	output chan []byte
-	input  chan []byte
-	resize chan [2]uint16
-	closed chan struct{}
-	once   sync.Once
+	output        chan []byte
+	input         chan []byte
+	resize        chan [2]uint16
+	writeDeadline chan time.Time
+	closed        chan struct{}
+	once          sync.Once
 }
 
 func newFakeSession() *fakeSession {
 	return &fakeSession{
-		output: make(chan []byte, 8),
-		input:  make(chan []byte, 8),
-		resize: make(chan [2]uint16, 8),
-		closed: make(chan struct{}),
+		output:        make(chan []byte, 8),
+		input:         make(chan []byte, 8),
+		resize:        make(chan [2]uint16, 8),
+		writeDeadline: make(chan time.Time, 8),
+		closed:        make(chan struct{}),
 	}
 }
 
@@ -55,6 +57,14 @@ func (s *fakeSession) Write(p []byte) (int, error) {
 	default:
 	}
 	return len(p), nil
+}
+
+func (s *fakeSession) SetWriteDeadline(t time.Time) error {
+	select {
+	case s.writeDeadline <- t:
+	default:
+	}
+	return nil
 }
 
 func (s *fakeSession) Resize(cols, rows uint16) error {
@@ -512,6 +522,15 @@ func TestWebSocketProtocol(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("terminal did not receive input")
+	}
+
+	select {
+	case deadline := <-session.writeDeadline:
+		if deadline.IsZero() {
+			t.Fatal("terminal write deadline was not set")
+		}
+	default:
+		t.Fatal("terminal write deadline was not set before the write")
 	}
 
 	session.output <- []byte("hi\r\n")

@@ -17,19 +17,23 @@ import (
 )
 
 const (
-	wsReadLimit      = 64 * 1024
-	wsControlLimit   = 4 * 1024
-	wsOutputQueue    = 256
-	wsWriteTimeout   = 10 * time.Second
-	wsPingInterval   = 30 * time.Second
-	defaultCols      = 80
-	defaultRows      = 24
-	closeIdleTimeout = websocket.StatusCode(4000)
-	closeReplaced    = websocket.StatusCode(4001)
-	closeBadRequest  = websocket.StatusCode(4002)
-	closeExpired     = websocket.StatusCode(4003)
-	closeRevoked     = websocket.StatusCode(4004)
-	closeShellExited = websocket.StatusCode(4005)
+	wsReadLimit    = 64 * 1024
+	wsControlLimit = 4 * 1024
+	wsOutputQueue  = 256
+	wsWriteTimeout = 10 * time.Second
+	wsPingInterval = 30 * time.Second
+	// terminalWriteTimeout bounds one client frame written to the PTY. A shell
+	// that stops reading input can otherwise pin the handler and its tmux
+	// client indefinitely.
+	terminalWriteTimeout = 10 * time.Second
+	defaultCols          = 80
+	defaultRows          = 24
+	closeIdleTimeout     = websocket.StatusCode(4000)
+	closeReplaced        = websocket.StatusCode(4001)
+	closeBadRequest      = websocket.StatusCode(4002)
+	closeExpired         = websocket.StatusCode(4003)
+	closeRevoked         = websocket.StatusCode(4004)
+	closeShellExited     = websocket.StatusCode(4005)
 )
 
 // defaultRevalidateInterval bounds how long an auth-side revocation can go
@@ -395,6 +399,12 @@ func (s *Server) terminalWS(w http.ResponseWriter, r *http.Request) {
 		idleTimer.Reset(idle)
 		switch messageType {
 		case websocket.MessageBinary:
+			// Bound the PTY write so a shell that stops reading input cannot
+			// pin this handler and its tmux client. The deadline is re-armed
+			// per frame; an expiry closes the socket instead of leaking it.
+			if err := term.SetWriteDeadline(time.Now().Add(terminalWriteTimeout)); err != nil {
+				s.Logger.Debug("terminal write deadline unsupported", "err", err)
+			}
 			if _, err := term.Write(data); err != nil {
 				writer.closeWith("terminal_write_failed", websocket.StatusInternalError, "terminal write failed")
 				return
