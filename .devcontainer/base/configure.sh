@@ -112,7 +112,9 @@ fi
 ########################################
 
 PLAYWRIGHT_STATUS="⚠ Not installed"
-if [[ -x ./node_modules/.bin/playwright ]]; then
+if [[ "${REMOTE_DEV_NO_PLAYWRIGHT:-}" == "1" ]]; then
+    PLAYWRIGHT_STATUS="– Skipped (REMOTE_DEV_NO_PLAYWRIGHT=1)"
+elif [[ -x ./node_modules/.bin/playwright ]]; then
     if ./node_modules/.bin/playwright install chromium >/dev/null 2>&1; then
         PLAYWRIGHT_STATUS="✓ In sync"
     else

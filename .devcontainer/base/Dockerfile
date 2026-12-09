@@ -26,6 +26,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     ca-certificates \
     sqlite3 \
+    tmux \
     shellcheck \
     openssh-client \
     sudo \

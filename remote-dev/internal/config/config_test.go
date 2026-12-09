@@ -1,0 +1,112 @@
+package config
+
+import (
+	"testing"
+	"time"
+)
+
+func env(values map[string]string) Getenv {
+	return func(key string) string { return values[key] }
+}
+
+func TestLoadServeDefaults(t *testing.T) {
+	cfg, err := LoadServe(env(map[string]string{
+		"REMOTE_DEV_DOMAIN":   "rdev.example.com",
+		"REMOTE_DEV_USERNAME": "dev@example.com",
+	}))
+	if err != nil {
+		t.Fatalf("LoadServe: %v", err)
+	}
+	if cfg.Port != DefaultPort {
+		t.Errorf("Port = %d, want %d", cfg.Port, DefaultPort)
+	}
+	if cfg.AuthURL != DefaultAuthURL {
+		t.Errorf("AuthURL = %q, want %q", cfg.AuthURL, DefaultAuthURL)
+	}
+	if cfg.Workdir != DefaultWorkdir {
+		t.Errorf("Workdir = %q, want %q", cfg.Workdir, DefaultWorkdir)
+	}
+	if cfg.TmuxSession != DefaultTmuxSession {
+		t.Errorf("TmuxSession = %q, want %q", cfg.TmuxSession, DefaultTmuxSession)
+	}
+	if cfg.IdleTimeout != DefaultIdleMinutes*time.Minute {
+		t.Errorf("IdleTimeout = %s", cfg.IdleTimeout)
+	}
+}
+
+func TestLoadServeRejectsBadInput(t *testing.T) {
+	base := map[string]string{
+		"REMOTE_DEV_DOMAIN":   "rdev.example.com",
+		"REMOTE_DEV_USERNAME": "dev@example.com",
+	}
+	cases := []struct {
+		name   string
+		mutate func(map[string]string)
+	}{
+		{"missing domain", func(m map[string]string) { delete(m, "REMOTE_DEV_DOMAIN") }},
+		{"scheme in domain", func(m map[string]string) { m["REMOTE_DEV_DOMAIN"] = "https://rdev.example.com" }},
+		{"single label", func(m map[string]string) { m["REMOTE_DEV_DOMAIN"] = "localhost" }},
+		{"missing username", func(m map[string]string) { delete(m, "REMOTE_DEV_USERNAME") }},
+		{"short username", func(m map[string]string) { m["REMOTE_DEV_USERNAME"] = "ab" }},
+		{"bad auth url", func(m map[string]string) { m["AUTH_URL"] = "auth:8082" }},
+		{"bad port", func(m map[string]string) { m["REMOTE_DEV_PORT"] = "70000" }},
+		{"bad idle", func(m map[string]string) { m["REMOTE_DEV_IDLE_TIMEOUT_MINUTES"] = "0" }},
+		{"bad session", func(m map[string]string) { m["REMOTE_DEV_TMUX_SESSION"] = "bad session" }},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			values := map[string]string{}
+			for key, value := range base {
+				values[key] = value
+			}
+			testCase.mutate(values)
+			if _, err := LoadServe(env(values)); err == nil {
+				t.Fatal("expected an error")
+			}
+		})
+	}
+}
+
+func TestLoadSeed(t *testing.T) {
+	values := map[string]string{
+		"REMOTE_DEV_USERNAME": "dev@example.com",
+		"REMOTE_DEV_PASSWORD": "a-long-unique-password",
+		"AUTH_API_TOKEN":      "token",
+	}
+	cfg, err := LoadSeed(env(values))
+	if err != nil {
+		t.Fatalf("LoadSeed: %v", err)
+	}
+	if cfg.SeedName != "dev@example.com" {
+		t.Errorf("SeedName = %q", cfg.SeedName)
+	}
+
+	values["REMOTE_DEV_PASSWORD"] = "short"
+	if _, err := LoadSeed(env(values)); err == nil {
+		t.Fatal("expected short password error")
+	}
+	values["REMOTE_DEV_PASSWORD"] = "use-a-long-unique-password"
+	if _, err := LoadSeed(env(values)); err == nil {
+		t.Fatal("expected placeholder password error")
+	}
+	values["REMOTE_DEV_PASSWORD"] = "a-long-unique-password"
+	delete(values, "AUTH_API_TOKEN")
+	if _, err := LoadSeed(env(values)); err == nil {
+		t.Fatal("expected missing token error")
+	}
+}
+
+func TestValidateDomain(t *testing.T) {
+	valid := []string{"rdev.example.com", "a-b.example", "x.y.z.example.org"}
+	for _, domain := range valid {
+		if err := ValidateDomain(domain); err != nil {
+			t.Errorf("ValidateDomain(%q) = %v", domain, err)
+		}
+	}
+	invalid := []string{"", "localhost", "https://rdev.example.com", "rdev.example.com:443", "-bad.example.com", "bad-.example.com", "rdev..example.com"}
+	for _, domain := range invalid {
+		if err := ValidateDomain(domain); err == nil {
+			t.Errorf("ValidateDomain(%q) should fail", domain)
+		}
+	}
+}

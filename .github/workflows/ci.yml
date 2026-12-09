@@ -11,3 +11,38 @@ jobs:
       - uses: actions/checkout@v4
       - name: ShellCheck
         uses: ludeeus/action-shellcheck@2.0.0
+
+  # remote-dev lives in this repository, so its Go and JavaScript tests must
+  # run here. The parent workflow only sees the agent-dev-env gitlink and
+  # cannot trigger on files inside this submodule.
+  remote-dev:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: remote-dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: remote-dev/go.mod
+          cache-dependency-path: remote-dev/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Format
+        run: test -z "$(gofmt -l .)"
+      - name: Vet
+        run: go vet ./...
+      - name: Build
+        run: go build ./...
+      - name: JavaScript syntax
+        run: |
+          node --check internal/web/static/app.js
+          node --check internal/web/static/mobile.js
+          node --check internal/web/static/voice.js
+          node --check internal/web/static/voice-text.js
+          node --check internal/web/static/client-logic.js
+      - name: JavaScript tests
+        run: node --test internal/web/testdata/*.test.js
+      - name: Test
+        run: go test -race ./...

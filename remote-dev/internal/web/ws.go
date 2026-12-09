@@ -1,0 +1,454 @@
+package web
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strconv"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"github.com/rwgriffithv/agent-dev-env/remote-dev/internal/identity"
+	"github.com/rwgriffithv/agent-dev-env/remote-dev/internal/terminal"
+)
+
+const (
+	wsReadLimit      = 64 * 1024
+	wsControlLimit   = 4 * 1024
+	wsOutputQueue    = 256
+	wsWriteTimeout   = 10 * time.Second
+	wsPingInterval   = 30 * time.Second
+	defaultCols      = 80
+	defaultRows      = 24
+	closeIdleTimeout = websocket.StatusCode(4000)
+	closeReplaced    = websocket.StatusCode(4001)
+	closeBadRequest  = websocket.StatusCode(4002)
+	closeExpired     = websocket.StatusCode(4003)
+	closeRevoked     = websocket.StatusCode(4004)
+	closeShellExited = websocket.StatusCode(4005)
+)
+
+// defaultRevalidateInterval bounds how long an auth-side revocation can go
+// unnoticed on an already-open terminal. Server.revalidateInterval overrides it
+// in tests.
+const defaultRevalidateInterval = 5 * time.Minute
+
+type wsMessage struct {
+	typ  websocket.MessageType
+	data []byte
+}
+
+// wsConn is the subset of *websocket.Conn used by wsWriter. It exists so tests
+// can provide a connection whose Close never completes the handshake and prove
+// that a replacement is not blocked by a dead peer.
+type wsConn interface {
+	Write(ctx context.Context, typ websocket.MessageType, data []byte) error
+	Close(code websocket.StatusCode, reason string) error
+}
+
+// wsWriter serializes writes and bounds the output queue. When a slow client
+// fills the queue, senders block and the PTY reader throttles the terminal
+// instead of dropping output or growing memory. A peer that stops reading is
+// still disconnected by the write timeout, and a closed writer releases every
+// blocked sender.
+type wsWriter struct {
+	conn   wsConn
+	ch     chan wsMessage
+	done   chan struct{}
+	once   sync.Once
+	mu     sync.Mutex
+	cause  string
+	code   websocket.StatusCode
+	reason string
+}
+
+func newWSWriter(conn wsConn) *wsWriter {
+	return &wsWriter{
+		conn: conn,
+		ch:   make(chan wsMessage, wsOutputQueue),
+		done: make(chan struct{}),
+	}
+}
+
+func (w *wsWriter) run() {
+	for {
+		select {
+		case <-w.done:
+			w.closeHandshake()
+			return
+		case message := <-w.ch:
+			ctx, cancel := context.WithTimeout(context.Background(), wsWriteTimeout)
+			err := w.conn.Write(ctx, message.typ, message.data)
+			cancel()
+			if err != nil {
+				w.closeWith("write_error", websocket.StatusInternalError, "write failed")
+				w.closeHandshake()
+				return
+			}
+		}
+	}
+}
+
+func (w *wsWriter) send(typ websocket.MessageType, data []byte) bool {
+	select {
+	case <-w.done:
+		return false
+	default:
+	}
+	copied := append([]byte(nil), data...)
+	// Block until the writer drains a slot. This is terminal backpressure:
+	// a phone that renders slower than the TUI produces output makes the PTY
+	// read wait instead of accumulating an unbounded client-side backlog.
+	select {
+	case w.ch <- wsMessage{typ: typ, data: copied}:
+		return true
+	case <-w.done:
+		return false
+	}
+}
+
+func (w *wsWriter) sendControl(payload any) bool {
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		return false
+	}
+	return w.send(websocket.MessageText, encoded)
+}
+
+// closeWith records the first reason the socket ended and stops the writer.
+// The close frame itself is sent by closeHandshake on the writer's own
+// goroutine. The caller must not wait: the library's close handshake can take
+// up to 5s to write and 5s for the peer's frame, and a phone that changed
+// networks can leave a zombie socket behind. A replacement connection starts
+// its terminal while the old handshake is still outstanding.
+func (w *wsWriter) closeWith(cause string, code websocket.StatusCode, reason string) {
+	w.once.Do(func() {
+		w.mu.Lock()
+		w.cause = cause
+		w.code = code
+		w.reason = reason
+		w.mu.Unlock()
+		close(w.done)
+	})
+}
+
+// closeHandshake performs the one close attempt. The error is intentionally
+// ignored: the peer is finished either way, this is the last use of the
+// connection, and the library bounds the attempt with its own deadlines.
+func (w *wsWriter) closeHandshake() {
+	_, code, reason := w.closeState()
+	if code < 0 {
+		// -1 means the transport failed without a peer close frame. The peer
+		// is gone, so there is nobody to receive a code; substitute a normal
+		// one because the library cannot wire-encode the -1 sentinel.
+		code = websocket.StatusNormalClosure
+	}
+	_ = w.conn.Close(code, reason)
+}
+
+// closeState returns the first recorded close cause, or empty values if the
+// connection never closed through a known path.
+func (w *wsWriter) closeState() (string, websocket.StatusCode, string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.cause, w.code, w.reason
+}
+
+// clientCloseCode returns the close code carried by a read error, or -1 when
+// the transport failed without a close frame. The sentinel is only for
+// logging; closeHandshake substitutes a wire-valid code before sending.
+func clientCloseCode(err error) websocket.StatusCode {
+	return websocket.CloseStatus(err)
+}
+
+func (w *wsWriter) finished() <-chan struct{} { return w.done }
+
+// terminalHub enforces one active browser socket per account. A second
+// connection replaces the first so a sleeping phone can reconnect.
+type terminalHub struct {
+	mu      sync.Mutex
+	current *wsWriter
+}
+
+func (h *terminalHub) register(w *wsWriter) *wsWriter {
+	h.mu.Lock()
+	previous := h.current
+	h.current = w
+	h.mu.Unlock()
+	return previous
+}
+
+func (h *terminalHub) unregister(w *wsWriter) {
+	h.mu.Lock()
+	if h.current == w {
+		h.current = nil
+	}
+	h.mu.Unlock()
+}
+
+type controlMessage struct {
+	Type string  `json:"type"`
+	Cols *uint16 `json:"cols"`
+	Rows *uint16 `json:"rows"`
+}
+
+func (s *Server) terminalWS(w http.ResponseWriter, r *http.Request) {
+	if err := s.allowOrigin(r); err != nil {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+
+	session, outcome, err := s.resolveSession(w, r, 10*time.Second)
+	switch outcome {
+	case sessionOK:
+	case sessionUnauthenticated, sessionWrongAccount:
+		writeHTTPSessionError(w, outcome)
+		return
+	default:
+		s.Logger.Error("websocket authorization failed", "err", err)
+		writeHTTPSessionError(w, sessionUnavailable)
+		return
+	}
+
+	query := r.URL.Query()
+	targetRaw := query.Get("target")
+	if targetRaw == "" {
+		targetRaw = string(terminal.TargetShell)
+	}
+	target, err := terminal.ParseTarget(targetRaw)
+	if err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	cols, rows, err := parseDimensions(query.Get("cols"), query.Get("rows"))
+	if err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+
+	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
+		OriginPatterns:  []string{s.Config.Domain},
+		CompressionMode: websocket.CompressionDisabled,
+	})
+	if err != nil {
+		s.Logger.Warn("websocket accept failed", "err", err, "client", ClientIP(r))
+		return
+	}
+	conn.SetReadLimit(wsReadLimit)
+
+	writer := newWSWriter(conn)
+	go writer.run()
+	opened := time.Now()
+	var bytesIn, bytesOut atomic.Int64
+	// Register the log first so it runs after the close defer below and can
+	// report the cause that the close path recorded.
+	defer func() {
+		cause, code, _ := writer.closeState()
+		s.Logger.Info("terminal closed",
+			"target", target,
+			"client", ClientIP(r),
+			"cause", cause,
+			"code", int(code),
+			"duration_ms", time.Since(opened).Milliseconds(),
+			"bytes_in", bytesIn.Load(),
+			"bytes_out", bytesOut.Load(),
+		)
+	}()
+	// The default covers a handler return without a more specific close path;
+	// the read loop records the peer's own code when it can.
+	defer writer.closeWith("client_close", websocket.StatusNormalClosure, "")
+	if previous := s.hub.register(writer); previous != nil {
+		previous.closeWith("replaced", closeReplaced, "replaced by a newer connection")
+	}
+	defer s.hub.unregister(writer)
+
+	term, err := s.Terminal.Start(r.Context(), target, cols, rows)
+	if err != nil {
+		s.Logger.Error("terminal start failed", "target", target, "err", err)
+		writer.sendControl(map[string]string{"type": "error", "code": "terminal_unavailable", "message": err.Error()})
+		// Give the queued control message a moment to flush before closing.
+		select {
+		case <-time.After(100 * time.Millisecond):
+		case <-writer.finished():
+		}
+		writer.closeWith("start_failed", closeBadRequest, "terminal unavailable")
+		return
+	}
+	defer func() { _ = term.Close() }()
+
+	s.Logger.Info("terminal open", "target", target, "username", session.User.Username, "client", ClientIP(r))
+
+	if !writer.sendControl(map[string]string{"type": "ready", "target": string(target)}) {
+		return
+	}
+
+	idle := s.Config.IdleTimeout
+	if idle <= 0 {
+		idle = 30 * time.Minute
+	}
+	idleTimer := time.AfterFunc(idle, func() {
+		s.Logger.Info("terminal idle timeout", "target", target, "client", ClientIP(r))
+		writer.closeWith("idle", closeIdleTimeout, "idle timeout")
+	})
+	defer idleTimer.Stop()
+
+	pingDone := make(chan struct{})
+	go func() {
+		ticker := time.NewTicker(wsPingInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-writer.finished():
+				return
+			case <-pingDone:
+				return
+			case <-ticker.C:
+				if !writer.sendControl(map[string]string{"type": "ping"}) {
+					return
+				}
+			}
+		}
+	}()
+	defer close(pingDone)
+
+	// Revalidate the session periodically so an auth-side revocation (password
+	// reset, token-version bump, family revoke) ends a live terminal instead of
+	// waiting for the next HTTP request. On an expired access token, close and
+	// let the browser reconnect; Resolve refreshes the cookie pair exactly once.
+	revalidateInterval := s.revalidateInterval
+	if revalidateInterval <= 0 {
+		revalidateInterval = defaultRevalidateInterval
+	}
+	revalidateDone := make(chan struct{})
+	go func() {
+		ticker := time.NewTicker(revalidateInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-writer.finished():
+				return
+			case <-revalidateDone:
+				return
+			case <-ticker.C:
+				checkCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				checkErr := s.Sessions.Revalidate(checkCtx, session, ClientIP(r))
+				cancel()
+				switch {
+				case checkErr == nil:
+				case errors.Is(checkErr, identity.ErrWrongAccount):
+					s.Logger.Warn("terminal session revoked", "reason", "wrong_account", "client", ClientIP(r))
+					writer.closeWith("revoked", closeRevoked, "session revoked")
+					return
+				case identity.IsUnauthorized(checkErr):
+					s.Logger.Info("terminal session expired", "client", ClientIP(r))
+					writer.closeWith("expired", closeExpired, "session expired; reconnect")
+					return
+				default:
+					s.Logger.Warn("terminal session revalidation failed", "err", checkErr, "client", ClientIP(r))
+				}
+			}
+		}
+	}()
+	defer close(revalidateDone)
+
+	go func() {
+		buffer := make([]byte, 32*1024)
+		for {
+			count, readErr := term.Read(buffer)
+			if count > 0 {
+				bytesOut.Add(int64(count))
+				if !writer.send(websocket.MessageBinary, buffer[:count]) {
+					return
+				}
+			}
+			if readErr != nil {
+				writer.sendControl(map[string]any{"type": "exit", "code": 0})
+				// Give the queued exit message a moment to flush before the
+				// close frame. The distinct code lets the browser show the
+				// "shell ended" overlay without auto-reconnecting; a normal
+				// 1000 close would look like a transient drop.
+				select {
+				case <-time.After(100 * time.Millisecond):
+				case <-writer.finished():
+				}
+				writer.closeWith("shell_exit", closeShellExited, "shell exited")
+				return
+			}
+		}
+	}()
+
+	for {
+		messageType, data, readErr := conn.Read(r.Context())
+		if readErr != nil {
+			// Keep the peer's own code when it sent a close frame. A transport
+			// failure has no close frame and CloseStatus returns -1; recording
+			// that sentinel keeps a dead link distinguishable from a clean
+			// client close in the log.
+			writer.closeWith("client_close", clientCloseCode(readErr), "client closed")
+			return
+		}
+		bytesIn.Add(int64(len(data)))
+		idleTimer.Reset(idle)
+		switch messageType {
+		case websocket.MessageBinary:
+			if _, err := term.Write(data); err != nil {
+				writer.closeWith("terminal_write_failed", websocket.StatusInternalError, "terminal write failed")
+				return
+			}
+		case websocket.MessageText:
+			if len(data) > wsControlLimit {
+				writer.closeWith("protocol_error", closeBadRequest, "control message too large")
+				return
+			}
+			var control controlMessage
+			if err := json.Unmarshal(data, &control); err != nil {
+				writer.sendControl(map[string]string{"type": "error", "code": "invalid_control", "message": "invalid control message"})
+				continue
+			}
+			switch control.Type {
+			case "resize":
+				if control.Cols == nil || control.Rows == nil {
+					writer.sendControl(map[string]string{"type": "error", "code": "invalid_resize", "message": "resize requires cols and rows"})
+					continue
+				}
+				if err := term.Resize(*control.Cols, *control.Rows); err != nil {
+					writer.sendControl(map[string]string{"type": "error", "code": "invalid_resize", "message": "resize out of bounds"})
+				}
+			case "ping":
+				writer.sendControl(map[string]string{"type": "pong"})
+			default:
+				writer.sendControl(map[string]string{"type": "error", "code": "invalid_control", "message": "unknown control type"})
+			}
+		default:
+			writer.closeWith("protocol_error", closeBadRequest, "unsupported message type")
+			return
+		}
+	}
+}
+
+func parseDimensions(rawCols, rawRows string) (uint16, uint16, error) {
+	cols := defaultCols
+	rows := defaultRows
+	if rawCols != "" {
+		parsed, err := strconv.Atoi(rawCols)
+		if err != nil {
+			return 0, 0, err
+		}
+		cols = parsed
+	}
+	if rawRows != "" {
+		parsed, err := strconv.Atoi(rawRows)
+		if err != nil {
+			return 0, 0, err
+		}
+		rows = parsed
+	}
+	if cols < terminal.MinCols || cols > terminal.MaxCols || rows < terminal.MinRows || rows > terminal.MaxRows {
+		return 0, 0, errors.New("dimensions out of bounds")
+	}
+	return uint16(cols), uint16(rows), nil
+}

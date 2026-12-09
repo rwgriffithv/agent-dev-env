@@ -203,6 +203,22 @@ for template_path in "$SOURCE_TEMPLATES_DIR"/*/; do
 done
 
 ########################################
+# Remote Dev Script (optional)
+########################################
+
+REMOTE_DEV_SCRIPT="${SUBMODULE_DIR}/scripts/remote-dev.sh"
+if [[ -f "$REMOTE_DEV_SCRIPT" ]]; then
+    remote_dev_target="$PROJECT_DIR/remote-dev.sh"
+    if [[ -L "$remote_dev_target" || ! -e "$remote_dev_target" ]]; then
+        ln -sfn "${SUBMODULE_REL}/scripts/remote-dev.sh" "$remote_dev_target"
+        chmod +x "$REMOTE_DEV_SCRIPT"
+        success "Linked remote-dev.sh (optional remote shell)."
+    else
+        warn "Skipping remote-dev.sh (project-owned file exists)."
+    fi
+fi
+
+########################################
 # Shared Agent Configuration
 ########################################
 

@@ -1,0 +1,387 @@
+package web
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/rwgriffithv/agent-dev-env/remote-dev/internal/config"
+	"github.com/rwgriffithv/agent-dev-env/remote-dev/internal/identity"
+	"github.com/rwgriffithv/agent-dev-env/remote-dev/internal/opencode"
+)
+
+type fakeVoiceSource struct {
+	mu              sync.Mutex
+	sessionCalls    int
+	sessionsForCall func(call int) ([]opencode.Session, error)
+	events          chan opencode.Event
+	subscribeErr    error
+	gotTypes        []string
+}
+
+func (f *fakeVoiceSource) RootSessions(_ context.Context) ([]opencode.Session, error) {
+	f.mu.Lock()
+	f.sessionCalls++
+	call := f.sessionCalls
+	f.mu.Unlock()
+	if f.sessionsForCall == nil {
+		return nil, nil
+	}
+	return f.sessionsForCall(call)
+}
+
+func (f *fakeVoiceSource) Subscribe(_ context.Context, types ...string) (<-chan opencode.Event, error) {
+	f.mu.Lock()
+	f.gotTypes = append([]string(nil), types...)
+	f.mu.Unlock()
+	if f.subscribeErr != nil {
+		return nil, f.subscribeErr
+	}
+	return f.events, nil
+}
+
+func (f *fakeVoiceSource) calls() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.sessionCalls
+}
+
+func newVoiceTestServer(t *testing.T, source VoiceSource) *httptest.Server {
+	t.Helper()
+	return newVoiceTestServerWithAuth(t, source, testAuthServer(t).URL)
+}
+
+func newVoiceTestServerWithAuth(t *testing.T, source VoiceSource, authURL string) *httptest.Server {
+	t.Helper()
+	return newVoiceTestServerWithRevalidate(t, source, authURL, 0)
+}
+
+func newVoiceTestServerWithRevalidate(t *testing.T, source VoiceSource, authURL string, revalidate time.Duration) *httptest.Server {
+	t.Helper()
+	cfg := config.Config{
+		Domain:      "rdev.example.com",
+		Username:    "dev@example.com",
+		AuthURL:     authURL,
+		Port:        8080,
+		Workdir:     "/tmp",
+		TmuxSession: "remote-dev",
+		IdleTimeout: 30 * time.Minute,
+	}
+	server, err := New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	if revalidate > 0 {
+		server.revalidateInterval = revalidate
+	}
+	server.Terminal = &fakeBackend{}
+	server.Voice = source
+	httpServer := httptest.NewServer(server.Handler())
+	t.Cleanup(httpServer.Close)
+	return httpServer
+}
+
+func openVoiceStream(t *testing.T, serverURL string, authenticated bool) (*http.Response, context.CancelFunc) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, serverURL+"/api/voice/stream", nil)
+	if err != nil {
+		cancel()
+		t.Fatalf("new request: %v", err)
+	}
+	if authenticated {
+		request.AddCookie(&http.Cookie{Name: identity.AccessCookie, Value: "access-1"})
+	}
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		cancel()
+		t.Fatalf("GET /api/voice/stream: %v", err)
+	}
+	return response, cancel
+}
+
+func readVoiceEvent(t *testing.T, reader *bufio.Reader) (string, string) {
+	t.Helper()
+	var event, data string
+	for {
+		line, err := reader.ReadString('\n')
+		if err != nil {
+			t.Fatalf("read SSE: %v", err)
+		}
+		line = strings.TrimRight(line, "\r\n")
+		switch {
+		case line == "":
+			if event != "" || data != "" {
+				return event, data
+			}
+		case strings.HasPrefix(line, ":"):
+			// Heartbeat.
+		case strings.HasPrefix(line, "event:"):
+			event = strings.TrimSpace(strings.TrimPrefix(line, "event:"))
+		case strings.HasPrefix(line, "data:"):
+			data = strings.TrimSpace(strings.TrimPrefix(line, "data:"))
+		}
+	}
+}
+
+func TestVoiceStreamRequiresSession(t *testing.T) {
+	source := &fakeVoiceSource{events: make(chan opencode.Event)}
+	server := newVoiceTestServer(t, source)
+	response, cancel := openVoiceStream(t, server.URL, false)
+	defer cancel()
+	defer func() { _ = response.Body.Close() }()
+	if response.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401", response.StatusCode)
+	}
+}
+
+func TestVoiceStreamRejectsWrongAccount(t *testing.T) {
+	source := &fakeVoiceSource{events: make(chan opencode.Event)}
+	server := newVoiceTestServerWithAuth(t, source, testAuthServerForUsername(t, "other@example.com").URL)
+	response, cancel := openVoiceStream(t, server.URL, true)
+	defer cancel()
+	defer func() { _ = response.Body.Close() }()
+	if response.StatusCode != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403", response.StatusCode)
+	}
+}
+
+func TestVoiceStreamRefusesWhenUnconfigured(t *testing.T) {
+	server := newVoiceTestServer(t, nil)
+	response, cancel := openVoiceStream(t, server.URL, true)
+	defer cancel()
+	defer func() { _ = response.Body.Close() }()
+	if response.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503", response.StatusCode)
+	}
+}
+
+func TestVoiceStreamRelaysOnlyRootSessionText(t *testing.T) {
+	source := &fakeVoiceSource{
+		sessionsForCall: func(int) ([]opencode.Session, error) {
+			return []opencode.Session{{ID: "ses_root"}}, nil
+		},
+		events: make(chan opencode.Event, 8),
+	}
+	source.events <- textDelta("ses_child", "msg_child", 0, "subagent")
+	source.events <- textDelta("ses_root", "msg_1", 0, "Hel")
+	source.events <- textEnded("ses_root", "msg_1", 1, "Hello")
+
+	server := newVoiceTestServer(t, source)
+	response, cancel := openVoiceStream(t, server.URL, true)
+	defer cancel()
+	defer func() { _ = response.Body.Close() }()
+
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", response.StatusCode)
+	}
+	if got := response.Header.Get("Content-Type"); got != "text/event-stream" {
+		t.Errorf("content-type = %q", got)
+	}
+	if got := response.Header.Get("Cache-Control"); got != "no-store" {
+		t.Errorf("cache-control = %q", got)
+	}
+
+	reader := bufio.NewReader(response.Body)
+	event, data := readVoiceEvent(t, reader)
+	if event != "status" || !strings.Contains(data, "connected") {
+		t.Fatalf("first event = %q %q", event, data)
+	}
+
+	event, data = readVoiceEvent(t, reader)
+	if event != "text" {
+		t.Fatalf("second event = %q %q", event, data)
+	}
+	var delta voiceFrame
+	if err := json.Unmarshal([]byte(data), &delta); err != nil {
+		t.Fatalf("decode delta: %v", err)
+	}
+	if delta.Event != "delta" || delta.SessionID != "ses_root" || delta.MessageID != "msg_1" || delta.Delta != "Hel" || delta.Ordinal != 0 {
+		t.Errorf("delta = %+v", delta)
+	}
+
+	event, data = readVoiceEvent(t, reader)
+	if event != "text" {
+		t.Fatalf("third event = %q %q", event, data)
+	}
+	var ended voiceFrame
+	if err := json.Unmarshal([]byte(data), &ended); err != nil {
+		t.Fatalf("decode ended: %v", err)
+	}
+	if ended.Event != "ended" || ended.SessionID != "ses_root" || ended.MessageID != "msg_1" || ended.Ordinal != 1 {
+		t.Errorf("ended = %+v", ended)
+	}
+	if strings.Contains(data, `"text"`) {
+		t.Errorf("ended frame relayed the full text: %s", data)
+	}
+
+	source.mu.Lock()
+	types := append([]string(nil), source.gotTypes...)
+	source.mu.Unlock()
+	if strings.Join(types, ",") != "session.text.delta,session.text.ended,session.viewed" {
+		t.Errorf("subscribed types = %v", types)
+	}
+}
+
+func TestVoiceStreamFollowsViewedSession(t *testing.T) {
+	source := &fakeVoiceSource{
+		sessionsForCall: func(int) ([]opencode.Session, error) {
+			return []opencode.Session{{ID: "ses_a"}, {ID: "ses_b"}}, nil
+		},
+		events: make(chan opencode.Event, 8),
+	}
+	source.events <- viewed("ses_b")
+	source.events <- textDelta("ses_a", "msg_a", 0, "background")
+	source.events <- textDelta("ses_b", "msg_b", 0, "foreground")
+
+	server := newVoiceTestServer(t, source)
+	response, cancel := openVoiceStream(t, server.URL, true)
+	defer cancel()
+	defer func() { _ = response.Body.Close() }()
+
+	reader := bufio.NewReader(response.Body)
+	if event, data := readVoiceEvent(t, reader); event != "status" {
+		t.Fatalf("first event = %q %q", event, data)
+	}
+	event, data := readVoiceEvent(t, reader)
+	if event != "text" || !strings.Contains(data, "ses_b") || !strings.Contains(data, "foreground") {
+		t.Fatalf("second event = %q %q", event, data)
+	}
+}
+
+func TestVoiceStreamRefreshesUnknownSession(t *testing.T) {
+	source := &fakeVoiceSource{
+		sessionsForCall: func(call int) ([]opencode.Session, error) {
+			if call == 1 {
+				return nil, nil
+			}
+			return []opencode.Session{{ID: "ses_new"}}, nil
+		},
+		events: make(chan opencode.Event, 4),
+	}
+	source.events <- textDelta("ses_new", "msg_1", 0, "Hi")
+
+	server := newVoiceTestServer(t, source)
+	response, cancel := openVoiceStream(t, server.URL, true)
+	defer cancel()
+	defer func() { _ = response.Body.Close() }()
+
+	reader := bufio.NewReader(response.Body)
+	if event, data := readVoiceEvent(t, reader); event != "status" {
+		t.Fatalf("first event = %q %q", event, data)
+	}
+	event, data := readVoiceEvent(t, reader)
+	if event != "text" || !strings.Contains(data, "ses_new") {
+		t.Fatalf("second event = %q %q", event, data)
+	}
+	if source.calls() < 2 {
+		t.Fatalf("RootSessions calls = %d, want a refresh", source.calls())
+	}
+}
+
+func TestVoiceStreamReconnectsWhenUpstreamUnavailable(t *testing.T) {
+	source := &fakeVoiceSource{subscribeErr: io.ErrUnexpectedEOF}
+	server := newVoiceTestServer(t, source)
+	response, cancel := openVoiceStream(t, server.URL, true)
+	defer cancel()
+	defer func() { _ = response.Body.Close() }()
+
+	reader := bufio.NewReader(response.Body)
+	event, data := readVoiceEvent(t, reader)
+	if event != "status" || !strings.Contains(data, "waiting") {
+		t.Fatalf("first event = %q %q", event, data)
+	}
+}
+
+func TestVoiceStreamClosesWhenSessionRevoked(t *testing.T) {
+	var revoked atomic.Bool
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /auth/api/v1/config", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]int{
+			"passwordMinLength": 8, "accessTtlSeconds": 3600, "refreshTtlSeconds": 7200,
+		})
+	})
+	mux.HandleFunc("GET /auth/api/v1/me", func(w http.ResponseWriter, r *http.Request) {
+		if revoked.Load() || r.Header.Get("Authorization") != "Bearer access-1" {
+			w.WriteHeader(http.StatusUnauthorized)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "invalid_access_token"})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"user": map[string]any{
+			"sub": "sub-1", "username": "dev@example.com", "name": "Remote Dev", "isActive": true,
+		}})
+	})
+	authServer := httptest.NewServer(mux)
+	t.Cleanup(authServer.Close)
+
+	source := &fakeVoiceSource{events: make(chan opencode.Event)}
+	server := newVoiceTestServerWithRevalidate(t, source, authServer.URL, 20*time.Millisecond)
+
+	response, cancel := openVoiceStream(t, server.URL, true)
+	defer cancel()
+	defer func() { _ = response.Body.Close() }()
+
+	reader := bufio.NewReader(response.Body)
+	if event, _ := readVoiceEvent(t, reader); event != "status" {
+		t.Fatalf("first event = %q, want status", event)
+	}
+
+	revoked.Store(true)
+	done := make(chan struct{})
+	go func() {
+		_, _ = io.Copy(io.Discard, reader)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("voice stream stayed open after the session was revoked")
+	}
+}
+
+func TestVoiceFrameFor(t *testing.T) {
+	delta, ok := voiceFrameFor(opencode.Event{Type: "session.text.delta", Data: json.RawMessage(`{"sessionID":"s","assistantMessageID":"m","ordinal":2,"delta":"x"}`)})
+	if !ok || delta.Event != "delta" || delta.Ordinal != 2 || delta.Delta != "x" {
+		t.Errorf("delta frame = %+v ok=%v", delta, ok)
+	}
+	ended, ok := voiceFrameFor(opencode.Event{Type: "session.text.ended", Data: json.RawMessage(`{"sessionID":"s","assistantMessageID":"m","ordinal":3,"text":"done"}`)})
+	if !ok || ended.Event != "ended" || ended.SessionID != "s" || ended.MessageID != "m" || ended.Ordinal != 3 {
+		t.Errorf("ended frame = %+v ok=%v", ended, ok)
+	}
+	if payload, err := json.Marshal(ended); err != nil || strings.Contains(string(payload), `"text"`) {
+		t.Errorf("ended frame = %s err=%v, want no text field", payload, err)
+	}
+	for _, event := range []opencode.Event{
+		{Type: "session.tool.started", Data: json.RawMessage(`{"sessionID":"s"}`)},
+		{Type: "session.text.delta", Data: json.RawMessage(`{"sessionID":""}`)},
+		{Type: "session.text.delta", Data: json.RawMessage(`not-json`)},
+	} {
+		if frame, ok := voiceFrameFor(event); ok {
+			t.Errorf("event %q produced frame %+v, want dropped", event.Type, frame)
+		}
+	}
+}
+
+func textDelta(sessionID, messageID string, ordinal int, delta string) opencode.Event {
+	payload, _ := json.Marshal(opencode.TextDelta{SessionID: sessionID, MessageID: messageID, Ordinal: ordinal, Delta: delta})
+	return opencode.Event{Type: "session.text.delta", Data: payload}
+}
+
+func textEnded(sessionID, messageID string, ordinal int, text string) opencode.Event {
+	payload, _ := json.Marshal(opencode.TextEnded{SessionID: sessionID, MessageID: messageID, Ordinal: ordinal, Text: text})
+	return opencode.Event{Type: "session.text.ended", Data: payload}
+}
+
+func viewed(sessionID string) opencode.Event {
+	payload, _ := json.Marshal(map[string]string{"sessionID": sessionID})
+	return opencode.Event{Type: "session.viewed", Data: payload}
+}

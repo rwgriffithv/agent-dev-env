@@ -62,7 +62,9 @@ OpenCode splits its state across two XDG directories:
 
 The devcontainer bind-mounts `${localWorkspaceFolder}/.opencode-state` onto the data directory and `${localWorkspaceFolder}/.opencode-state/state` onto the state directory, both created by `initializeCommand`, so sessions, history, and terminal state survive container teardown and can be resumed after a rebuild.
 
-- The directory is gitignored and excluded from Docker build contexts. It contains conversation history and may contain sensitive output: never commit or share it.
+Only the data directory may be shared with another container. Sessions live in the SQLite database there, so a session started in the `remote-dev` container appears in this container's `/sessions` list (aliases `/resume` and `/continue`) and can be continued, and the reverse. Both containers must expose the project at the same path, `/workspaces/<project-directory-name>`. The runtime state directory must stay per-container: sharing `service.json` makes each TUI conclude its server was replaced and restart in a loop.
+
+- The data directory is gitignored and excluded from Docker build contexts. It contains conversation history and may contain sensitive output: never commit or share it.
 - Keep it on a local filesystem; SQLite WAL mode does not work reliably on network filesystems.
 - OpenCode configuration (`~/.config/opencode`) is intentionally not persisted: `configure.sh` owns it and regenerates it from the toolkit defaults.
 - The image pre-creates both XDG parents and owns them as `developer`, so a missing mount never leaves root-owned directories behind.

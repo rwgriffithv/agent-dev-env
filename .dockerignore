@@ -1,0 +1,9 @@
+# The agent-dev-env image installs tooling; it does not COPY project files.
+# Keep the build context small by excluding the remote-dev stack and docs.
+.git/
+.github/
+remote-dev/
+rules/
+skills/
+*.md
+TODO.md

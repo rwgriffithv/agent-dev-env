@@ -1,0 +1,11 @@
+# Keep the remote-dev build context small and secret-free.
+.git/
+.gitignore
+.env
+.env.*
+!.env.remote-dev.example
+data/
+backups/
+*.md
+.github/
+Dockerfile.dockerignore

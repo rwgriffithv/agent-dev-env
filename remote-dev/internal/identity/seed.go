@@ -1,0 +1,99 @@
+package identity
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"strings"
+	"time"
+)
+
+// SeedConfig is the narrow set of values the one-shot seed needs.
+type SeedConfig struct {
+	Username string
+	Password string
+	Name     string
+}
+
+// SeedReconcile creates or reconciles the single remote-dev account. It is
+// deliberately not a general account manager: it refuses to launder a
+// deliberate ban or soft-delete, and it only touches the configured username.
+func SeedReconcile(ctx context.Context, client *Client, cfg SeedConfig, logger *slog.Logger) error {
+	active, err := client.ListUsers(ctx, cfg.Username, false)
+	if err != nil {
+		return fmt.Errorf("list active users: %w", err)
+	}
+	tombstones, err := client.ListUsers(ctx, cfg.Username, true)
+	if err != nil {
+		return fmt.Errorf("list deleted users: %w", err)
+	}
+
+	if user := findUser(tombstones, cfg.Username); user != nil {
+		return fmt.Errorf("account %q is soft-deleted; restore or purge it deliberately before seeding", cfg.Username)
+	}
+
+	user := findUser(active, cfg.Username)
+	if user == nil {
+		created, err := client.CreateUser(ctx, cfg.Username, cfg.Name, cfg.Password)
+		if err != nil {
+			return fmt.Errorf("create account: %w", err)
+		}
+		logger.Info("created remote-dev account", "username", created.Username)
+		return nil
+	}
+
+	if user.BannedUntil != nil && *user.BannedUntil > time.Now().Unix() {
+		until := time.Unix(*user.BannedUntil, 0).UTC().Format(time.RFC3339)
+		return fmt.Errorf("account %q is banned until %s; unban it deliberately before seeding", cfg.Username, until)
+	}
+
+	if !user.IsActive {
+		if err := client.SetUserActive(ctx, user.Sub, true); err != nil {
+			return fmt.Errorf("reactivate account: %w", err)
+		}
+		logger.Info("reactivated remote-dev account", "username", user.Username)
+	}
+
+	changed, err := client.ResetPassword(ctx, user.Sub, cfg.Password)
+	if err != nil {
+		return fmt.Errorf("reset account password: %w", err)
+	}
+	if changed {
+		logger.Info("updated remote-dev password; existing sessions were revoked", "username", user.Username)
+	} else {
+		logger.Info("remote-dev password already current", "username", user.Username)
+	}
+	return nil
+}
+
+func findUser(users []User, username string) *User {
+	for index := range users {
+		if strings.EqualFold(strings.TrimSpace(users[index].Username), strings.TrimSpace(username)) {
+			return &users[index]
+		}
+	}
+	return nil
+}
+
+// WaitForAuth polls auth /healthz until it succeeds or the timeout elapses.
+// Compose already orders the seed after auth's healthcheck; this is a
+// defence against a stale health state after a restart.
+func WaitForAuth(ctx context.Context, client *Client, timeout time.Duration, logger *slog.Logger) error {
+	deadline := time.Now().Add(timeout)
+	var lastErr error
+	for {
+		if err := client.Health(ctx); err == nil {
+			return nil
+		} else {
+			lastErr = err
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("auth healthcheck did not pass within %s: %w", timeout, lastErr)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second):
+		}
+	}
+}

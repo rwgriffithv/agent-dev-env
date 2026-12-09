@@ -1,0 +1,66 @@
+# remote-dev Caddyfile.
+#
+# Cloudflare terminates TLS at the edge; Caddy serves HTTP on the Compose
+# network only. REMOTE_DEV_DOMAIN and REMOTE_DEV_APP_PORT are injected by
+# Docker Compose.
+
+# Local health endpoint for the container healthcheck.
+http://127.0.0.1:80, http://localhost:80 {
+	@health path /healthz
+	handle @health {
+		respond "ok" 200
+	}
+
+	handle {
+		respond "not found" 404
+	}
+}
+
+http://{$REMOTE_DEV_DOMAIN} {
+	# Health endpoints are for Docker/Compose probes inside the network only.
+	@internal path /healthz /healthz/* /api/health /api/health/*
+	handle @internal {
+		respond "not found" 404
+	}
+
+	# The auth service is backend-only. The app proxies login/refresh/logout
+	# over the internal backend network.
+	handle /auth/* {
+		respond "not found" 404
+	}
+
+	handle {
+		reverse_proxy remote-dev:{$REMOTE_DEV_APP_PORT:8080} {
+			# The app is the edge-facing tier. It reads Cloudflare's
+			# CF-Connecting-IP from this private peer, validates it, and asserts
+			# X-Client-IP toward auth. Caddy never invents X-Client-IP, and
+			# X-Forwarded-For is never trusted (web-deploy-env/docs/client-ip.md).
+			header_up -X-Client-IP
+			header_up -X-Forwarded-For
+			header_up CF-Connecting-IP {http.request.header.CF-Connecting-IP}
+		}
+	}
+
+	@static path /static/*
+	# Asset URLs carry a content hash (?v=...), so they can be cached
+	# indefinitely; a rebuild changes the URLs and busts browser and edge caches.
+	header @static Cache-Control "public, max-age=31536000, immutable"
+
+	# HSTS is safe because Cloudflare serves the HTTPS response; Caddy only
+	# sees HTTP from the tunnel. No inline script is allowed.
+	#
+	# Referrer-Policy is same-origin, not no-referrer: Chromium serializes a
+	# form-navigation POST as "Origin: null" under no-referrer, which the app's
+	# Origin check rejects. same-origin keeps the URL off every cross-origin
+	# request just like no-referrer, and lets the app see a real Origin.
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "same-origin"
+		Permissions-Policy "camera=(), microphone=(self), geolocation=()"
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; media-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+	}
+
+	encode gzip
+}

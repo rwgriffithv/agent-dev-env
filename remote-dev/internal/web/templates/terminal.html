@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en" class="terminal-page">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#111417">
+  <title>Remote Dev</title>
+  <link rel="stylesheet" href="/static/xterm.css?v={{.AssetVersion}}">
+  <link rel="stylesheet" href="/static/app.css?v={{.AssetVersion}}">
+</head>
+<body class="terminal-body"
+      data-csrf="{{.CSRF}}"
+      data-session="{{.SessionName}}">
+  <header class="topbar">
+    <div class="brand" aria-label="Remote Dev">
+      <span id="status-dot" class="status-dot" aria-hidden="true"></span>
+      <span class="brand-title">Remote Dev</span>
+    </div>
+    <div class="topbar-actions">
+      <button id="opencode-button" type="button" class="icon-button"
+              aria-label="Open OpenCode window">OpenCode</button>
+      <button id="buffer-toggle" type="button" class="icon-button"
+              aria-label="Full-buffer typed input until Enter" aria-pressed="false"
+              title="Coalesce typed input briefly; tap for a full buffer">Buffer</button>
+      <button id="voice-toggle" type="button" class="icon-button" hidden
+              aria-label="Voice" aria-pressed="false"
+              title="Dictate into the terminal and read OpenCode replies">Voice</button>
+      <button id="keybar-toggle" type="button" class="icon-button"
+              aria-label="Toggle key bar" aria-pressed="true">Keys</button>
+      <button id="reset-session" type="button" class="icon-button"
+              aria-label="Reset the tmux session">Reset</button>
+      <form method="post" action="/logout" class="inline-form">
+        <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+        <button type="submit" class="icon-button" aria-label="Sign out">Sign out</button>
+      </form>
+    </div>
+  </header>
+
+  <main id="terminal-wrap">
+    <div id="terminal" aria-label="Remote terminal"></div>
+    <div id="buffer-panel" class="buffer-panel" hidden>
+      <div id="buffer-view" class="buffer-view" aria-label="Buffered input"></div>
+      <button id="buffer-send" type="button" class="buffer-send"
+              aria-label="Send buffered input">&rarr;</button>
+    </div>
+    <div id="overlay" class="overlay" hidden>
+      <p id="overlay-text">Reconnecting…</p>
+      <button id="reconnect" type="button" class="secondary" hidden>Reconnect</button>
+      <button id="kill-session" type="button" class="secondary" hidden>Reset session</button>
+    </div>
+  </main>
+
+  <nav id="keybar" class="keybar" aria-label="Terminal key bar">
+    <button type="button" class="key" data-action="ctrl" aria-pressed="false">Ctrl</button>
+    <button type="button" class="key" data-action="alt" aria-pressed="false">Alt</button>
+    <button type="button" class="key" data-key="esc">Esc</button>
+    <button type="button" class="key" data-key="tab">Tab</button>
+    <button type="button" class="key" data-key="shift-tab">⇧Tab</button>
+    <button type="button" class="key" data-key="left">←</button>
+    <button type="button" class="key" data-key="down">↓</button>
+    <button type="button" class="key" data-key="up">↑</button>
+    <button type="button" class="key" data-key="right">→</button>
+    <button type="button" class="key" data-key="home">Home</button>
+    <button type="button" class="key" data-key="end">End</button>
+    <button type="button" class="key" data-key="pgup">PgUp</button>
+    <button type="button" class="key" data-key="pgdn">PgDn</button>
+    <button type="button" class="key" data-key="ctrl-c">^C</button>
+    <button type="button" class="key" data-key="ctrl-d">^D</button>
+    <button type="button" class="key" data-key="tmux">tmux</button>
+    <button type="button" class="key" data-action="paste">Paste</button>
+    <button type="button" class="key" data-action="copy">Copy</button>
+    <button type="button" class="key" data-action="keyboard">⌨</button>
+    <button type="button" class="key" data-action="font-down">A−</button>
+    <button type="button" class="key" data-action="font-up">A+</button>
+  </nav>
+
+  <script src="/static/xterm.js?v={{.AssetVersion}}"></script>
+  <script src="/static/addon-fit.js?v={{.AssetVersion}}"></script>
+  <script src="/static/client-logic.js?v={{.AssetVersion}}"></script>
+  <script src="/static/app.js?v={{.AssetVersion}}"></script>
+  <script src="/static/mobile.js?v={{.AssetVersion}}"></script>
+  <script src="/static/voice-text.js?v={{.AssetVersion}}"></script>
+  <script src="/static/voice.js?v={{.AssetVersion}}"></script>
+</body>
+</html>

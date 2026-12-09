@@ -1,0 +1,233 @@
+// Package config loads and validates remote-dev configuration from the
+// process environment. Each subcommand validates only the values it uses, so
+// the long-running app never receives (and never parses) seed secrets.
+package config
+
+import (
+	"fmt"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const (
+	DefaultAuthURL     = "http://auth:8082"
+	DefaultPort        = 8080
+	DefaultWorkdir     = "/workspaces/project"
+	DefaultTmuxSession = "remote-dev"
+	DefaultIdleMinutes = 30
+	DefaultLogLevel    = "info"
+	maxIdleMinutes     = 1440
+	maxPasswordLength  = 1024
+	minPasswordLength  = 8
+	// examplePasswordPlaceholder is the value older copies of
+	// .env.remote-dev.example shipped. It is rejected so a forgotten edit
+	// cannot seed a known credential.
+	examplePasswordPlaceholder = "use-a-long-unique-password"
+)
+
+// Getenv mirrors os.Getenv so tests can inject a map-backed function.
+type Getenv func(string) string
+
+// Config is the runtime configuration for the remote-dev binary.
+type Config struct {
+	Domain       string
+	Username     string
+	Password     string
+	SeedName     string
+	AuthURL      string
+	AuthAPIToken string
+	Port         int
+	Workdir      string
+	TmuxSession  string
+	IdleTimeout  time.Duration
+	LogLevel     string
+}
+
+var (
+	// The auth service accepts these username characters; mirror its rule so
+	// a typo is caught before the seed job creates an unusable account.
+	usernamePattern = regexp.MustCompile(`^[A-Za-z0-9._@+-]{3,254}$`)
+	labelPattern    = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
+	sessionPattern  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
+)
+
+func stringEnv(getenv Getenv, name, fallback string) string {
+	if raw := strings.TrimSpace(getenv(name)); raw != "" {
+		return raw
+	}
+	return fallback
+}
+
+func intEnv(getenv Getenv, name string, fallback int) (int, error) {
+	raw := strings.TrimSpace(getenv(name))
+	if raw == "" {
+		return fallback, nil
+	}
+	value, err := strconv.Atoi(raw)
+	if err != nil {
+		return 0, fmt.Errorf("%s must be an integer", name)
+	}
+	return value, nil
+}
+
+// ValidateDomain accepts a bare DNS hostname: lowercase labels separated by
+// dots, no scheme, path, port, or wildcard. It deliberately rejects values
+// that look like URLs so a copy/paste mistake cannot produce a broken tunnel.
+func ValidateDomain(domain string) error {
+	if domain == "" {
+		return fmt.Errorf("REMOTE_DEV_DOMAIN is required")
+	}
+	if len(domain) > 253 {
+		return fmt.Errorf("REMOTE_DEV_DOMAIN is longer than 253 characters")
+	}
+	if strings.ContainsAny(domain, "/:@ \t\r\n") {
+		return fmt.Errorf("REMOTE_DEV_DOMAIN must be a bare hostname (no scheme, port, or path)")
+	}
+	labels := strings.Split(domain, ".")
+	if len(labels) < 2 {
+		return fmt.Errorf("REMOTE_DEV_DOMAIN must be a fully-qualified hostname such as rdev.example.com")
+	}
+	for _, label := range labels {
+		if !labelPattern.MatchString(label) {
+			return fmt.Errorf("REMOTE_DEV_DOMAIN contains an invalid label %q", label)
+		}
+	}
+	return nil
+}
+
+// ValidateUsername mirrors the auth service's username rule.
+func ValidateUsername(username string) error {
+	if username == "" {
+		return fmt.Errorf("REMOTE_DEV_USERNAME is required")
+	}
+	if !usernamePattern.MatchString(username) {
+		return fmt.Errorf("REMOTE_DEV_USERNAME must be 3-254 characters of letters, digits, dot, underscore, at, plus, or hyphen")
+	}
+	return nil
+}
+
+func validateAuthURL(raw string) error {
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return fmt.Errorf("AUTH_URL is invalid: %w", err)
+	}
+	if parsed.Scheme != "http" && parsed.Scheme != "https" {
+		return fmt.Errorf("AUTH_URL must use http or https")
+	}
+	if parsed.Host == "" {
+		return fmt.Errorf("AUTH_URL must include a host")
+	}
+	return nil
+}
+
+func validateWorkdir(raw string) error {
+	if !strings.HasPrefix(raw, "/") {
+		return fmt.Errorf("REMOTE_DEV_WORKDIR must be an absolute path")
+	}
+	if strings.ContainsRune(raw, '\x00') {
+		return fmt.Errorf("REMOTE_DEV_WORKDIR contains a NUL byte")
+	}
+	return nil
+}
+
+func common(getenv Getenv) (Config, error) {
+	authURL := stringEnv(getenv, "AUTH_URL", DefaultAuthURL)
+	if err := validateAuthURL(authURL); err != nil {
+		return Config{}, err
+	}
+	port, err := intEnv(getenv, "REMOTE_DEV_PORT", DefaultPort)
+	if err != nil {
+		return Config{}, err
+	}
+	if port < 1 || port > 65535 {
+		return Config{}, fmt.Errorf("REMOTE_DEV_PORT must be between 1 and 65535")
+	}
+	workdir := stringEnv(getenv, "REMOTE_DEV_WORKDIR", DefaultWorkdir)
+	if err := validateWorkdir(workdir); err != nil {
+		return Config{}, err
+	}
+	tmuxSession := stringEnv(getenv, "REMOTE_DEV_TMUX_SESSION", DefaultTmuxSession)
+	if !sessionPattern.MatchString(tmuxSession) {
+		return Config{}, fmt.Errorf("REMOTE_DEV_TMUX_SESSION must be 1-64 characters of letters, digits, underscore, or hyphen")
+	}
+	idleMinutes, err := intEnv(getenv, "REMOTE_DEV_IDLE_TIMEOUT_MINUTES", DefaultIdleMinutes)
+	if err != nil {
+		return Config{}, err
+	}
+	if idleMinutes < 1 || idleMinutes > maxIdleMinutes {
+		return Config{}, fmt.Errorf("REMOTE_DEV_IDLE_TIMEOUT_MINUTES must be between 1 and %d", maxIdleMinutes)
+	}
+	return Config{
+		AuthURL:     strings.TrimSuffix(authURL, "/"),
+		Port:        port,
+		Workdir:     workdir,
+		TmuxSession: tmuxSession,
+		IdleTimeout: time.Duration(idleMinutes) * time.Minute,
+		LogLevel:    stringEnv(getenv, "LOG_LEVEL", DefaultLogLevel),
+	}, nil
+}
+
+// LoadServe returns the configuration for the browser-facing server.
+func LoadServe(getenv Getenv) (Config, error) {
+	cfg, err := common(getenv)
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.Domain = strings.ToLower(stringEnv(getenv, "REMOTE_DEV_DOMAIN", ""))
+	if err := ValidateDomain(cfg.Domain); err != nil {
+		return Config{}, err
+	}
+	cfg.Username = strings.TrimSpace(stringEnv(getenv, "REMOTE_DEV_USERNAME", ""))
+	if err := ValidateUsername(cfg.Username); err != nil {
+		return Config{}, err
+	}
+	return cfg, nil
+}
+
+// LoadSeed returns the configuration for the one-shot account seed.
+func LoadSeed(getenv Getenv) (Config, error) {
+	cfg, err := common(getenv)
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.Username = strings.TrimSpace(stringEnv(getenv, "REMOTE_DEV_USERNAME", ""))
+	if err := ValidateUsername(cfg.Username); err != nil {
+		return Config{}, err
+	}
+	cfg.Password = getenv("REMOTE_DEV_PASSWORD")
+	if cfg.Password == "" {
+		return Config{}, fmt.Errorf("REMOTE_DEV_PASSWORD is required for seeding")
+	}
+	if len(cfg.Password) < minPasswordLength {
+		return Config{}, fmt.Errorf("REMOTE_DEV_PASSWORD must be at least %d characters", minPasswordLength)
+	}
+	if len(cfg.Password) > maxPasswordLength {
+		return Config{}, fmt.Errorf("REMOTE_DEV_PASSWORD must be at most %d characters", maxPasswordLength)
+	}
+	if cfg.Password == examplePasswordPlaceholder {
+		return Config{}, fmt.Errorf("REMOTE_DEV_PASSWORD is the example placeholder; set a long, unique password")
+	}
+	cfg.AuthAPIToken = strings.TrimSpace(getenv("AUTH_API_TOKEN"))
+	if cfg.AuthAPIToken == "" {
+		return Config{}, fmt.Errorf("AUTH_API_TOKEN is required for seeding")
+	}
+	cfg.SeedName = strings.TrimSpace(stringEnv(getenv, "REMOTE_DEV_SEED_NAME", cfg.Username))
+	if len(cfg.SeedName) > 128 {
+		return Config{}, fmt.Errorf("REMOTE_DEV_SEED_NAME must be at most 128 characters")
+	}
+	return cfg, nil
+}
+
+// LoadHealthcheck returns the configuration needed by the healthcheck
+// subcommand. It intentionally does not require auth or domain values so a
+// login outage cannot flap the container.
+func LoadHealthcheck(getenv Getenv) (Config, error) {
+	workdir := stringEnv(getenv, "REMOTE_DEV_WORKDIR", DefaultWorkdir)
+	if err := validateWorkdir(workdir); err != nil {
+		return Config{}, err
+	}
+	return Config{Workdir: workdir}, nil
+}

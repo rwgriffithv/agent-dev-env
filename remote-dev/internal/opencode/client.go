@@ -1,0 +1,372 @@
+// Package opencode is a small, read-only client for the OpenCode service that
+// the terminal's TUI already runs inside this container. It discovers the
+// service from OpenCode's state file, lists root sessions for the workspace,
+// and subscribes to the server-sent event stream.
+//
+// It never starts a server, never proxies chat, and never writes OpenCode
+// state. The voice relay uses it only to learn which assistant text the model
+// is presenting for the current session; tool calls, reasoning, shell output,
+// and subagent sessions are excluded by event type and session identity.
+package opencode
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+const (
+	// ServiceUsername is the fixed Basic-auth username for the managed local
+	// service. The password is generated per run and lives in service.json.
+	ServiceUsername = "opencode"
+
+	serviceFileName = "service.json"
+	sessionPath     = "/api/session"
+	eventPath       = "/api/event"
+
+	// maxJSONBody bounds the session list so a misbehaving service cannot make
+	// the app allocate without limit.
+	maxJSONBody = 4 << 20
+	// maxEventBytes bounds a single SSE line. Assistant deltas are small; this
+	// is only a sanity cap before the stream is recycled.
+	maxEventBytes = 1 << 20
+)
+
+// Service is the loopback endpoint and credential discovered from OpenCode's
+// state file. The password is never logged or serialized by this package.
+type Service struct {
+	URL      *url.URL
+	Password string
+}
+
+// ServiceSource returns the current service descriptor. It is called for every
+// request so a restarted service (new port or password) is picked up without
+// restarting the app.
+type ServiceSource func() (Service, error)
+
+// Event is one server-sent event from /api/event. Data is kept raw so the
+// caller can decode only the types it subscribes to.
+type Event struct {
+	ID   string          `json:"id"`
+	Type string          `json:"type"`
+	Data json.RawMessage `json:"data"`
+}
+
+// TextDelta is the payload of session.text.delta.
+type TextDelta struct {
+	SessionID string `json:"sessionID"`
+	MessageID string `json:"assistantMessageID"`
+	Ordinal   int    `json:"ordinal"`
+	Delta     string `json:"delta"`
+}
+
+// TextEnded is the payload of session.text.ended. Text carries the complete
+// assistant message, but the relay deliberately does not forward it: the
+// browser must not replay text emitted before voice was enabled.
+type TextEnded struct {
+	SessionID string `json:"sessionID"`
+	MessageID string `json:"assistantMessageID"`
+	Ordinal   int    `json:"ordinal"`
+	Text      string `json:"text"`
+}
+
+// Session is the subset of a session list row the client needs. ParentID is
+// empty for root sessions; subagent sessions are children and are excluded.
+type Session struct {
+	ID       string `json:"id"`
+	ParentID string `json:"parentID"`
+	Title    string `json:"title"`
+}
+
+// Client talks to the current OpenCode service. Directory scopes session
+// discovery to the workspace the terminal owns.
+type Client struct {
+	Directory string
+	Service   ServiceSource
+	HTTP      *http.Client
+	Stream    *http.Client
+}
+
+// New returns a client that discovers the service under the standard OpenCode
+// state directory on every call.
+func New(directory string) *Client {
+	streamTransport := http.DefaultTransport.(*http.Transport).Clone()
+	streamTransport.ResponseHeaderTimeout = 10 * time.Second
+	return &Client{
+		Directory: directory,
+		Service: func() (Service, error) {
+			stateDir, err := DefaultStateDir()
+			if err != nil {
+				return Service{}, err
+			}
+			return LocateService(stateDir)
+		},
+		HTTP:   &http.Client{Timeout: 10 * time.Second, CheckRedirect: loopbackRedirect},
+		Stream: &http.Client{Transport: streamTransport, CheckRedirect: loopbackRedirect},
+	}
+}
+
+// DefaultStateDir returns the OpenCode state directory: $XDG_STATE_HOME/opencode
+// when that variable is an absolute path, otherwise
+// $HOME/.local/state/opencode. The XDG spec says a relative value is invalid;
+// ignore it rather than resolving against the process working directory.
+func DefaultStateDir() (string, error) {
+	if xdg := strings.TrimSpace(os.Getenv("XDG_STATE_HOME")); filepath.IsAbs(xdg) {
+		return filepath.Join(xdg, "opencode"), nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("locate home directory: %w", err)
+	}
+	return filepath.Join(home, ".local", "state", "opencode"), nil
+}
+
+// LocateService reads service.json from stateDir.
+func LocateService(stateDir string) (Service, error) {
+	return ReadServiceFile(filepath.Join(stateDir, serviceFileName))
+}
+
+// ReadServiceFile parses and validates one service.json file. The file is
+// user-owned internal state: it is treated as unstable, and a missing or
+// malformed file degrades to "no TTS" rather than an error dialog.
+func ReadServiceFile(path string) (Service, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return Service{}, fmt.Errorf("read opencode service file: %w", err)
+	}
+	var raw struct {
+		URL      string `json:"url"`
+		Password string `json:"password"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return Service{}, fmt.Errorf("parse opencode service file: %w", err)
+	}
+	if strings.TrimSpace(raw.Password) == "" {
+		return Service{}, fmt.Errorf("opencode service file has no password")
+	}
+	base, err := ValidateServiceURL(raw.URL)
+	if err != nil {
+		return Service{}, err
+	}
+	return Service{URL: base, Password: raw.Password}, nil
+}
+
+// ValidateServiceURL accepts only a loopback HTTP(S) origin. Anyone who can
+// write service.json can already run code as this user, but the app still
+// refuses to send the password anywhere but loopback.
+func ValidateServiceURL(raw string) (*url.URL, error) {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return nil, fmt.Errorf("opencode service url is not a url: %w", err)
+	}
+	switch parsed.Scheme {
+	case "http", "https":
+	default:
+		return nil, fmt.Errorf("opencode service url must be http or https")
+	}
+	if parsed.Host == "" {
+		return nil, fmt.Errorf("opencode service url has no host")
+	}
+	if parsed.User != nil {
+		return nil, fmt.Errorf("opencode service url must not contain credentials")
+	}
+	if parsed.RawQuery != "" || parsed.Fragment != "" {
+		return nil, fmt.Errorf("opencode service url must be a bare origin")
+	}
+	if parsed.Path != "" && parsed.Path != "/" {
+		return nil, fmt.Errorf("opencode service url must be a bare origin")
+	}
+	if !isLoopbackHost(parsed.Hostname()) {
+		return nil, fmt.Errorf("opencode service url must be loopback")
+	}
+	parsed.Path = ""
+	return parsed, nil
+}
+
+func isLoopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+// loopbackRedirect keeps a redirect from carrying the client away from the
+// local service. Go already drops Authorization on cross-host redirects, so
+// this is about keeping the loopback contract explicit, not about secrecy.
+func loopbackRedirect(request *http.Request, via []*http.Request) error {
+	if len(via) >= 5 {
+		return fmt.Errorf("opencode service redirected too many times")
+	}
+	if request.URL.Scheme != "http" && request.URL.Scheme != "https" {
+		return fmt.Errorf("opencode service redirect must stay http or https")
+	}
+	if !isLoopbackHost(request.URL.Hostname()) {
+		return fmt.Errorf("opencode service redirect left loopback")
+	}
+	return nil
+}
+
+// RootSessions lists root sessions for the configured workspace, newest first.
+// Child sessions (subagents) are filtered defensively even though the query
+// already asks the service for roots only.
+func (c *Client) RootSessions(ctx context.Context) ([]Session, error) {
+	service, err := c.Service()
+	if err != nil {
+		return nil, err
+	}
+	query := url.Values{}
+	query.Set("directory", c.Directory)
+	query.Set("parentID", "null")
+	query.Set("order", "desc")
+	query.Set("limit", "50")
+	endpoint := service.URL.ResolveReference(&url.URL{Path: sessionPath, RawQuery: query.Encode()})
+
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint.String(), nil)
+	if err != nil {
+		return nil, fmt.Errorf("build opencode session request: %w", err)
+	}
+	request.SetBasicAuth(ServiceUsername, service.Password)
+	request.Header.Set("Accept", "application/json")
+
+	response, err := c.httpClient().Do(request)
+	if err != nil {
+		return nil, fmt.Errorf("list opencode sessions: %w", err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	if response.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("list opencode sessions: status %d", response.StatusCode)
+	}
+	var payload struct {
+		Data []Session `json:"data"`
+	}
+	if err := json.NewDecoder(io.LimitReader(response.Body, maxJSONBody)).Decode(&payload); err != nil {
+		return nil, fmt.Errorf("decode opencode sessions: %w", err)
+	}
+	roots := make([]Session, 0, len(payload.Data))
+	for _, session := range payload.Data {
+		if session.ID == "" || session.ParentID != "" {
+			continue
+		}
+		roots = append(roots, session)
+	}
+	return roots, nil
+}
+
+// Subscribe opens the server-wide event stream filtered to the given types and
+// returns a channel of decoded events. The request is made synchronously so
+// discovery and authentication errors surface immediately. Once connected the
+// channel closes when the stream ends; the caller reconnects while the browser
+// stays connected.
+func (c *Client) Subscribe(ctx context.Context, types ...string) (<-chan Event, error) {
+	service, err := c.Service()
+	if err != nil {
+		return nil, err
+	}
+	query := url.Values{}
+	for _, eventType := range types {
+		query.Add("types", eventType)
+	}
+	endpoint := service.URL.ResolveReference(&url.URL{Path: eventPath, RawQuery: query.Encode()})
+
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint.String(), nil)
+	if err != nil {
+		return nil, fmt.Errorf("build opencode event request: %w", err)
+	}
+	request.SetBasicAuth(ServiceUsername, service.Password)
+	request.Header.Set("Accept", "text/event-stream")
+
+	response, err := c.streamClient().Do(request)
+	if err != nil {
+		return nil, fmt.Errorf("subscribe opencode events: %w", err)
+	}
+	if response.StatusCode != http.StatusOK {
+		_ = response.Body.Close()
+		return nil, fmt.Errorf("subscribe opencode events: status %d", response.StatusCode)
+	}
+
+	events := make(chan Event, 128)
+	go func() {
+		defer close(events)
+		defer func() { _ = response.Body.Close() }()
+		readEvents(ctx, response.Body, events)
+	}()
+	return events, nil
+}
+
+func (c *Client) httpClient() *http.Client {
+	if c.HTTP != nil {
+		return c.HTTP
+	}
+	return http.DefaultClient
+}
+
+func (c *Client) streamClient() *http.Client {
+	if c.Stream != nil {
+		return c.Stream
+	}
+	return http.DefaultClient
+}
+
+// readEvents decodes SSE data lines until the body ends or ctx is canceled.
+// Comments (heartbeats) are ignored, and a malformed event is skipped instead
+// of tearing down the stream.
+func readEvents(ctx context.Context, body io.Reader, events chan<- Event) {
+	scanner := bufio.NewScanner(body)
+	// Scanner.Buffer bounds one line. A line longer than maxEventBytes is not a
+	// valid event we can use, so the stream is recycled instead of growing the
+	// buffer without limit.
+	scanner.Buffer(make([]byte, 0, 64*1024), maxEventBytes)
+	var data bytes.Buffer
+	for scanner.Scan() {
+		trimmed := strings.TrimRight(scanner.Text(), "\r")
+		switch {
+		case trimmed == "":
+			if data.Len() > 0 {
+				var event Event
+				if json.Unmarshal(data.Bytes(), &event) == nil && event.Type != "" {
+					select {
+					case events <- event:
+					case <-ctx.Done():
+						return
+					}
+				}
+				data.Reset()
+			}
+		case strings.HasPrefix(trimmed, ":"):
+			// Heartbeat comment.
+		case strings.HasPrefix(trimmed, "data:"):
+			value := strings.TrimPrefix(trimmed, "data:")
+			value = strings.TrimPrefix(value, " ")
+			extra := 0
+			if data.Len() > 0 {
+				extra = 1 // newline joining multi-line data
+			}
+			if data.Len()+len(value)+extra > maxEventBytes {
+				data.Reset()
+				continue
+			}
+			if data.Len() > 0 {
+				data.WriteByte('\n')
+			}
+			data.WriteString(value)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		default:
+		}
+	}
+	// scanner.Err() is either an I/O error or bufio.ErrTooLong. Both mean the
+	// stream is unusable; returning lets the caller reconnect.
+}

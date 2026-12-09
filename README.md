@@ -6,6 +6,16 @@ Rather than duplicating prompts, agent configuration, development containers, an
 
 The result is a consistent AI-assisted development environment that can evolve independently of the applications that use it.
 
+## Used in Practice
+
+This is a general-purpose toolkit, not a component of any single application.
+The reference project [web-starter-app](https://github.com/rwgriffithv/web-starter-app)
+is the demo use case and the place where the complete parent-project flows
+(setup, devcontainer, deployment, and the optional remote dev shell) are
+validated end to end, including its CI workflows. Other repositories consume
+the same submodule independently; use `web-starter-app` for a full example, not
+as the only supported context.
+
 ---
 
 # Architecture
@@ -39,7 +49,7 @@ The parent repository owns the application.
 
 # What This Repository Provides
 
-The toolkit contains five primary components:
+The toolkit contains six primary components:
 
 | Component | Purpose |
 | --- | --- |
@@ -48,6 +58,7 @@ The toolkit contains five primary components:
 | **Skills** | Reusable Standard Operating Procedures (SOPs) that teach the agent how to perform engineering tasks. |
 | **Rules** | Shared engineering standards and coding conventions applied across projects. |
 | **Scripts** | Bootstrap and maintenance utilities for installing and updating the environment. |
+| **Remote Dev Shell** | Optional, opt-in browser terminal into a dedicated development container. |
 
 Because these components live in a shared repository, improvements can be rolled out across multiple projects simply by updating the Git submodule.
 
@@ -58,6 +69,7 @@ Because these components live in a shared repository, improvements can be rolled
 ```text
 agent-dev-env/
 ├── .devcontainer/      # Shared development environments
+├── remote-dev/         # Optional remote shell stack (Go app + Compose)
 ├── rules/              # Shared engineering rules
 ├── scripts/            # Bootstrap and maintenance scripts
 ├── skills/             # Reusable OpenCode skills
@@ -160,6 +172,28 @@ To use Ollama:
    The shared config already defines the Ollama provider endpoint, so you only add the model you pulled.
 
 See [`skills/local-ollama/SKILL.md`](skills/local-ollama/SKILL.md) for the full agent recipe and guardrails. Ollama has no authentication: never expose port `11434` publicly.
+
+---
+
+# Remote Dev Shell (Optional)
+
+`agent-dev-env/remote-dev/` provides an opt-in browser terminal into a
+dedicated development container, reachable through a Cloudflare Tunnel. It is
+independent of VS Code, never started by `setup.sh`/`deploy.sh`, and uses the
+shared auth-server, Caddy, and cloudflared components from `web-deploy-env`.
+
+```bash
+./setup.sh                 # build the base images first
+./remote-dev.sh init       # create .env.remote-dev and generated secrets
+$EDITOR .env.remote-dev    # set domain, tunnel token, username, password
+./remote-dev.sh up
+```
+
+The script recommends `rdev.<your-domain>`. The signed-in account gets a full
+shell as `developer` in a container that mounts the live project root; read the
+security and trust model in
+[`remote-dev/README.md`](remote-dev/README.md) before enabling it on a host
+that contains production secrets.
 
 ---
 
