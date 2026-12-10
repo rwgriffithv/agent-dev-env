@@ -25,10 +25,10 @@ Environment configuration is an interface. Keep it explicit, minimal, and consis
 | `.env.auth` | `web-deploy-env/scripts/bootstrap.sh` | `templates/.env.auth.example` | `AUTH_SIGNING_SECRET` | — |
 | `.env.remote-dev` | `agent-dev-env/scripts/remote-dev.sh init` | `agent-dev-env/remote-dev/.env.remote-dev.example` | `REMOTE_DEV_AUTH_SIGNING_SECRET`, `REMOTE_DEV_AUTH_API_TOKEN` | `REMOTE_DEV_PROJECT_NAME` by `up` |
 
-`.env.app` is intentionally co-owned: the toolkit seeds the generic
-service-URL/namespace template and the parent app documents its own keys in its
-`.env.example`; the operator appends them. There is no automatic merge and no
-second file for the same service.
+`.env.app` is intentionally co-owned: the toolkit seeds the generic runtime
+template and the parent app documents its own keys in its `.env.example`; the
+operator appends them. There is no automatic merge and no second file for the
+same service.
 
 ---
 
