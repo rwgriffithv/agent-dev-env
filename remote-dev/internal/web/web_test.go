@@ -765,6 +765,30 @@ func TestTabsList(t *testing.T) {
 	}
 }
 
+func TestTabsListEmpty(t *testing.T) {
+	server, _ := newTestServer(t)
+	request, _ := http.NewRequest(http.MethodGet, server.URL+"/api/tabs", nil)
+	request.AddCookie(sessionAccessCookie())
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatalf("GET /api/tabs: %v", err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", response.StatusCode)
+	}
+	var payload tabsResponse
+	if err := json.NewDecoder(response.Body).Decode(&payload); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if payload.Tabs == nil {
+		t.Fatal("tabs = null, want []")
+	}
+	if len(payload.Tabs) != 0 {
+		t.Fatalf("tabs = %#v, want none", payload.Tabs)
+	}
+}
+
 func TestTabsListRequiresSession(t *testing.T) {
 	server, _ := newTestServer(t)
 	response, err := http.Get(server.URL + "/api/tabs")
