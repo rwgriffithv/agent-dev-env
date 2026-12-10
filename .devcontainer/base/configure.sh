@@ -37,6 +37,35 @@ CONFIG_FILE="$CONFIG_DIR/opencode.json"
 SOURCE_CONFIG="./agent-dev-env/.devcontainer/base/opencode.json"
 
 ########################################
+# Verify persistent OpenCode state
+########################################
+
+# The devcontainer bind-mounts the workspace `.opencode-state` onto both XDG
+# directories. If the mount is missing (for example, an old container definition
+# or a failed initializeCommand), OpenCode writes to the container layer and the
+# next rebuild silently discards every session. Compare device/inode with the
+# workspace source so that failure is explicit instead of silent.
+check_state_mount() {
+    local target="$1" source="$2"
+    [[ -d "$source" ]] ||
+        fail "Missing ${source#./} in the workspace. Run agent-dev-env/scripts/bootstrap.sh on the host, then rebuild the container."
+    if [[ "$(stat -c '%d:%i' "$target" 2>/dev/null || true)" != "$(stat -c '%d:%i' "$source" 2>/dev/null || true)" ]]; then
+        fail "OpenCode state is not mounted from ${source#./}: ${target} resolves to the container layer. Rebuild the devcontainer with the current .devcontainer configuration; otherwise sessions are lost on the next rebuild."
+    fi
+}
+
+STATE_SOURCE="./.opencode-state"
+check_state_mount "$HOME/.local/share/opencode" "$STATE_SOURCE"
+
+# The remote-dev container intentionally keeps ~/.local/state/opencode in its
+# own writable layer. Sharing service.json between containers makes each TUI
+# conclude its server was replaced and restart in a loop, so only the local
+# devcontainer mounts the runtime state directory.
+if [[ -z "${REMOTE_DEV_WORKDIR:-}" ]]; then
+    check_state_mount "$HOME/.local/state/opencode" "$STATE_SOURCE/state"
+fi
+
+########################################
 # Verify OpenCode
 ########################################
 

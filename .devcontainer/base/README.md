@@ -68,6 +68,8 @@ Only the data directory may be shared with another container. Sessions live in t
 - Keep it on a local filesystem; SQLite WAL mode does not work reliably on network filesystems.
 - OpenCode configuration (`~/.config/opencode`) is intentionally not persisted: `configure.sh` owns it and regenerates it from the toolkit defaults.
 - The image pre-creates both XDG parents and owns them as `developer`, so a missing mount never leaves root-owned directories behind.
+- `configure.sh` verifies that the data directory is the workspace bind mount, and that the runtime state directory is too in the local devcontainer. A missing data mount is a hard failure: continuing would silently write sessions to the container layer and lose them on the next rebuild. The remote-dev container verifies only the data mount because its runtime state is deliberately per-container.
+- A container created before these mounts existed has ephemeral state. Rebuild once to adopt the mounts; sessions created in the old container cannot be recovered by the rebuild, but the old stopped container's data directory can be copied out with `docker cp` before it is removed.
 
 ### Scratch directory
 
@@ -77,7 +79,7 @@ The image creates `/tmp/opencode` with mode `0700`, owned by `developer`. Toolin
 
 `opencode.json` allows shell commands by default and layers a short blacklist on top, so routine work runs without prompts:
 
-- **Denied:** `sudo`, `su`, `mkfs*`, `dd`, `mount`, `umount`, `shutdown`, `reboot`, `git push --force*`, `git push -f`, and edits under `.git/`.
+- **Denied:** `sudo`, `su`, `mkfs*`, `dd`, `mount`, `umount`, `shutdown`, `reboot`, `rm -rf` against `.opencode-state` or `~/.local/share/opencode`, `rm -f` against `opencode.db*`, `git push --force*`, `git push -f`, and edits under `.git/`.
 - **Ask:** `git push`, `ssh`, and `scp`, which affect remotes or other hosts.
 
 This is an accident guard, not a security boundary. Shell matching is literal glob text, so flag reordering or alternate binaries can bypass a rule; the container itself is unprivileged with no Docker socket. Saved "Allow always" approvals from the client remain project-scoped and cannot override a deny.

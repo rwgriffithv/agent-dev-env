@@ -25,9 +25,16 @@ in `/tmp`, and do not use the repository tree as scratch space.
   bind-mounts it to `~/.local/share/opencode` and `~/.local/state/opencode`;
   the remote dev container shares only the data directory
   (`~/.local/share/opencode`) so sessions resume across both. Context and
-  session handoffs survive devcontainer teardown and rebuilds.
+  session handoffs survive local devcontainer teardown and rebuilds; the
+  remote-dev runtime state (prompt history and TUI state) is intentionally
+  per-container and resets when that container is recreated.
 - Treat the directory as OpenCode-owned: do not write project files into it,
   do not delete or relocate it, and do not copy it into the repository.
+- Never run `rm -rf`, `git clean`, or another cleanup command against
+  `.opencode-state/` or `~/.local/share/opencode`: they are the same
+  bind-mounted directory, so deleting it destroys the host's session database
+  and every other session in the project. Use a disposable checkout or
+  `/tmp/opencode/` for destructive test fixtures instead.
 - It is gitignored and may contain sensitive conversation data; never commit,
   share, or paste its contents into documentation.
 - Carry context forward by resuming sessions, not by relying on `/tmp` or on

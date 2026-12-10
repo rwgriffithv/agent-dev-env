@@ -111,6 +111,21 @@
     },
     {
       "action": "shell",
+      "resource": "rm -rf *opencode-state*",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "rm -rf *local/share/opencode*",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "rm -f *opencode.db*",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
       "resource": "git push *",
       "effect": "ask"
     },
