@@ -7,32 +7,23 @@
 set -euo pipefail
 
 ########################################
-# Logging
+# Pathing and shared libraries
 ########################################
 
-GREEN="\033[0;32m"
-YELLOW="\033[1;33m"
-RED="\033[0;31m"
-BLUE="\033[0;34m"
-NC="\033[0m"
-
-info() { echo -e "${BLUE}==>${NC} $*"; }
-success() { echo -e "${GREEN}*${NC} $*"; }
-warn() { echo -e "${YELLOW}*${NC} $*"; }
-fail() { echo -e "${RED}*${NC} $*" >&2; exit 1; }
-
-########################################
-# Pathing
-########################################
-
-# agent-dev-env reuses web-deploy-env's shared shell libraries so both toolkits
-# resolve the project root and parse .env the same way. web-deploy-env is a
-# required sibling submodule (the agent image builds on its base images).
 SUBMODULE_DIR="$(cd -- "$(dirname -- "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
-SHARED_LIB_DIR="${SUBMODULE_DIR}/../web-deploy-env/scripts/lib"
-if [[ ! -f "${SHARED_LIB_DIR}/project-root.sh" || ! -f "${SHARED_LIB_DIR}/env.sh" ]]; then
-    fail "web-deploy-env/scripts/lib not found next to agent-dev-env. Check out web-deploy-env as a sibling submodule."
-fi
+# shellcheck source=lib/paths.sh
+# shellcheck disable=SC1091
+source "${SUBMODULE_DIR}/scripts/lib/paths.sh"
+SHARED_LIB_DIR="$(resolve_shared_lib_dir "$SUBMODULE_DIR" project-root env logging docker host-guard)" || exit 1
+# shellcheck source=../../web-deploy-env/scripts/lib/logging.sh
+# shellcheck disable=SC1091
+source "${SHARED_LIB_DIR}/logging.sh"
+# shellcheck source=../../web-deploy-env/scripts/lib/docker.sh
+# shellcheck disable=SC1091
+source "${SHARED_LIB_DIR}/docker.sh"
+# shellcheck source=../../web-deploy-env/scripts/lib/host-guard.sh
+# shellcheck disable=SC1091
+source "${SHARED_LIB_DIR}/host-guard.sh"
 # shellcheck source=../../web-deploy-env/scripts/lib/project-root.sh
 # shellcheck disable=SC1091
 source "${SHARED_LIB_DIR}/project-root.sh"
@@ -43,14 +34,11 @@ source "${SHARED_LIB_DIR}/env.sh"
 # Resolve the project root even when invoked from a subdirectory. On a first
 # run the compose file may not exist yet; the helper then falls back to the
 # script directory, and the submodule's parent is the project root.
-PROJECT_DIR="$(project_root "${BASH_SOURCE[0]}")"
-if [[ "$PROJECT_DIR" == "$SUBMODULE_DIR" || "$PROJECT_DIR" == "$SUBMODULE_DIR"/* ]]; then
-    PROJECT_DIR="$(dirname -- "$SUBMODULE_DIR")"
-fi
+PROJECT_DIR="$(resolve_parent_project "${BASH_SOURCE[0]}" "$SUBMODULE_DIR")" \
+    || fail "Cannot resolve the parent repository from '$SUBMODULE_DIR'."
 SUBMODULE_REL="${SUBMODULE_DIR#"${PROJECT_DIR}/"}"
 
 [[ "$PROJECT_DIR" != "$SUBMODULE_DIR" ]] || fail "Bootstrap must be run from the parent repository."
-[[ -d "$PROJECT_DIR" ]] || fail "Cannot resolve the parent repository from '$SUBMODULE_DIR'."
 pushd "$PROJECT_DIR" >/dev/null
 trap 'popd >/dev/null 2>&1 || true' EXIT
 
@@ -97,6 +85,7 @@ Options:
   --copy              Copy devcontainer instead of symlinking
   --symlink           Symlink devcontainer (default)
   --force             Force overwrite existing configurations / rebuild image
+                      (never overwrites env files)
 EOF
             exit 0
             ;;
@@ -107,28 +96,23 @@ EOF
 done
 
 ########################################
-# Devcontainer guard
+# Host guard
 ########################################
 
-if [[ -n "${REMOTE_CONTAINERS:-}" ]] || [[ -n "${CODESPACES:-}" ]]; then
-    fail "Devcontainer environment detected. Bootstrap must run on host."
-fi
+require_host "Bootstrap"
+
+require_docker
 
 ########################################
 # Build agent-dev-env Image
 ########################################
-
-command -v docker >/dev/null 2>&1 || fail "Docker not found. Please install Docker."
-docker info >/dev/null 2>&1 || fail "Docker daemon is not reachable."
 
 IMAGE_REGISTRY="${IMAGE_REGISTRY:-local}"
 AGENT_IMAGE="${IMAGE_REGISTRY}/agent-dev-env:latest"
 AGENT_DEV_BASE_IMAGE="${AGENT_DEV_BASE_IMAGE:-web-deploy-dev-base:latest}"
 AGENT_DEV_BASE_REF="${IMAGE_REGISTRY}/${AGENT_DEV_BASE_IMAGE}"
 
-if [[ -z "$(docker images -q "${AGENT_DEV_BASE_REF}" 2>/dev/null)" ]]; then
-    fail "Development base image ${AGENT_DEV_BASE_REF} not found. Run web-deploy-env/scripts/bootstrap.sh first, or set AGENT_DEV_BASE_IMAGE to an image you already built."
-fi
+require_image "$AGENT_DEV_BASE_REF" "Run web-deploy-env/scripts/bootstrap.sh first, or set AGENT_DEV_BASE_IMAGE to an image you already built."
 
 if [[ "$FORCE_OVERWRITE" == true ]] || [[ -z "$(docker images -q "${AGENT_IMAGE}" 2>/dev/null)" ]]; then
     info "Building agent-dev-env image: ${AGENT_IMAGE}..."

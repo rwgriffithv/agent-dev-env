@@ -13,29 +13,23 @@ set -euo pipefail
 changed=false
 
 ########################################
-# Logging
-########################################
-
-GREEN="\033[0;32m"
-YELLOW="\033[1;33m"
-RED="\033[0;31m"
-BLUE="\033[0;34m"
-NC="\033[0m"
-
-info() { echo -e "${BLUE}==>${NC} $*"; }
-success() { echo -e "${GREEN}*${NC} $*"; }
-warn() { echo -e "${YELLOW}*${NC} $*"; }
-fail() { echo -e "${RED}*${NC} $*" >&2; exit 1; }
-
-########################################
-# Pathing
+# Pathing and shared libraries
 ########################################
 
 SUBMODULE_DIR="$(cd -- "$(dirname -- "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
-SHARED_LIB_DIR="${SUBMODULE_DIR}/../web-deploy-env/scripts/lib"
-if [[ ! -f "${SHARED_LIB_DIR}/project-root.sh" || ! -f "${SHARED_LIB_DIR}/env.sh" ]]; then
-    fail "web-deploy-env/scripts/lib not found next to agent-dev-env. Check out web-deploy-env as a sibling submodule."
-fi
+# shellcheck source=lib/paths.sh
+# shellcheck disable=SC1091
+source "${SUBMODULE_DIR}/scripts/lib/paths.sh"
+SHARED_LIB_DIR="$(resolve_shared_lib_dir "$SUBMODULE_DIR" project-root env logging docker host-guard)" || exit 1
+# shellcheck source=../../web-deploy-env/scripts/lib/logging.sh
+# shellcheck disable=SC1091
+source "${SHARED_LIB_DIR}/logging.sh"
+# shellcheck source=../../web-deploy-env/scripts/lib/docker.sh
+# shellcheck disable=SC1091
+source "${SHARED_LIB_DIR}/docker.sh"
+# shellcheck source=../../web-deploy-env/scripts/lib/host-guard.sh
+# shellcheck disable=SC1091
+source "${SHARED_LIB_DIR}/host-guard.sh"
 # shellcheck source=../../web-deploy-env/scripts/lib/project-root.sh
 # shellcheck disable=SC1091
 source "${SHARED_LIB_DIR}/project-root.sh"
@@ -43,10 +37,8 @@ source "${SHARED_LIB_DIR}/project-root.sh"
 # shellcheck disable=SC1091
 source "${SHARED_LIB_DIR}/env.sh"
 
-PROJECT_DIR="$(project_root "${BASH_SOURCE[0]}")"
-if [[ "$PROJECT_DIR" == "$SUBMODULE_DIR" || "$PROJECT_DIR" == "$SUBMODULE_DIR"/* ]]; then
-    PROJECT_DIR="$(dirname -- "$SUBMODULE_DIR")"
-fi
+PROJECT_DIR="$(resolve_parent_project "${BASH_SOURCE[0]}" "$SUBMODULE_DIR")" \
+    || fail "Cannot resolve the parent project from '$SUBMODULE_DIR'."
 pushd "$PROJECT_DIR" >/dev/null
 trap 'popd >/dev/null 2>&1 || true' EXIT
 load_env "${PROJECT_DIR}/.env"
@@ -94,12 +86,10 @@ EOF
 done
 
 ########################################
-# Devcontainer guard
+# Host guard
 ########################################
 
-if [[ -n "${REMOTE_CONTAINERS:-}" ]] || [[ -n "${CODESPACES:-}" ]]; then
-    fail "Devcontainer environment detected. Host setup must run on host."
-fi
+require_host "Host setup"
 
 ########################################
 # Detect OS
@@ -118,7 +108,7 @@ source /etc/os-release
 install_if_missing() {
     local pkg="$1"
 
-    if [ "$FORCE_OVERWRITE" = false ] && dpkg -s "$pkg" >/dev/null 2>&1; then
+    if [[ "$FORCE_OVERWRITE" == false ]] && dpkg -s "$pkg" >/dev/null 2>&1; then
         success "$pkg already installed."
     else
         info "Installing $pkg..."
@@ -136,11 +126,10 @@ install_if_missing zstd
 # Docker & VS Code Checks
 ########################################
 
-command -v docker >/dev/null 2>&1 || fail "Docker not found. Please install Docker."
-docker info >/dev/null 2>&1 || fail "Docker is installed but the daemon is not reachable. Ensure Docker is running and your user has access."
+require_docker
 success "Docker installed and daemon reachable."
 
-docker compose version >/dev/null 2>&1 || fail "Docker Compose v2 plugin not found. Install the 'docker compose' plugin."
+require_compose
 success "Docker Compose v2 plugin available."
 command -v code >/dev/null || warn "VS Code not found. Devcontainers designed for VS Code."
 
@@ -189,7 +178,7 @@ if command -v ollama >/dev/null; then
         else
             OLLAMA_HOST_VALUE="${OLLAMA_ADDR}:11434"
             OVERRIDE="/etc/systemd/system/ollama.service.d/override.conf"
-            if [ "$FORCE_OVERWRITE" = false ] && [[ -f "$OVERRIDE" ]] && grep -qF "OLLAMA_HOST=${OLLAMA_HOST_VALUE}" "$OVERRIDE"; then
+            if [[ "$FORCE_OVERWRITE" == false ]] && [[ -f "$OVERRIDE" ]] && grep -qF "OLLAMA_HOST=${OLLAMA_HOST_VALUE}" "$OVERRIDE"; then
                 success "Ollama configuration already correct (${OLLAMA_HOST_VALUE})."
             else
                 info "Configuring Ollama to listen on the Docker bridge (${OLLAMA_HOST_VALUE})..."
@@ -210,7 +199,7 @@ EOF
                 changed=true
             fi
 
-            if ! systemctl is-active --quiet ollama || [ "$changed" = true ]; then
+            if ! systemctl is-active --quiet ollama || [[ "$changed" == true ]]; then
                 info "Restarting Ollama service..."
                 sudo systemctl enable --now ollama
                 sudo systemctl restart ollama
@@ -224,7 +213,7 @@ fi
 ########################################
 
 echo -e "\n----------------------------------------"
-if [ "$changed" = true ] || [ "$FORCE_OVERWRITE" = true ]; then
+if [[ "$changed" == true ]] || [[ "$FORCE_OVERWRITE" == true ]]; then
     success "Host setup completed."
 else
     success "Host already configured."
