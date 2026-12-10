@@ -688,7 +688,7 @@ In **Chrome on Android** (not only desktop emulation), verify:
 | `cmd/remote-dev/` | `serve`, `seed`, `healthcheck`. |
 | `internal/config/` | Env parsing, domain/session validation. |
 | `internal/identity/` | Auth client, cookies, CSRF, single-account check, seed reconciliation. |
-| `internal/terminal/` | Fixed tmux targets, local PTY, resize, session reset. |
+| `internal/terminal/` | Fixed tmux session and tab controls, local PTY, resize, session reset. |
 | `internal/web/` | Routes, WebSocket bridge, templates, vendored xterm.js. |
 | `Dockerfile` | Build stage + derived runtime stage. |
 | `entrypoint.sh` | Workspace configuration for `serve`, then exec. |
