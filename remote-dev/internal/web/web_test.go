@@ -792,24 +792,72 @@ func TestTabsListError(t *testing.T) {
 	}
 }
 
-func TestTabsSelectRequiresCSRF(t *testing.T) {
-	server, backend := newTestServer(t)
-	request, _ := http.NewRequest(http.MethodPost, server.URL+"/api/tabs/select", strings.NewReader(`{"id":"@1"}`))
-	request.Header.Set("Origin", "https://rdev.example.com")
-	request.Header.Set("Content-Type", "application/json")
-	request.AddCookie(sessionAccessCookie())
-	response, err := http.DefaultClient.Do(request)
-	if err != nil {
-		t.Fatalf("POST /api/tabs/select: %v", err)
+func TestTabsMutationsRequireCSRF(t *testing.T) {
+	cases := []struct {
+		name string
+		path string
+		body string
+	}{
+		{name: "select", path: "/api/tabs/select", body: `{"id":"@1"}`},
+		{name: "new", path: "/api/tabs/new", body: `{}`},
 	}
-	_ = response.Body.Close()
-	if response.StatusCode != http.StatusForbidden {
-		t.Fatalf("status = %d, want 403", response.StatusCode)
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			server, backend := newTestServer(t)
+			request, _ := http.NewRequest(http.MethodPost, server.URL+testCase.path, strings.NewReader(testCase.body))
+			request.Header.Set("Origin", "https://rdev.example.com")
+			request.Header.Set("Content-Type", "application/json")
+			request.AddCookie(sessionAccessCookie())
+			response, err := http.DefaultClient.Do(request)
+			if err != nil {
+				t.Fatalf("POST %s: %v", testCase.path, err)
+			}
+			_ = response.Body.Close()
+			if response.StatusCode != http.StatusForbidden {
+				t.Fatalf("status = %d, want 403", response.StatusCode)
+			}
+			backend.mu.Lock()
+			defer backend.mu.Unlock()
+			if len(backend.selectCalls) != 0 || backend.newCalls != 0 {
+				t.Fatal("tab mutation applied without CSRF")
+			}
+		})
 	}
-	backend.mu.Lock()
-	defer backend.mu.Unlock()
-	if len(backend.selectCalls) != 0 {
-		t.Fatal("tab selected without CSRF")
+}
+
+func TestTabsMutationsRejectCrossOrigin(t *testing.T) {
+	cases := []struct {
+		name string
+		path string
+		body string
+	}{
+		{name: "select", path: "/api/tabs/select", body: `{"id":"@1"}`},
+		{name: "new", path: "/api/tabs/new", body: `{}`},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			server, backend := newTestServer(t)
+			access, csrf, token := tabCredentials(t, server.URL)
+			request, _ := http.NewRequest(http.MethodPost, server.URL+testCase.path, strings.NewReader(testCase.body))
+			request.Header.Set("Origin", "https://evil.example")
+			request.Header.Set("Content-Type", "application/json")
+			request.Header.Set("X-CSRF-Token", token)
+			request.AddCookie(access)
+			request.AddCookie(csrf)
+			response, err := http.DefaultClient.Do(request)
+			if err != nil {
+				t.Fatalf("POST %s: %v", testCase.path, err)
+			}
+			_ = response.Body.Close()
+			if response.StatusCode != http.StatusForbidden {
+				t.Fatalf("status = %d, want 403", response.StatusCode)
+			}
+			backend.mu.Lock()
+			defer backend.mu.Unlock()
+			if len(backend.selectCalls) != 0 || backend.newCalls != 0 {
+				t.Fatal("tab mutation applied from a cross-origin request")
+			}
+		})
 	}
 }
 
