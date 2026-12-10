@@ -24,7 +24,7 @@ missing value that fails loudly over a placeholder that silently works.
 | File | Created/seeded by | Template | Generated on creation | Written later |
 |---|---|---|---|---|
 | `.env` | `web-deploy-env/scripts/bootstrap.sh` | `templates/.env.example` | `MEDIA_API_TOKEN`, `AUTH_API_TOKEN` | `DEPLOYMENT_NAME` by `deploy.sh` |
-| `.env.app` | `web-deploy-env/scripts/bootstrap.sh` | `templates/.env.app.example` | — (toolkit keys are commented) | Parent app keys appended by the operator; loaded by the app service and its one-shot seed command (same release/image), not by other services |
+| `.env.app` | `web-deploy-env/scripts/bootstrap.sh` | `templates/.env.app.example` | — (toolkit keys are commented) | Parent app keys appended by the operator |
 | `.env.media` | `web-deploy-env/scripts/bootstrap.sh` | `templates/.env.media.example` | `MEDIA_SIGNING_SECRET` | — |
 | `.env.auth` | `web-deploy-env/scripts/bootstrap.sh` | `templates/.env.auth.example` | `AUTH_SIGNING_SECRET` | — |
 | `.env.remote-dev` | `agent-dev-env/scripts/remote-dev.sh init` | `agent-dev-env/remote-dev/.env.remote-dev.example` | `REMOTE_DEV_AUTH_SIGNING_SECRET`, `REMOTE_DEV_AUTH_API_TOKEN` | `REMOTE_DEV_PROJECT_NAME` by `up` |
@@ -32,7 +32,8 @@ missing value that fails loudly over a placeholder that silently works.
 `.env.app` is intentionally co-owned: the toolkit seeds the generic runtime
 template and the parent app documents its own keys in its `.env.example`; the
 operator appends them. There is no automatic merge and no second file for the
-same service.
+same service. `.env.app` is loaded by the app service and its one-shot seed
+command (same release/image); no other service loads it.
 
 ---
 

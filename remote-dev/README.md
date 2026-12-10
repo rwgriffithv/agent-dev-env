@@ -57,8 +57,8 @@ the perimeter.
 
 | Command | Effect |
 |---|---|
-| `./remote-dev.sh init` | Create `.env.remote-dev` from the example when absent (required values blank), generate missing auth secrets, create the auth data dir and `.opencode-state`, add the env file to `.gitignore`. Idempotent; an existing file is never overwritten or blanked. |
-| `./remote-dev.sh up` | Validate the env, build images, start auth, run the seed job, start the stack, wait for health, print the URL. |
+| `./remote-dev.sh init` | Create `.env.remote-dev` from the example when absent (required values blank), generate missing auth secrets, create the auth data dir and `.opencode-state`, and ensure the env file is ignored (adding a rule only when no existing pattern covers it). Idempotent; an existing file is never overwritten or blanked. |
+| `./remote-dev.sh up` | Validate the env, build images, start auth, run the seed job, start (or restart) the stack, wait for health, print the URL. A seed failure leaves any previously running stack serving. |
 | `./remote-dev.sh down` | Stop only this Compose project. Keeps the workspace and auth data. |
 | `./remote-dev.sh logs [service]` | Follow logs (`tunnel`, `caddy`, `auth`, `remote-dev`, `seed`). |
 | `./remote-dev.sh status` | Show container status (including stopped services) and the URL. |
@@ -494,6 +494,13 @@ change credentials with `down`, edit the env file, `up`. Delete it only to
 discard a broken or ambiguous account state (for example, extra accounts that
 make a rename refuse). The next `up` creates one account with a new `sub`, so
 any state keyed by the old `sub` is orphaned and all sessions are gone.
+
+Commits before the project-local move defaulted to
+`$HOME/.local/share/agent-dev-env/remote-dev/auth`. That default is retired and
+is no longer read. After any needed backup, delete the old directory
+deliberately; if `.env.remote-dev` contains an explicit
+`REMOTE_DEV_AUTH_DATA_DIR` pointing there, remove or update it. No migration or
+old-data detection is performed.
 
 To back it up manually:
 

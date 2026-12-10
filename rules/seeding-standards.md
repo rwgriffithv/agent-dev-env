@@ -118,8 +118,9 @@ Schema and settings self-initialization details belong to
 - Existing data: untouched except the named enforced account.
 - Named account: banned, inactive, soft-deleted, and extra-account cases have
   explicit outcomes; no implicit unban or restore.
-- Missing credentials: skip or fail as documented; never fall back to a default
-  password.
+- Missing credentials: skip or fail as documented. A deployed environment must
+  never fall back to a default password; a development-only fallback is allowed
+  only under the explicit conditions in §4.
 - Validation goes through the service, not a hand-written SQL fixture.
 
 ---

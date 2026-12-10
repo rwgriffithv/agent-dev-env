@@ -334,6 +334,11 @@ persist_project_name() {
 
 ensure_gitignore() {
     local gitignore="$PROJECT_DIR/.gitignore" entry=".env.remote-dev"
+    # A broad pattern such as `.env.*` may already cover the file. Checking the
+    # effective ignore state avoids dirtying a tracked .gitignore on every init.
+    if git -C "$PROJECT_DIR" check-ignore -q -- "$entry" 2>/dev/null; then
+        return 0
+    fi
     touch "$gitignore"
     if grep -qxF "$entry" "$gitignore" || grep -qxF "/$entry" "$gitignore"; then
         return 0
@@ -404,7 +409,7 @@ cmd_up() {
 
     info "Seeding the single remote-dev account..."
     if ! compose --profile seed run --rm seed; then
-        fail "Account initialization failed; the stack was not started. Inspect the seed output above, fix .env.remote-dev or auth state, then rerun ./remote-dev.sh up."
+        fail "Account initialization failed; the new stack was not started. A previously running stack, if any, is still serving. Inspect the seed output above, fix .env.remote-dev or auth state, then rerun ./remote-dev.sh up."
     fi
 
     info "Starting the stack..."
