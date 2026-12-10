@@ -104,7 +104,7 @@ services:
   auth:
     build:
       context: ./web-deploy-env/auth-server
-      dockerfile: ../templates/Dockerfile.go
+      dockerfile: ../templates/Dockerfile.go-service
       args:
         - IMAGE_REGISTRY=${REMOTE_DEV_IMAGE_REGISTRY:-local}
     image: "${REMOTE_DEV_IMAGE_REGISTRY:-local}/${REMOTE_DEV_PROJECT_NAME:?}-auth:latest"
