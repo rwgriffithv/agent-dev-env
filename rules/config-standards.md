@@ -42,7 +42,9 @@ defaults.
   environment values. Document the exception; do not make it the default.
 
 A service must read only the configuration it owns. Never inject another
-service's secrets or unrelated values into its environment.
+service's private secrets, signing keys, or the tunnel token into its
+environment; shared service tokens are forwarded only to the services that
+need them.
 
 ---
 
@@ -100,9 +102,12 @@ and validation path.
 # 5. Secrets
 
 - Keep secrets in the owning service's env file or a dedicated secret
-  mechanism. Never commit them, bake them into images, or put them in Compose
-  `environment:`. `env-standards.md` §5 owns env-file generation and
-  permissions; `container-standards.md` §4 owns image and Compose handling.
+  mechanism. Never commit a literal secret, bake one into an image, or write
+  one into a Compose file. A shared service token may be forwarded under
+  `environment:` by interpolation when a service needs it; service-specific
+  secrets (signing keys, the tunnel token) stay with their owner.
+  `env-standards.md` §5 owns env-file generation and permissions;
+  `container-standards.md` §4 owns image and Compose handling.
 - Environment variables are visible to the service process and may appear in
   diagnostic output. Do not treat the process environment as a confidentiality
   boundary inside the container; use a dedicated secret mechanism when that

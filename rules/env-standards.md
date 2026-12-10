@@ -17,7 +17,7 @@ missing value that fails loudly over a placeholder that silently works.
 
 - `.env` holds shared values and everything used for Compose interpolation (`DOMAIN`, tunnel tokens, host paths).
 - `.env.<service>` (e.g. `.env.app`, `.env.media`) holds runtime values for exactly one service. A one-shot command from that service's own release/image (for example a `seed` job using the app image) counts as the same service.
-- Load each service with only its own `.env.<service>` file through `env_file`. `.env` is Compose interpolation input, not a service env file; forward the shared values a service needs explicitly under `environment:` (see `container-standards.md` §4). Never inject another service's secrets or the tunnel token.
+- Load each service with only its own `.env.<service>` file through `env_file`. `.env` is Compose interpolation input, not a service env file; forward the shared values a service needs explicitly under `environment:` (see `container-standards.md` §4). Never inject another service's private secrets or the tunnel token; shared service tokens go only to the services that need them.
 - Add real env files to `.gitignore`.
 - Create real env files with mode `600`.
 - Load only current variable names. Do not add legacy aliases, dual-format parsing, or migration logic to environment handling (see `migration-standards.md`).
