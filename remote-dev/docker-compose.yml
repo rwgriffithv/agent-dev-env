@@ -211,7 +211,7 @@ services:
   # One-shot account reconciliation. The only service that receives the
   # password as an environment variable; only auth and this job receive the
   # management token that way. The mounted .env.remote-dev is still readable by
-  # remote-dev. It exits before the long-running stack.
+  # remote-dev. It exits before the long-running stack is started or restarted.
   seed:
     profiles: ["seed"]
     image: "${REMOTE_DEV_IMAGE_REGISTRY:-local}/${REMOTE_DEV_PROJECT_NAME:?}-remote-dev:latest"
