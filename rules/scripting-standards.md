@@ -372,10 +372,12 @@ compose_cmd=(
 # 15. Env-File Initialization
 
 `env-standards.md` owns the data contract; this section owns the script-side
-behavior.
+behavior. The parent additive step in §15.1 is the only exception to
+copy-on-create.
 
-* Copy the matching `<file>.example` only when the real file is absent. Never
-  overwrite, blank, merge, migrate, or repair an existing real file.
+* Toolkit bootstrap: copy the matching `<file>.example` only when the real file
+  is absent. Never overwrite, blank, merge, migrate, or repair an existing real
+  file.
 * An active (uncommented) assignment in an example is required and ships
   empty. Never put a plausible placeholder in a required assignment: it can
   pass a non-empty check and reach a service as if it were real configuration.
@@ -383,8 +385,8 @@ behavior.
   full-line comments and commented examples. Optional and generated values stay
   commented.
 * The write helpers are `random_hex`, `persist_env_value`, `ensure_env_secret`,
-  and `init_env_file_from_example` in `env-init.sh`; `env.sh` stays the
-  read-only parser/loader.
+  `init_env_file_from_example`, and `append_missing_env_keys` in `env-init.sh`;
+  `env.sh` stays the read-only parser/loader.
 * Generate a missing secret only when the key is absent or empty. Fill an
   active empty assignment, otherwise the first commented `# KEY=` assignment,
   otherwise append.
@@ -395,6 +397,25 @@ behavior.
 * Machine-generated single-line values (hex secrets, slugs) are the expected
   input to the writer. Values needing spaces, `#`, or `$` are quoted by the
   caller.
+
+## 15.1 Parent Additive Initialization
+
+The parent-owned step described in `env-standards.md` §4.2 may add missing
+active keys from the parent's matching example to `.env.app` and `.env.seed`:
+
+* read keys with the shared `env.sh` parser (`parse_env_line`), so `export`,
+  leading whitespace, comments, and empty values agree with every other
+  consumer;
+* add only keys that are absent; never change an existing value, comment, or
+  order;
+* append empty assignments and handle a missing final newline safely;
+* write one temporary file in the same directory and replace atomically; enforce
+  mode `600` even when no key is added;
+* be idempotent and fail loudly when the real file or example is missing;
+* call `append_missing_env_keys <example> <target>` in `env-init.sh`; do not
+  reimplement parsing, grep, or sed in the caller;
+* never add a key that is already defined in the other file (`.env.app` vs
+  `.env.seed`), because the seed job loads both and the later file wins.
 
 ---
 

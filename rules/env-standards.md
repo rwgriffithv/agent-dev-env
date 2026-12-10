@@ -16,8 +16,8 @@ missing value that fails loudly over a placeholder that silently works.
 # 1. File Ownership
 
 - `.env` holds shared values and everything used for Compose interpolation (`DOMAIN`, tunnel tokens, host paths).
-- `.env.<service>` (e.g. `.env.app`, `.env.media`) holds runtime values for exactly one service. A one-shot command from that service's own release/image (for example a `seed` job using the app image) counts as the same service.
-- Load each service with only its own `.env.<service>` file through `env_file`. `.env` is Compose interpolation input, not a service env file; forward the shared values a service needs explicitly under `environment:` (see `container-standards.md` §4). Never inject another service's private secrets or the tunnel token; shared service tokens go only to the services that need them.
+- `.env.<service>` (e.g. `.env.app`, `.env.media`) holds runtime values for exactly one service. A one-shot command from that service's own release/image (for example a `seed` job using the app image) counts as the same service and may load one additional narrow `.env.<job>` file for values that must never reach the long-running process (see §1.2).
+- Load each long-running service with only its own `.env.<service>` file through `env_file`. A one-shot job may load the service file plus its narrow job file. `.env` is Compose interpolation input, not a service env file; forward the shared values a service needs explicitly under `environment:` (see `container-standards.md` §4). Never inject another service's private secrets or the tunnel token; shared service tokens go only to the services that need them.
 - Add real env files to `.gitignore`.
 - Create real env files with mode `600`.
 - Load only current variable names. Do not add legacy aliases, dual-format parsing, or migration logic to environment handling (see `migration-standards.md`).
@@ -28,16 +28,35 @@ missing value that fails loudly over a placeholder that silently works.
 |---|---|---|---|---|
 | `.env` | `web-deploy-env/scripts/bootstrap.sh` | `templates/.env.example` | `MEDIA_API_TOKEN`, `AUTH_API_TOKEN` | `DEPLOYMENT_NAME` by `deploy.sh` |
 | `.env.app` | `web-deploy-env/scripts/bootstrap.sh` | `templates/.env.app.example` | — | Parent app keys appended by the operator or the parent app bootstrap |
+| `.env.seed` | `web-deploy-env/scripts/bootstrap.sh` | `templates/.env.seed.example` | — | Parent seed-only keys appended by the operator or the parent app bootstrap |
 | `.env.media` | `web-deploy-env/scripts/bootstrap.sh` | `templates/.env.media.example` | `MEDIA_SIGNING_SECRET` | — |
 | `.env.auth` | `web-deploy-env/scripts/bootstrap.sh` | `templates/.env.auth.example` | `AUTH_SIGNING_SECRET` | — |
 | `.env.remote-dev` | `agent-dev-env/scripts/remote-dev.sh init` | `agent-dev-env/remote-dev/.env.remote-dev.example` | `REMOTE_DEV_AUTH_SIGNING_SECRET`, `REMOTE_DEV_AUTH_API_TOKEN` | `REMOTE_DEV_PROJECT_NAME` by `up` |
 
 `.env.app` is intentionally co-owned: the toolkit seeds the generic runtime
 template and the parent app documents its own keys in its `.env.example`; the
-operator or the parent app bootstrap appends them. There is no automatic merge
-by the toolkit and no second file for the same service. `.env.app` is loaded by
-the app service and its one-shot seed command (same release/image); no other
-service loads it.
+operator or the parent app bootstrap appends them. `.env.seed` is co-owned the
+same way: the toolkit seeds an empty generic template and the parent documents
+seed-only keys in its `.env.seed.example`. The app service loads only
+`.env.app`; the one-shot seed job loads `.env.app` and then `.env.seed`. No key
+may appear in both files.
+
+## 1.2 Seed-Only Values
+
+A value belongs in `.env.seed` when the one-shot seed job needs it and the
+long-running service must not receive it. Typical examples are first-admin
+credentials and one-time bootstrap tokens.
+
+- `.env.seed` is not a general second configuration file. Use it only for
+  values that cross the one-shot/long-running process boundary.
+- The seed job loads `.env.app` first and `.env.seed` second. Do not define the
+  same key in both files: the later file would shadow the app value and split
+  the configuration.
+- The app service never loads `.env.seed`, and the toolkit must not need an
+  entrypoint filter, marker prefix, or app-specific key list to hide these
+  values.
+- The matching `templates/.env.seed.example` and parent `.env.seed.example` are
+  the authoritative key lists. Active keys are required and ship empty (§4).
 
 ---
 
@@ -59,9 +78,9 @@ service loads it.
 - Prefix host-side paths with `HOST_` (`HOST_APP_DATA_DIR`); container-internal paths keep plain names (`MEDIA_DATA_DIR`).
 - Use `*_DIR` for directories and `*_PATH` for files.
 - Avoid names that differ only by a suffix or synonym (`..._DIR` vs `..._STORAGE_DIR`).
-- Reserve the `BLANK_` prefix for seed-only markers in a service env file. The
-  deployment entrypoint strips the marker and the un-prefixed key from the
-  long-running process; the key itself remains available to the seed job.
+- Do not encode process boundaries in variable names. A value that must not
+  reach the long-running process belongs in a separate env file (§1.2), not in
+  a marker such as `BLANK_`, `HIDDEN_`, or `SECRET_`.
 
 ---
 
@@ -112,16 +131,20 @@ loudly on first use, which is the intended signal. Comments carry the guidance.
 - Required values start empty in a newly created real file (for example
   `DOMAIN`, `TUNNEL_TOKEN`, and the four `REMOTE_DEV_*` connection values).
 
-## 4.2 Parent App Env Bootstrap
+## 4.2 Parent Env Bootstrap
 
 A parent project may run its own bootstrap step after the toolkit bootstrap to
-add its missing required keys to `.env.app`. That step must be additive-only:
+add its missing required keys to `.env.app` and `.env.seed`. That step must be
+additive-only:
 
 - add missing keys with empty values; never overwrite an existing value or
   remove a key;
-- read the key list from the parent's `.env.example`, not from a second
+- read the key list from the parent's matching example: `.env.example` for
+  `.env.app`, `.env.seed.example` for `.env.seed`; never from a second
   template;
-- write atomically, enforce mode `600`, and be idempotent.
+- use the shared env parser, not a second regex;
+- write atomically, enforce mode `600`, and be idempotent;
+- never introduce the same key in both `.env.app` and `.env.seed`.
 
 The toolkit bootstrap remains copy-on-create and never modifies an existing
 real env file. The parent step is the only exception, and it is limited to
@@ -149,6 +172,8 @@ files specifically:
 
 - Compose reads `.env` for `${VAR}` interpolation; `.env.<service>` files are
   not interpolation sources.
+- The one-shot seed job reads `.env.app` then `.env.seed`; the later file wins,
+  which is why §1.2 forbids overlap.
 - A shell export overrides a value only where Compose forwards it; see §7.
 
 ---
@@ -181,7 +206,8 @@ defines env-file initialization; this section owns the data contract.
 
 # 8. Documentation
 
-- Example files are the authoritative variable list.
+- Example files are the authoritative variable list, including the parent's
+  `.env.seed.example` for seed-only keys.
 - Docs link to the examples and explain the file split; do not repeat the full list in multiple documents.
 - State which service loads which file.
 - Keep secrets out of docs, examples, and logs.
