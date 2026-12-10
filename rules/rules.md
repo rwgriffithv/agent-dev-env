@@ -94,7 +94,7 @@ The shared rules directory contains:
 |---|---|
 | `agent-artifacts.md` | Where agents write: persistent session state (`.opencode-state/`), disposable scratch (`/tmp/opencode/`), and working documents (`docs/tmp/`), with the decision order and naming owners |
 | `client-ip-standards.md` | Real client IP behind proxies/tunnels: private-peer trust, CF-Connecting-IP at the edge (never X-Forwarded-For), X-Client-IP only for backend-only services, validation |
-| `configuration-standards.md` | Configuration layering and format selection: env vs. Compose vs. code defaults vs. database settings vs. structured files; secrets, precedence, first-boot seeds, contract checks |
+| `config-standards.md` | Configuration layering and format selection: env vs. Compose vs. code defaults vs. database settings vs. structured files; secrets, precedence, first-boot seeds, contract checks |
 | `container-standards.md` | Container images and Compose: users, layers, privileges, filesystem, network exposure, Dockerfile vs. Compose responsibilities, healthchecks, dev-only agent state |
 | `database-standards.md` | Schema design, naming, migrations, queries, SQLite pragmas, service initialization, backups |
 | `documentation-standards.md` | Documentation scope and accuracy: single source of truth, submodule ownership, consistency with implementation, Quick Start first |

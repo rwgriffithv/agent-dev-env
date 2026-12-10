@@ -138,6 +138,10 @@ Initial accounts, reference content, one-shot seed jobs, and their credential
 and failure rules follow `seeding-standards.md`. Keep this section limited to
 the schema/settings bootstrap so there is one seeding standard, not two.
 
+Whether a value belongs in the environment or the settings store is a
+configuration-layer decision governed by `config-standards.md`; this section
+owns only the initialization mechanics.
+
 ---
 
 # 9. Security and Privacy

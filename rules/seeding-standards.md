@@ -15,7 +15,9 @@ data imports.
 - The service that owns the database owns its schema, default settings, and
   initial content. No other service writes them.
 - Host tooling provisions only empty, correctly-owned data directories and
-  env/secret files. It never creates or writes a database file.
+  env/secret files. It never creates or writes a database file. The env-file
+  contract and configuration layering are owned by `env-standards.md` and
+  `config-standards.md`; this rule owns the seed content and execution.
 - Seeding uses the owning service's API, validation, hashing, and audit path.
   A seed job that is part of that service may use the service's own data layer;
   deployment scripts and external seed jobs never write another service's rows

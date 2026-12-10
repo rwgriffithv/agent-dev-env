@@ -18,7 +18,12 @@ proven to work.
 - Code, schemas, and configuration are authoritative for the behavior they define; documentation explains them and points to them.
 - Keep sources nearby and unique: no overlapping documents maintain the same information.
 - When two documents disagree, reconcile them in the same change: at least one is wrong.
-- **Configuration tables:** the `.env*.example` files own variable names and their defaults; Compose files and Dockerfiles own build args and interpolation. READMEs and architecture docs link to those files instead of restating the lists. A doc may explain a variable's purpose, but not maintain a second default table.
+- **Configuration tables:** the `.env*.example` files own variable names and
+  their defaults; Compose files and Dockerfiles own build args and
+  interpolation. READMEs and architecture docs link to those files instead of
+  restating the lists. A doc may explain a variable's purpose, but not maintain
+  a second default table. Configuration layering and format selection are owned
+  by `config-standards.md`.
 
 ---
 

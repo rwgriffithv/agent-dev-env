@@ -66,7 +66,7 @@ Keep every Dockerfile in the repository in one shape so diffs stay reviewable:
 
 # 4. Environment Variables
 
-`env-standards.md` is the source of truth for how environment variables are read, defaulted, and treated when empty. `configuration-standards.md` owns the surrounding layering and format-selection rules. Apply the **Empty is unset** rule everywhere in container configuration, including build args set from env vars.
+`env-standards.md` is the source of truth for how environment variables are read, defaulted, and treated when empty. `config-standards.md` owns the surrounding layering and format-selection rules. Apply the **Empty is unset** rule everywhere in container configuration, including build args set from env vars.
 
 - Never hardcode secrets or environment-specific values in images.
 - Bridge host values into `devcontainer.json` with the default form, so empty falls back:
