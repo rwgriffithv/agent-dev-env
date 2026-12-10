@@ -120,10 +120,10 @@ services:
       - AUTH_API_TOKEN=${REMOTE_DEV_AUTH_API_TOKEN:?REMOTE_DEV_AUTH_API_TOKEN is required}
       - AUTH_SIGNING_SECRET=${REMOTE_DEV_AUTH_SIGNING_SECRET:?REMOTE_DEV_AUTH_SIGNING_SECRET is required}
     volumes:
-      # Kept outside the mounted workspace by remote-dev.sh. Own SQLite DB;
-      # never joined to a non-internal network. The DB file is not mounted into
-      # remote-dev, but the management token in the env file still grants API
-      # control to the shell.
+      # Project-local under agent-dev-env/data, deconflicted from the primary
+      # app's ./data. Own SQLite DB; never joined to a non-internal network.
+      # The live-root shell can read it, but the management token in the env
+      # file is the real control and already grants API access.
       - ${REMOTE_DEV_AUTH_DATA_DIR:?REMOTE_DEV_AUTH_DATA_DIR is required}:/app/data/auth
     networks:
       - backend

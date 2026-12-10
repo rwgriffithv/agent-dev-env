@@ -199,7 +199,7 @@ manual test can leave an extra account. Remove the extra deliberately, then run
 . web-deploy-env/scripts/lib/env.sh
 load_env .env.remote-dev
 export REMOTE_DEV_WORKSPACE_DIR="$PWD"
-export REMOTE_DEV_AUTH_DATA_DIR="${REMOTE_DEV_AUTH_DATA_DIR:-$HOME/.local/share/agent-dev-env/remote-dev/auth}"
+export REMOTE_DEV_AUTH_DATA_DIR="${REMOTE_DEV_AUTH_DATA_DIR:-$PWD/agent-dev-env/data/auth}"
 
 compose() {
   docker compose -f agent-dev-env/remote-dev/docker-compose.yml \
@@ -429,12 +429,12 @@ the terminal degrades cleanly on unsupported browsers.
   this stack's secrets), `data/`, and uncommitted work. Do not deploy this on a
   host whose project root contains secrets you would not expose to a remote
   shell.
-- The remote-dev auth database is kept outside the project root as cheap
-  defense-in-depth. That protects the DB file from direct read, write, or
-  deletion and keeps it out of project backups; it does not protect the auth
-  service. The management token in `.env.remote-dev` lets the shell call the
-  auth API, and the signing secret lets it forge tokens. The primary `data/auth`
-  remains inside the live root and is exposed under the same trust model.
+- The remote-dev auth database lives under `agent-dev-env/data/auth`,
+  deconflicted from the primary app's `./data`. The live-root shell can read it
+  under the accepted trust model; the management token in `.env.remote-dev`
+  already lets the shell call the auth API, and the signing secret lets it forge
+  tokens. The project-local placement is backup and reset hygiene, not a
+  shell-compromise boundary. The primary `data/auth` is separate and untouched.
 - The app environment contains no password, management token, signing secret,
   or tunnel token. It receives only the domain, username, auth URL, and
   terminal settings. The mounted env file still exposes those secrets to the
@@ -483,8 +483,9 @@ containers. The remote stack does not start the app dev server.
 ### Teardown and backups
 
 `./remote-dev.sh down` stops only this project. The auth data directory
-contains password hashes and session rows; it is outside the mounted workspace
-and disposable because the seed reconciles the account from
+contains password hashes and session rows; it is project-local under
+`agent-dev-env/data` (gitignored), separate from the primary app's data, and
+disposable because the seed reconciles the account from
 `REMOTE_DEV_USERNAME` and `REMOTE_DEV_PASSWORD`. It is not part of
 `backup.sh`.
 
@@ -497,7 +498,7 @@ any state keyed by the old `sub` is orphaned and all sessions are gone.
 To back it up manually:
 
 ```bash
-sqlite3 "$HOME/.local/share/agent-dev-env/remote-dev/auth/db/auth.db" \
+sqlite3 "agent-dev-env/data/auth/db/auth.db" \
   ".backup '/tmp/remote-dev-auth.db'"
 ```
 
@@ -570,8 +571,10 @@ Chrome on Android**; other browsers are out of scope.
   revokes tokens, so the old cookie cannot continue the session.
 - **Auth data-dir guard:** on a disposable host, run
   `REMOTE_DEV_AUTH_DATA_DIR=/tmp ./remote-dev.sh init`; it must refuse the
-  existing `1777` directory instead of re-moding it. Do not point the real
-  stack at `/tmp`.
+  existing `1777` directory instead of re-moding it. Also run
+  `REMOTE_DEV_AUTH_DATA_DIR=./data/auth ./remote-dev.sh init`; it must refuse a
+  project-local path outside `agent-dev-env/data`. Do not point the real stack
+  at `/tmp`.
 - **UID/GID:** `id -u` and `id -g` should be `1000`; otherwise `up` warns and
   the bind mounts must still be writable by UID 1000 inside the container.
 - **Image pins:** re-check with `docker buildx imagetools inspect` (or

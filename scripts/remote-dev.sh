@@ -157,7 +157,9 @@ load_stack_env() {
     fi
     REMOTE_DEV_WORKSPACE_NAME="${REMOTE_DEV_WORKSPACE_NAME:-$default_workspace_name}"
     REMOTE_DEV_LOG_LEVEL="${REMOTE_DEV_LOG_LEVEL:-info}"
-    REMOTE_DEV_AUTH_DATA_DIR="${REMOTE_DEV_AUTH_DATA_DIR:-$HOME/.local/share/agent-dev-env/remote-dev/auth}"
+    # Project-local and deconflicted from the primary app's ./data. The live
+    # root mount can still read it; the management token is the real control.
+    REMOTE_DEV_AUTH_DATA_DIR="${REMOTE_DEV_AUTH_DATA_DIR:-$PROJECT_DIR/agent-dev-env/data/auth}"
 
     if [[ "$REMOTE_DEV_AUTH_DATA_DIR" != /* ]]; then
         REMOTE_DEV_AUTH_DATA_DIR="$PROJECT_DIR/$REMOTE_DEV_AUTH_DATA_DIR"
@@ -252,14 +254,18 @@ validate_required() {
 }
 
 validate_auth_data_dir() {
-    local resolved project home
+    local resolved project home allowed_root
     resolved="$(resolve_path "$REMOTE_DEV_AUTH_DATA_DIR")"
     project="$(resolve_path "$PROJECT_DIR")"
     home="$(resolve_path "$HOME")"
+    allowed_root="$project/agent-dev-env/data"
 
     [[ "$resolved" != "/" ]] || fail "REMOTE_DEV_AUTH_DATA_DIR must not be the filesystem root."
-    if [[ "$resolved" == "$project" || "$resolved" == "$project"/* ]]; then
-        fail "REMOTE_DEV_AUTH_DATA_DIR must be outside the project root; the live-root shell must not read the remote auth database."
+    [[ "$resolved" != "$project" ]] || fail "REMOTE_DEV_AUTH_DATA_DIR must not be the project root."
+    [[ "$resolved" != "$allowed_root" ]] ||
+        fail "REMOTE_DEV_AUTH_DATA_DIR must be a subdirectory of agent-dev-env/data, not agent-dev-env/data itself."
+    if [[ "$resolved" == "$project"/* && "$resolved" != "$allowed_root"/* ]]; then
+        fail "A project-local REMOTE_DEV_AUTH_DATA_DIR must be under $allowed_root/<subdir>; ./data is reserved for the primary app."
     fi
     if [[ "$resolved" == "$home" || "$home" == "$resolved"/* ]]; then
         fail "REMOTE_DEV_AUTH_DATA_DIR must be a dedicated directory, not HOME or one of its ancestors."
@@ -392,12 +398,14 @@ cmd_up() {
     compose build auth remote-dev
 
     info "Starting auth..."
-    compose up -d auth
-    wait_for_services 120 "${compose_cmd[@]}" ||
+    if ! compose up -d --wait --wait-timeout 120 auth; then
         fail "Auth did not become healthy. Inspect with ./remote-dev.sh status and ./remote-dev.sh logs auth."
+    fi
 
     info "Seeding the single remote-dev account..."
-    compose --profile seed run --rm seed
+    if ! compose --profile seed run --rm seed; then
+        fail "Account initialization failed; the stack was not started. Inspect the seed output above, fix .env.remote-dev or auth state, then rerun ./remote-dev.sh up."
+    fi
 
     info "Starting the stack..."
     compose up -d

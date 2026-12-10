@@ -8,6 +8,11 @@ breaking changes move forward, not sideways; and the parent project owns the
 tooling. Once the old data has moved to the current shape, the migration is
 discarded - it is not shipped, scheduled, or executed by the running system.
 
+Initialization is not migration: creating the current schema and baseline
+content on a fresh database, or deliberately wiping old data and recreating it
+in the current shape, does not upgrade or import the old data. See
+`seeding-standards.md` §6.
+
 ---
 
 # 1. Migration Is Temporary Tooling
