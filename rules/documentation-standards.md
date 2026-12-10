@@ -78,6 +78,19 @@ This is the Diátaxis distinction. Do not mix modes without a clear reason; move
 - State which environment each command runs in and what it assumes is installed.
 - Do not mix contexts within a single procedure.
 
+## Toolkit README Contract
+
+Each toolkit README states:
+
+- the canonical lifecycle order and which script owns each stage;
+- what bootstrap copies versus symlinks (declarative artifacts are copied;
+  executable lifecycle scripts and shared skills are always symlinked);
+- the facade's command list, if the toolkit provides one;
+- env-file ownership and that the `.env*.example` files are the authoritative
+  variable lists.
+
+Link cross-cutting design records instead of duplicating the owner table.
+
 ---
 
 # 8. Verification and Proof of Correctness

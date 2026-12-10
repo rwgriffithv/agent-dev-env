@@ -45,6 +45,11 @@ When modifying filesystem state:
 
 Idempotency ensures scripts are safe in CI, containers, and bootstrap environments.
 
+Operational tools such as backup and restore are repeatable but not necessarily
+convergent: a backup creates a new archive on every run, and a restore is a
+one-way action guarded by explicit safety checks. Classify them with §12 rather
+than forcing stage-script semantics on them.
+
 ---
 
 # 3. Non-Destructive Behavior
@@ -149,6 +154,22 @@ Recommended practices:
 * group operations into labeled sections for complex scripts
 * avoid overly compressed one-liners for critical logic
 * ensure output is understandable without reading the source
+
+## Shared Logging
+
+Lifecycle scripts source the toolkit's `scripts/lib/logging.sh` and use
+`info`, `success`, `warn`, `fail`, and `section`; do not copy the colored block
+into a script. Warnings and failures go to `stderr`; color is disabled when the
+target stream is not a terminal or `NO_COLOR` is set; `fail` exits `1`.
+
+Two exceptions are explicit and local:
+
+* an orchestrator that runs before submodules are available keeps a minimal
+  local logger;
+* operational tools such as backup/restore keep a prefixed logger when their
+  output is consumed by cron or an operator's log.
+
+Document either exception in the script; do not create a third logging style.
 
 ---
 
@@ -257,7 +278,137 @@ Requirements:
 
 ---
 
-# 12. Core Principle
+# 12. Script Shapes
+
+Classify a script before changing it:
+
+| Shape | Contract | Repeatability |
+|---|---|---|
+| **Stage script** | One lifecycle stage. Callable by an orchestrator, CI, or a human. No hidden ordering. | Convergent: a second run makes no unintended state change. |
+| **Operational tool** | Explicit operator action with its own safety guards. Not part of setup/deploy. | Repeatable but not convergent: backup creates a new archive; restore is one-way and requires guarded, empty targets. |
+| **Stack facade** | One optional, self-contained stack with a multi-command UX. Delegates work to libraries and stage scripts. | Command-specific; state-changing commands converge, read-only commands do not change state. |
+| **Orchestrator** | Ordered delegation only. Resolves entry points and invokes them in dependency order. | Convergent by delegation; never reimplements idempotency. |
+
+A stage script does not assume it is called by the orchestrator. The
+orchestrator does not embed stage logic.
+
+---
+
+# 13. Shared Libraries
+
+Shared toolkit libraries live in the owning toolkit's `scripts/lib/` (in this
+project, the cross-toolkit libraries are under `web-deploy-env/scripts/lib/`).
+`agent-dev-env` scripts may source those libraries; both submodules must be
+checked out. `agent-dev-env/scripts/lib/paths.sh` is the single resolver for
+that dependency.
+
+* Libraries define functions only. No top-level execution, no `set -e`
+  changes, and no side effects at source time; the caller keeps
+  `set -euo pipefail`.
+* A library that logs requires the shared logger; document its dependencies in
+  the file header. Keep pure parsers/loaders free of logging and write layers
+  separate from read layers: `env.sh` is the read-only parser/loader, while
+  `env-init.sh` owns writes and generation.
+* The caller passes its own context: file paths, project identity, and command
+  arrays. A library must not infer the project root or Compose project from the
+  current working directory.
+* Keep static `# shellcheck source=` directives for every sourced library so
+  `shellcheck -x` follows it. The dynamic choice of a library directory does
+  not replace the static directive.
+* A toolkit that sources a sibling toolkit's libraries uses one resolver with
+  one actionable error message. Check the requested libraries, not a hardcoded
+  superset, so version skew names the missing file.
+* Shared helpers do not call `exit` from inside command substitution; `fail`
+  inside `$(...)` only exits the subshell. Call guards directly.
+
+---
+
+# 14. Compose Identity
+
+Every script that calls Docker Compose builds one pinned command array:
+
+```bash
+compose_cmd=(
+  docker compose
+  -p "$PROJECT_NAME"
+  -f "$PROJECT_DIR/docker-compose.yml"
+  --project-directory "$PROJECT_DIR"
+  --env-file "$PROJECT_DIR/.env"
+)
+```
+
+* `-p` is the single project identity. Do not also export
+  `COMPOSE_PROJECT_NAME`; it is lower precedence and creates a second identity
+  source. Export values only because the Compose file interpolates them in
+  `name:` or labels.
+* Use absolute paths for `-f`, `--project-directory`, and `--env-file`.
+  Compose resolves a relative `--env-file` against the current working
+  directory, and relative paths in the Compose file follow the project
+  directory.
+* Teardown is the one exception to the env-file rule: if the env file may be
+  lost, omit `--env-file` when it is absent, but keep `-p`, `-f`, and
+  `--project-directory` pinned.
+* Pass the array to shared helpers (for example a health wait); helpers do not
+  rebuild or infer the command.
+* Verify that the Compose file exists and point the operator at the bootstrap
+  script when it is missing.
+
+---
+
+# 15. Env-File Initialization
+
+`env-standards.md` owns the data contract; this section owns the script-side
+behavior.
+
+* Copy the matching `<file>.example` only when the real file is absent. Never
+  overwrite, blank, merge, migrate, or repair an existing real file.
+* An active (uncommented) assignment in an example is required and ships
+  empty. Never put a plausible placeholder in a required assignment: it can
+  pass a non-empty check and reach a service as if it were real configuration.
+  Blank any active value defensively when creating the real file; keep
+  full-line comments and commented examples. Optional and generated values stay
+  commented.
+* The write helpers are `random_hex`, `persist_env_value`, `ensure_env_secret`,
+  and `init_env_file_from_example` in `env-init.sh`; `env.sh` stays the
+  read-only parser/loader.
+* Generate a missing secret only when the key is absent or empty. Fill an
+  active empty assignment, otherwise the first commented `# KEY=` assignment,
+  otherwise append.
+* Create the file atomically in the same directory, enforce mode `600`, and
+  fail loudly if the mode cannot be enforced.
+* `--force` never overwrites, blanks, or deletes an env file. It may replace
+  project-owned templates and rebuild images.
+* Machine-generated single-line values (hex secrets, slugs) are the expected
+  input to the writer. Values needing spaces, `#`, or `$` are quoted by the
+  caller.
+
+---
+
+# 16. Copy vs Symlink
+
+`--copy` applies only to declarative artifacts that bootstrap syncs to the
+project root: Dockerfiles, Compose files, reverse-proxy configuration,
+`.dockerignore`, and devcontainer templates. Executable lifecycle scripts and
+shared skills are always symlinked. Env files are created from examples, not
+treated as copyable lifecycle artifacts.
+
+Copying a script forks security-sensitive logic and silently stops receiving
+fixes. Keep one implementation in the toolkit and invoke it through the link or
+path.
+
+---
+
+# 17. Subcommand Dispatch
+
+A stack facade parses the first token as a command; the remaining arguments
+belong to that command. It supports `help`, `-h`, and `--help`, prints usage and
+exits non-zero on an unknown command, and validates per-command arity. A facade
+delegates to libraries and stage scripts; it does not reimplement them. Do not
+mix the facade's command dispatch with the flag loop in §11.
+
+---
+
+# 18. Core Principle
 
 Scripts should behave as:
 
