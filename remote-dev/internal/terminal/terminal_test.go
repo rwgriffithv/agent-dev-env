@@ -33,7 +33,7 @@ const fakeTmuxScript = `#!/usr/bin/env bash
 set -u
 printf '%s\n' "$*" >> "$TMUX_LOG"
 case "${1:-}" in
-  has-session) exit "${HAS_EXIT:-0}" ;;
+  has-session) printf '%s' "${HAS_STDERR:-}" >&2; exit "${HAS_EXIT:-0}" ;;
   kill-session) printf '%s' "${KILL_STDERR:-}" >&2; exit "${KILL_EXIT:-0}" ;;
   list-windows) cat "${LIST_OUTPUT:-/dev/null}"; printf '%s' "${LIST_STDERR:-}" >&2; exit "${LIST_EXIT:-0}" ;;
   new-session) printf '%s' "${NEW_STDERR:-}" >&2; exit "${NEW_EXIT:-0}" ;;
@@ -68,6 +68,41 @@ func readCalls(t *testing.T, logPath string) string {
 	return string(data)
 }
 
+func envContains(env []string, want string) bool {
+	for _, entry := range env {
+		if entry == want {
+			return true
+		}
+	}
+	return false
+}
+
+func TestCommandLocaleScope(t *testing.T) {
+	t.Setenv("LANG", "de_DE.UTF-8")
+	t.Setenv("LC_ALL", "de_DE.UTF-8")
+	t.Setenv("LC_CTYPE", "de_DE.UTF-8")
+
+	backend := NewBackend(t.TempDir(), "remote-dev")
+	plain := backend.command(context.Background(), "new-session")
+	if !envContains(plain.Env, "LANG=C.UTF-8") {
+		t.Fatalf("plain command LANG missing; env: %#v", plain.Env)
+	}
+	if envContains(plain.Env, "LC_ALL=C") || envContains(plain.Env, "LC_ALL=de_DE.UTF-8") {
+		t.Fatalf("plain command must not pin LC_ALL; env: %#v", plain.Env)
+	}
+	if envContains(plain.Env, "LC_CTYPE=de_DE.UTF-8") {
+		t.Fatalf("plain command must strip inherited LC_*; env: %#v", plain.Env)
+	}
+
+	diagnostic := backend.diagnosticCommand(context.Background(), "list-windows")
+	if !envContains(diagnostic.Env, "LC_ALL=C") {
+		t.Fatalf("diagnostic command must pin English messages; env: %#v", diagnostic.Env)
+	}
+	if !envContains(diagnostic.Env, "LANG=C.UTF-8") {
+		t.Fatalf("diagnostic command LANG missing; env: %#v", diagnostic.Env)
+	}
+}
+
 func TestKillSessionMissingTmux(t *testing.T) {
 	backend := NewBackend(t.TempDir(), "remote-dev")
 	backend.LookPath = func(string) (string, error) { return "", exec.ErrNotFound }
@@ -80,20 +115,24 @@ func TestKillSession(t *testing.T) {
 	cases := []struct {
 		name       string
 		hasExit    string
+		hasStderr  string
 		killExit   string
 		killStderr string
 		wantErr    bool
 		wantKill   bool
 	}{
-		{"missing session", "1", "0", "", false, false},
-		{"success", "0", "0", "", false, true},
-		{"session gone between checks", "0", "1", "No such session: remote-dev", false, true},
-		{"real failure", "0", "1", "permission denied", true, true},
+		{"missing session", "1", "can't find session: remote-dev", "0", "", false, false},
+		{"missing server", "1", "error connecting to /tmp/tmux-1000/default (No such file or directory)", "0", "", false, false},
+		{"success", "0", "", "0", "", false, true},
+		{"session gone between checks", "0", "", "1", "No such session: remote-dev", false, true},
+		{"real failure", "0", "", "1", "permission denied", true, true},
+		{"check permission error", "1", "error connecting to /tmp/tmux-1000/default (Permission denied)", "0", "", true, false},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
 			logPath := installFakeTmux(t)
 			t.Setenv("HAS_EXIT", testCase.hasExit)
+			t.Setenv("HAS_STDERR", testCase.hasStderr)
 			t.Setenv("KILL_EXIT", testCase.killExit)
 			t.Setenv("KILL_STDERR", testCase.killStderr)
 
@@ -178,6 +217,46 @@ func TestListWindowsError(t *testing.T) {
 	backend := NewBackend(t.TempDir(), "remote-dev")
 	if _, err := backend.ListWindows(context.Background()); err == nil {
 		t.Fatal("expected list-windows error")
+	}
+}
+
+func TestListWindowsPermissionError(t *testing.T) {
+	installFakeTmux(t)
+	setListOutput(t, "")
+	t.Setenv("LIST_EXIT", "1")
+	t.Setenv("LIST_STDERR", "error connecting to /tmp/tmux-1000/default (Permission denied)")
+
+	backend := NewBackend(t.TempDir(), "remote-dev")
+	if _, err := backend.ListWindows(context.Background()); err == nil {
+		t.Fatal("expected a permission error, not an empty list")
+	}
+}
+
+func TestMissingTargetErrors(t *testing.T) {
+	cases := []struct {
+		name    string
+		stderr  string
+		session bool
+		window  bool
+	}{
+		{"missing session", "can't find session: remote-dev", true, true},
+		{"no such session", "No such session: remote-dev", true, true},
+		{"missing server", "error connecting to /tmp/tmux-1000/default (No such file or directory)", true, true},
+		{"connection refused", "error connecting to /tmp/tmux-1000/default (Connection refused)", true, true},
+		{"permission denied", "error connecting to /tmp/tmux-1000/default (Permission denied)", false, false},
+		{"missing window", "can't find window: @9", false, true},
+		{"no such window", "no such window: @9", false, true},
+		{"unrelated", "permission denied", false, false},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			if got := missingSessionError(testCase.stderr); got != testCase.session {
+				t.Fatalf("missingSessionError(%q) = %v, want %v", testCase.stderr, got, testCase.session)
+			}
+			if got := missingWindowError(testCase.stderr); got != testCase.window {
+				t.Fatalf("missingWindowError(%q) = %v, want %v", testCase.stderr, got, testCase.window)
+			}
+		})
 	}
 }
 
@@ -284,6 +363,9 @@ func TestShellSessionWithRealTmux(t *testing.T) {
 	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Skip("tmux is not installed in this environment")
 	}
+	// Isolate the server so an ambient tmux server cannot leak its environment
+	// or locale into the pane under test.
+	t.Setenv("TMUX_TMPDIR", t.TempDir())
 	workdir := t.TempDir()
 	sessionName := "rd-test-" + time.Now().Format("150405")
 	backend := NewBackend(workdir, sessionName)
@@ -299,11 +381,14 @@ func TestShellSessionWithRealTmux(t *testing.T) {
 	}
 	defer func() { _ = session.Close() }()
 
-	if _, err := session.Write([]byte("printf 'REMOTE_DEV_MARKER\\r'\r")); err != nil {
+	command := "printf 'REMOTE_DEV_LOCALE LC_ALL=%s LANG=%s\\n' " +
+		"\"${LC_ALL-unset}\" \"$LANG\"\r"
+	if _, err := session.Write([]byte(command)); err != nil {
 		t.Fatalf("Write: %v", err)
 	}
 
-	result := make(chan bool, 1)
+	want := []byte("REMOTE_DEV_LOCALE LC_ALL=unset LANG=C.UTF-8")
+	result := make(chan []byte, 1)
 	go func() {
 		buffer := make([]byte, 4096)
 		accumulated := []byte{}
@@ -311,21 +396,23 @@ func TestShellSessionWithRealTmux(t *testing.T) {
 			count, readErr := session.Read(buffer)
 			if count > 0 {
 				accumulated = append(accumulated, buffer[:count]...)
-				if bytes.Contains(accumulated, []byte("REMOTE_DEV_MARKER")) {
-					result <- true
+				// The command echo contains the format string (%s), so only
+				// the expanded output can match the full expected line.
+				if bytes.Contains(accumulated, want) {
+					result <- accumulated
 					return
 				}
 			}
 			if readErr != nil {
-				result <- false
+				result <- accumulated
 				return
 			}
 		}
 	}()
 	select {
-	case found := <-result:
-		if !found {
-			t.Fatal("marker was not printed by the shell")
+	case output := <-result:
+		if !bytes.Contains(output, want) {
+			t.Fatalf("pane locale = %q, want %q", output, want)
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("timed out waiting for shell output")

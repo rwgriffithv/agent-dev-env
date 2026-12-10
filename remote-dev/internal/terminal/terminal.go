@@ -126,7 +126,32 @@ func (b *Backend) Check() error {
 func (b *Backend) command(ctx context.Context, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "tmux", args...)
 	cmd.Dir = b.Workdir
-	cmd.Env = append(os.Environ(), "TERM=xterm-256color", "LANG=C.UTF-8", "LC_ALL=C")
+	cmd.Env = tmuxEnv()
+	return cmd
+}
+
+// tmuxEnv pins the tmux environment to UTF-8. LC_ALL is deliberately not set
+// here: the tmux server and every pane inherit this environment, so forcing C
+// would break UTF-8 in the interactive shell. Inherited locale overrides are
+// stripped for the same reason.
+func tmuxEnv() []string {
+	env := make([]string, 0, len(os.Environ())+2)
+	for _, entry := range os.Environ() {
+		if strings.HasPrefix(entry, "LANG=") || strings.HasPrefix(entry, "LC_") {
+			continue
+		}
+		env = append(env, entry)
+	}
+	return append(env, "TERM=xterm-256color", "LANG=C.UTF-8")
+}
+
+// diagnosticCommand runs a tmux query or control command with English
+// diagnostics. LC_ALL is scoped to this client process; commands that start
+// the server or create panes must use command instead so the interactive shell
+// keeps the UTF-8 locale.
+func (b *Backend) diagnosticCommand(ctx context.Context, args ...string) *exec.Cmd {
+	cmd := b.command(ctx, args...)
+	cmd.Env = append(cmd.Env, "LC_ALL=C")
 	return cmd
 }
 
@@ -182,7 +207,7 @@ func (b *Backend) ListWindows(ctx context.Context) ([]Window, error) {
 	}
 	operationCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	list := b.command(operationCtx, "list-windows", "-t", "="+b.TmuxSession, "-F",
+	list := b.diagnosticCommand(operationCtx, "list-windows", "-t", "="+b.TmuxSession, "-F",
 		"#{window_id}\t#{window_index}\t#{window_active}\t#{window_name}")
 	var stderr bytes.Buffer
 	list.Stderr = &stderr
@@ -229,7 +254,7 @@ func (b *Backend) SelectWindow(ctx context.Context, id string) error {
 	}
 	operationCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	selectWindow := b.command(operationCtx, "select-window", "-t", "="+b.TmuxSession+":"+id)
+	selectWindow := b.diagnosticCommand(operationCtx, "select-window", "-t", "="+b.TmuxSession+":"+id)
 	var stderr bytes.Buffer
 	selectWindow.Stderr = &stderr
 	if err := selectWindow.Run(); err != nil {
@@ -288,12 +313,21 @@ func missingSessionError(stderr string) bool {
 	return missingSessionText(strings.ToLower(stderr))
 }
 
+// missingSessionText matches the diagnostics for a missing session or a tmux
+// server that is not running. Other connection failures, such as a permission
+// error, are real errors and must not be treated as an empty session.
 func missingSessionText(lower string) bool {
-	return strings.Contains(lower, "can't find session") ||
+	if strings.Contains(lower, "can't find session") ||
 		strings.Contains(lower, "no such session") ||
 		strings.Contains(lower, "session not found") ||
-		strings.Contains(lower, "no server running") ||
-		strings.Contains(lower, "error connecting to")
+		strings.Contains(lower, "no server running") {
+		return true
+	}
+	if !strings.Contains(lower, "error connecting to") {
+		return false
+	}
+	return strings.Contains(lower, "no such file or directory") ||
+		strings.Contains(lower, "connection refused")
 }
 
 // KillSession ends the fixed tmux session. The explicit reset action is the
@@ -304,12 +338,21 @@ func (b *Backend) KillSession(ctx context.Context) error {
 	}
 	operationCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	// A missing session is already the desired state.
-	if err := b.command(operationCtx, "has-session", "-t", "="+b.TmuxSession).Run(); err != nil {
-		return nil
+	// A missing session is already the desired state. Any other check failure
+	// (for example a socket permission error) must surface instead of silently
+	// reporting a successful reset.
+	check := b.diagnosticCommand(operationCtx, "has-session", "-t", "="+b.TmuxSession)
+	var checkStderr bytes.Buffer
+	check.Stderr = &checkStderr
+	if err := check.Run(); err != nil {
+		if missingSessionError(checkStderr.String()) ||
+			(checkStderr.Len() == 0 && operationCtx.Err() == nil) {
+			return nil
+		}
+		return fmt.Errorf("check tmux session: %w: %s", err, strings.TrimSpace(checkStderr.String()))
 	}
 	var stderr bytes.Buffer
-	kill := b.command(operationCtx, "kill-session", "-t", "="+b.TmuxSession)
+	kill := b.diagnosticCommand(operationCtx, "kill-session", "-t", "="+b.TmuxSession)
 	kill.Stderr = &stderr
 	if err := kill.Run(); err != nil {
 		// The session may have exited between has-session and kill-session.
