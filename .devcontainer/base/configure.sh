@@ -54,6 +54,13 @@ check_state_mount() {
     fi
 }
 
+# The remote-dev entrypoint runs this check before starting the shell and must
+# fail closed: continuing would silently write sessions to the container layer.
+STATE_CHECK_ONLY=false
+if [[ "${1:-}" == "--check-state" ]]; then
+    STATE_CHECK_ONLY=true
+fi
+
 STATE_SOURCE="./.opencode-state"
 check_state_mount "$HOME/.local/share/opencode" "$STATE_SOURCE"
 
@@ -63,6 +70,10 @@ check_state_mount "$HOME/.local/share/opencode" "$STATE_SOURCE"
 # devcontainer mounts the runtime state directory.
 if [[ -z "${REMOTE_DEV_WORKDIR:-}" ]]; then
     check_state_mount "$HOME/.local/state/opencode" "$STATE_SOURCE/state"
+fi
+
+if [[ "$STATE_CHECK_ONLY" == true ]]; then
+    exit 0
 fi
 
 ########################################

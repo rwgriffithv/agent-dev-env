@@ -20,6 +20,9 @@ jobs:
           grep -Fq 'source=${localWorkspaceFolder}/.opencode-state/state,target=/home/developer/.local/state/opencode,type=bind' "$devcontainer"
           grep -Fq 'initializeCommand' "$devcontainer"
           grep -Fq 'check_state_mount' .devcontainer/base/configure.sh
+          # The remote-dev entrypoint must run the state check and fail closed.
+          grep -Fq -- '--check-state' .devcontainer/base/configure.sh
+          grep -Fq -- '--check-state' remote-dev/entrypoint.sh
           # Remote-dev intentionally keeps its runtime state per-container; the
           # local devcontainer still requires both XDG mounts.
           grep -Fq 'REMOTE_DEV_WORKDIR' .devcontainer/base/configure.sh

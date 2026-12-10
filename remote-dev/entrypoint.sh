@@ -14,7 +14,17 @@ if [[ "$command" == "serve" ]]; then
   workdir="${REMOTE_DEV_WORKDIR:-/workspaces/project}"
   config="${HOME}/.config/opencode/opencode.json"
   configure="${workdir}/agent-dev-env/.devcontainer/base/configure.sh"
-  if [[ ! -f "$config" && -x "$configure" ]]; then
+  if [[ ! -x "$configure" ]]; then
+    echo "remote-dev: missing workspace configuration at $configure; refusing to start" >&2
+    exit 1
+  fi
+  # Fail closed when the shared OpenCode data directory is not the workspace
+  # bind mount: continuing would write sessions to the container layer.
+  if ! ( cd "$workdir" && "$configure" --check-state ); then
+    echo "remote-dev: persistent OpenCode state is not mounted; refusing to start" >&2
+    exit 1
+  fi
+  if [[ ! -f "$config" ]]; then
     echo "remote-dev: configuring ephemeral home..." >&2
     # Run in a child shell: exports inside configure.sh (including .env) must
     # not leak into the long-running app process.
