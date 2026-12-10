@@ -309,12 +309,22 @@ button:focus-visible {
   align-items: center;
   gap: 0.3rem;
   overflow-x: auto;
-  scrollbar-width: none;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
   -webkit-overflow-scrolling: touch;
 }
 
 .tabs-list::-webkit-scrollbar {
-  display: none;
+  height: 4px;
+}
+
+.tabs-list::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 2px;
+}
+
+.tabs-list::-webkit-scrollbar-track {
+  background: transparent;
 }
 
 .tab-button {
