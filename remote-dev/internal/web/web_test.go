@@ -84,6 +84,7 @@ func (s *fakeSession) Close() error {
 type fakeBackend struct {
 	mu          sync.Mutex
 	session     *fakeSession
+	checkErr    error
 	startErr    error
 	windows     []terminal.Window
 	listErr     error
@@ -94,7 +95,11 @@ type fakeBackend struct {
 	newCalls    int
 }
 
-func (b *fakeBackend) Check() error { return nil }
+func (b *fakeBackend) Check() error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.checkErr
+}
 
 func (b *fakeBackend) Start(_ context.Context, _, _ uint16) (terminal.Session, error) {
 	b.mu.Lock()
@@ -249,6 +254,29 @@ func newTestServerWithOptions(t *testing.T, authURL string, revalidate time.Dura
 }
 
 var csrfPattern = regexp.MustCompile(`name="csrf_token" value="([^"]+)"`)
+
+func TestHealthDoesNotLeakBackendError(t *testing.T) {
+	server, backend := newTestServer(t)
+	backend.mu.Lock()
+	backend.checkErr = errors.New("workspace /secret/workspace is not available")
+	backend.mu.Unlock()
+
+	response, err := http.Get(server.URL + "/healthz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	body, err := io.ReadAll(response.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503", response.StatusCode)
+	}
+	if strings.Contains(string(body), "/secret/workspace") {
+		t.Fatalf("health response leaked the backend error: %q", body)
+	}
+}
 
 func TestLoginFlow(t *testing.T) {
 	server, _ := newTestServer(t)

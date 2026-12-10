@@ -263,7 +263,7 @@ func (s *Server) terminalWS(w http.ResponseWriter, r *http.Request) {
 	term, err := s.Terminal.Start(r.Context(), cols, rows)
 	if err != nil {
 		s.Logger.Error("terminal start failed", "err", err)
-		writer.sendControl(map[string]string{"type": "error", "code": "terminal_unavailable", "message": err.Error()})
+		writer.sendControl(map[string]string{"type": "error", "code": "terminal_unavailable", "message": "terminal unavailable"})
 		// Give the queued control message a moment to flush before closing.
 		select {
 		case <-time.After(100 * time.Millisecond):

@@ -27,7 +27,10 @@ type terminalData struct {
 
 func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
 	if err := s.Terminal.Check(); err != nil {
-		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		// The error can include the workspace path; log it and return a
+		// generic body because health endpoints are reachable unauthenticated.
+		s.Logger.Warn("health check failed", "err", err)
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -128,7 +131,11 @@ func (s *Server) loginSubmit(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxCSRFBodyBytes)
-	_ = r.ParseForm()
+	if err := r.ParseForm(); err != nil {
+		s.Logger.Warn("logout rejected", "reason", "form", "err", err, "client", ClientIP(r))
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
 	if err := s.allowOrigin(r); err != nil {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return

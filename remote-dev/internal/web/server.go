@@ -44,7 +44,7 @@ var (
 func assetVersion() string {
 	assetVersionOnce.Do(func() {
 		digest := sha256.New()
-		_ = fs.WalkDir(staticFS, "static", func(path string, entry fs.DirEntry, err error) error {
+		walkErr := fs.WalkDir(staticFS, "static", func(path string, entry fs.DirEntry, err error) error {
 			if err != nil || entry.IsDir() {
 				return err
 			}
@@ -57,6 +57,13 @@ func assetVersion() string {
 			_, _ = digest.Write(data)
 			return nil
 		})
+		if walkErr != nil {
+			// Embedded assets are compiled into the binary; a failed walk means
+			// the asset tree is corrupt. Use a process-unique version so no
+			// client keeps a stale cache instead of publishing a partial hash.
+			assetVersionValue = fmt.Sprintf("invalid-%d", time.Now().UnixNano())
+			return
+		}
 		assetVersionValue = hex.EncodeToString(digest.Sum(nil))[:12]
 	})
 	return assetVersionValue
