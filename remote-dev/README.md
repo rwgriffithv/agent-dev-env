@@ -265,8 +265,9 @@ The app binary and entrypoint are root-owned `0755`; the runtime user is
 ## Terminal behavior
 
 - `/ws` is authenticated; the Origin must match the configured domain.
-- Fixed targets only: `shell` and `opencode`. The client sends no command,
-  argv, path, user, or container name.
+- `/ws` always attaches the fixed tmux session. The client sends no command,
+  argv, path, user, or container name; tab selection uses only a validated
+  tmux window ID.
 - The shell is `tmux new-session -A -s <session> -- bash -l` in
   `/workspaces/<workspace-name>`.
 - Disconnecting detaches tmux; the shell and running OpenCode TUI survive.
@@ -356,14 +357,6 @@ off. Toggling the mode off by hand sends what is visible. The preference is off
 by default and stored in `localStorage` (a storage failure falls back to the
 session default instead of breaking the page).
 
-The top bar **Tabs** button opens a compact, horizontally scrolling row of the
-current tmux windows. Each button shows the window's tmux index; the active
-window is highlighted and **+** creates and selects a login-shell window in the
-workspace. Selecting a tab, creating one, pressing `Escape`, or clicking
-outside the row closes it. The list comes from `GET /api/tabs`; select and new
-use `POST /api/tabs/select` and `/api/tabs/new` (auth + CSRF). The popup is a
-snapshot taken when it opens; reopen it to refresh.
-
 The remote Compose service sets OpenCode's documented inline CLI-settings
 override (`OPENCODE_CLI_CONFIG_CONTENT`) to `{"animations":false}`. `animations`
 is a TUI setting, so it belongs to CLI config rather than `opencode.json`.
@@ -387,6 +380,15 @@ no backend feature flag and no deployment variant that removes them. Voice
 controls appear only when the browser supports the relevant Web Speech API, so
 the terminal degrades cleanly on unsupported browsers.
 
+- **Tabs:** the **Tabs** button opens a compact, horizontally scrolling row of
+  the current tmux windows. Each button shows the window's tmux index; the
+  active window is highlighted and **+** creates and selects a login-shell
+  window in the workspace. Selecting a tab, creating one, pressing `Escape`, or
+  clicking outside the row closes it. `GET /api/tabs` is a read-only snapshot
+  taken on open; it returns an empty list when the session is not running, and
+  **+** creates the session with one window. Select and new use
+  `POST /api/tabs/select` and `/api/tabs/new` (auth + CSRF). The popup does not
+  poll; reopen it to refresh.
 - **OpenCode:** launch it by typing `opencode` in any tab. There is no
   dedicated OpenCode button, endpoint, or URL target; it is a normal shell
   command. The Tabs popup lists the resulting tmux window like any other.
