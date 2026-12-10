@@ -38,7 +38,10 @@ those belong in TypeScript web applications (see `typescript-standards.md`).
 - Handlers are thin: parse and validate the request, orchestrate domain calls, write the result. Invariants and business rules live in named functions or domain packages, never inline in the handler. Cross-cutting behavior (auth, error translation) is middleware or one shared function, not repeated per route.
 - Errors crossing a layer boundary are typed (wrapping the cause with `%w`); the transport layer maps them to status codes once. Internal details never reach the response.
 - Define narrow interfaces where they are consumed, not up front.
-- Use strongly typed structs for requests, responses, and domain state; do not model structured payloads as untyped maps. For a worked example of typed response envelopes and their contract tests, see the response-contract record in the `web-deploy-env` submodule (`docs/api-response-contracts.md`).
+- Use strongly typed structs for requests, responses, and domain state; do not
+  model structured payloads as untyped maps. For a worked example of typed
+  response envelopes and their contract tests, see the response-contract record
+  in the `web-deploy-env` submodule (`docs/api-response-contracts.md`).
 
 ---
 
