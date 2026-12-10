@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -34,7 +35,8 @@ printf '%s\n' "$*" >> "$TMUX_LOG"
 case "${1:-}" in
   has-session) exit "${HAS_EXIT:-0}" ;;
   kill-session) printf '%s' "${KILL_STDERR:-}" >&2; exit "${KILL_EXIT:-0}" ;;
-  list-windows) cat "${LIST_OUTPUT:-/dev/null}"; exit "${LIST_EXIT:-0}" ;;
+  list-windows) cat "${LIST_OUTPUT:-/dev/null}"; printf '%s' "${LIST_STDERR:-}" >&2; exit "${LIST_EXIT:-0}" ;;
+  new-session) printf '%s' "${NEW_STDERR:-}" >&2; exit "${NEW_EXIT:-0}" ;;
   new-window) printf '%s' "${NEW_STDERR:-}" >&2; exit "${NEW_EXIT:-0}" ;;
   select-window) printf '%s' "${SELECT_STDERR:-}" >&2; exit "${SELECT_EXIT:-0}" ;;
 esac
@@ -85,7 +87,7 @@ func TestKillSession(t *testing.T) {
 	}{
 		{"missing session", "1", "0", "", false, false},
 		{"success", "0", "0", "", false, true},
-		{"exited between checks", "0", "1", "can't find session: remote-dev", false, true},
+		{"session gone between checks", "0", "1", "No such session: remote-dev", false, true},
 		{"real failure", "0", "1", "permission denied", true, true},
 	}
 	for _, testCase := range cases {
@@ -135,8 +137,36 @@ func TestListWindows(t *testing.T) {
 		t.Fatalf("windows = %#v, want %#v", windows, want)
 	}
 	calls := readCalls(t, logPath)
-	if !strings.Contains(calls, "list-windows -t =remote-dev") {
-		t.Fatalf("list-windows was not called; calls: %q", calls)
+	wantCall := "list-windows -t =remote-dev -F #{window_id}\t#{window_index}\t#{window_active}\t#{window_name}"
+	if !strings.Contains(calls, wantCall) {
+		t.Fatalf("list-windows call = %q, want %q", calls, wantCall)
+	}
+}
+
+func TestListWindowsMissingSession(t *testing.T) {
+	cases := []struct {
+		name   string
+		stderr string
+	}{
+		{name: "missing session", stderr: "can't find session: remote-dev"},
+		{name: "missing server", stderr: "error connecting to /tmp/tmux-1000/default (No such file or directory)"},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			installFakeTmux(t)
+			setListOutput(t, "")
+			t.Setenv("LIST_EXIT", "1")
+			t.Setenv("LIST_STDERR", testCase.stderr)
+
+			backend := NewBackend(t.TempDir(), "remote-dev")
+			windows, err := backend.ListWindows(context.Background())
+			if err != nil {
+				t.Fatalf("ListWindows: %v", err)
+			}
+			if len(windows) != 0 {
+				t.Fatalf("windows = %#v, want none", windows)
+			}
+		})
 	}
 }
 
@@ -162,7 +192,10 @@ func TestSelectWindow(t *testing.T) {
 		{name: "valid", id: "@2"},
 		{name: "invalid id", id: "2", want: ErrInvalidWindow},
 		{name: "missing window", id: "@9", stderr: "can't find window: @9", exit: "1", want: ErrWindowNotFound},
+		{name: "no such window", id: "@9", stderr: "no such window: @9", exit: "1", want: ErrWindowNotFound},
 		{name: "missing session", id: "@9", stderr: "can't find session: remote-dev", exit: "1", want: ErrWindowNotFound},
+		{name: "no such session", id: "@9", stderr: "No such session: remote-dev", exit: "1", want: ErrWindowNotFound},
+		{name: "missing server", id: "@9", stderr: "error connecting to /tmp/tmux-1000/default (No such file or directory)", exit: "1", want: ErrWindowNotFound},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -216,6 +249,37 @@ func TestNewWindowError(t *testing.T) {
 	}
 }
 
+func TestNewWindowCreatesSession(t *testing.T) {
+	logPath := installFakeTmux(t)
+	workdir := t.TempDir()
+	t.Setenv("HAS_EXIT", "1")
+
+	backend := NewBackend(workdir, "remote-dev")
+	if err := backend.NewWindow(context.Background()); err != nil {
+		t.Fatalf("NewWindow: %v", err)
+	}
+	calls := readCalls(t, logPath)
+	if strings.Contains(calls, "new-window") {
+		t.Fatalf("new-window called when the session was missing; calls: %q", calls)
+	}
+	want := "new-session -d -s remote-dev -c " + workdir + " -- bash -l"
+	if !strings.Contains(calls, want) {
+		t.Fatalf("new-session call = %q, want %q", calls, want)
+	}
+}
+
+func TestNewWindowCreateSessionError(t *testing.T) {
+	installFakeTmux(t)
+	t.Setenv("HAS_EXIT", "1")
+	t.Setenv("NEW_EXIT", "1")
+	t.Setenv("NEW_STDERR", "create failed")
+
+	backend := NewBackend(t.TempDir(), "remote-dev")
+	if err := backend.NewWindow(context.Background()); err == nil {
+		t.Fatal("expected new-session error")
+	}
+}
+
 func TestShellSessionWithRealTmux(t *testing.T) {
 	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Skip("tmux is not installed in this environment")
@@ -265,5 +329,59 @@ func TestShellSessionWithRealTmux(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("timed out waiting for shell output")
+	}
+}
+
+func TestTabsWithRealTmux(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux is not installed in this environment")
+	}
+	backend := NewBackend(t.TempDir(), fmt.Sprintf("rd-tabs-%d", time.Now().UnixNano()))
+	t.Cleanup(func() {
+		_ = backend.KillSession(context.Background())
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	windows, err := backend.ListWindows(ctx)
+	if err != nil {
+		t.Fatalf("ListWindows before session: %v", err)
+	}
+	if len(windows) != 0 {
+		t.Fatalf("windows before session = %#v, want none", windows)
+	}
+
+	if err := backend.NewWindow(ctx); err != nil {
+		t.Fatalf("NewWindow create session: %v", err)
+	}
+	windows, err = backend.ListWindows(ctx)
+	if err != nil {
+		t.Fatalf("ListWindows after create: %v", err)
+	}
+	if len(windows) != 1 || !windows[0].Active {
+		t.Fatalf("windows after create = %#v, want one active window", windows)
+	}
+
+	if err := backend.NewWindow(ctx); err != nil {
+		t.Fatalf("NewWindow add window: %v", err)
+	}
+	windows, err = backend.ListWindows(ctx)
+	if err != nil {
+		t.Fatalf("ListWindows after add: %v", err)
+	}
+	if len(windows) != 2 || windows[0].Index != 0 || windows[1].Index != 1 || !windows[1].Active {
+		t.Fatalf("windows after add = %#v, want index 0 inactive and index 1 active", windows)
+	}
+
+	if err := backend.SelectWindow(ctx, windows[0].ID); err != nil {
+		t.Fatalf("SelectWindow: %v", err)
+	}
+	windows, err = backend.ListWindows(ctx)
+	if err != nil {
+		t.Fatalf("ListWindows after select: %v", err)
+	}
+	if len(windows) != 2 || !windows[0].Active || windows[1].Active {
+		t.Fatalf("windows after select = %#v, want index 0 active", windows)
 	}
 }

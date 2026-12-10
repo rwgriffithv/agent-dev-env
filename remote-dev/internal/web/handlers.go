@@ -193,9 +193,7 @@ func (s *Server) listTabs(w http.ResponseWriter, r *http.Request) {
 	if err := s.authorizeSession(w, r); err != nil {
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-	defer cancel()
-	windows, err := s.Terminal.ListWindows(ctx)
+	windows, err := s.Terminal.ListWindows(r.Context())
 	if err != nil {
 		s.Logger.Error("tabs list failed", "err", err)
 		s.writeJSON(w, http.StatusServiceUnavailable, apiResult{Error: "tabs_unavailable"})
@@ -223,9 +221,7 @@ func (s *Server) selectTab(w http.ResponseWriter, r *http.Request) {
 		s.writeJSON(w, http.StatusBadRequest, apiResult{Error: "invalid_request"})
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-	defer cancel()
-	if err := s.Terminal.SelectWindow(ctx, request.ID); err != nil {
+	if err := s.Terminal.SelectWindow(r.Context(), request.ID); err != nil {
 		switch {
 		case errors.Is(err, terminal.ErrInvalidWindow):
 			s.writeJSON(w, http.StatusBadRequest, apiResult{Error: "invalid_tab"})
@@ -245,9 +241,7 @@ func (s *Server) newTab(w http.ResponseWriter, r *http.Request) {
 	if err := s.authorizeAPI(w, r); err != nil {
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-	defer cancel()
-	if err := s.Terminal.NewWindow(ctx); err != nil {
+	if err := s.Terminal.NewWindow(r.Context()); err != nil {
 		s.Logger.Error("tab create failed", "err", err)
 		s.writeJSON(w, http.StatusServiceUnavailable, apiResult{Error: "tabs_unavailable"})
 		return

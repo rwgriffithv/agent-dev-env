@@ -126,16 +126,22 @@ func (b *Backend) Check() error {
 func (b *Backend) command(ctx context.Context, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "tmux", args...)
 	cmd.Dir = b.Workdir
-	cmd.Env = append(os.Environ(), "TERM=xterm-256color", "LANG=C.UTF-8")
+	cmd.Env = append(os.Environ(), "TERM=xterm-256color", "LANG=C.UTF-8", "LC_ALL=C")
 	return cmd
 }
 
-func (b *Backend) ensureSession(ctx context.Context) error {
-	check := b.command(ctx, "has-session", "-t", "="+b.TmuxSession)
-	if err := check.Run(); err == nil {
-		return nil
-	}
-	create := b.command(ctx, "new-session", "-d", "-s", b.TmuxSession, "--", "bash", "-l")
+// sessionExists reports whether the fixed session is running. A missing tmux
+// server is treated like a missing session; callers that create a session will
+// surface a real error if the failure has another cause.
+func (b *Backend) sessionExists(ctx context.Context) bool {
+	return b.command(ctx, "has-session", "-t", "="+b.TmuxSession).Run() == nil
+}
+
+// createSession starts the fixed session with one login-shell window. The
+// explicit -c keeps the shell in the workspace even when an existing tmux
+// server was started from another directory.
+func (b *Backend) createSession(ctx context.Context) error {
+	create := b.command(ctx, "new-session", "-d", "-s", b.TmuxSession, "-c", b.Workdir, "--", "bash", "-l")
 	var stderr bytes.Buffer
 	create.Stderr = &stderr
 	if err := create.Run(); err != nil {
@@ -168,21 +174,23 @@ func (b *Backend) start(ctx context.Context, args []string, cols, rows uint16) (
 }
 
 // ListWindows returns the tmux windows in the fixed session, sorted by index.
+// It is read-only: a missing session or tmux server is reported as an empty
+// list, and opening the list never creates a session.
 func (b *Backend) ListWindows(ctx context.Context) ([]Window, error) {
 	if err := b.Check(); err != nil {
 		return nil, err
 	}
 	operationCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	if err := b.ensureSession(operationCtx); err != nil {
-		return nil, err
-	}
 	list := b.command(operationCtx, "list-windows", "-t", "="+b.TmuxSession, "-F",
 		"#{window_id}\t#{window_index}\t#{window_active}\t#{window_name}")
 	var stderr bytes.Buffer
 	list.Stderr = &stderr
 	output, err := list.Output()
 	if err != nil {
+		if missingSessionError(stderr.String()) {
+			return []Window{}, nil
+		}
 		return nil, fmt.Errorf("list tmux windows: %w: %s", err, strings.TrimSpace(stderr.String()))
 	}
 	windows := make([]Window, 0)
@@ -233,15 +241,16 @@ func (b *Backend) SelectWindow(ctx context.Context, id string) error {
 	return nil
 }
 
-// NewWindow creates and selects a login-shell window in the fixed session.
+// NewWindow creates and selects a login-shell window in the fixed session. If
+// the session is not running, it starts the session with that one window.
 func (b *Backend) NewWindow(ctx context.Context) error {
 	if err := b.Check(); err != nil {
 		return err
 	}
 	operationCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	if err := b.ensureSession(operationCtx); err != nil {
-		return err
+	if !b.sessionExists(operationCtx) {
+		return b.createSession(operationCtx)
 	}
 	create := b.command(operationCtx, "new-window", "-t", "="+b.TmuxSession, "-c", b.Workdir, "--", "bash", "-l")
 	var stderr bytes.Buffer
@@ -270,8 +279,21 @@ func missingWindowError(stderr string) bool {
 	lower := strings.ToLower(stderr)
 	return strings.Contains(lower, "can't find window") ||
 		strings.Contains(lower, "no such window") ||
-		strings.Contains(lower, "can't find session") ||
-		strings.Contains(lower, "no such session")
+		missingSessionText(lower)
+}
+
+// missingSessionError recognizes tmux's missing-session and missing-server
+// diagnostics. Both mean the fixed session is not available.
+func missingSessionError(stderr string) bool {
+	return missingSessionText(strings.ToLower(stderr))
+}
+
+func missingSessionText(lower string) bool {
+	return strings.Contains(lower, "can't find session") ||
+		strings.Contains(lower, "no such session") ||
+		strings.Contains(lower, "session not found") ||
+		strings.Contains(lower, "no server running") ||
+		strings.Contains(lower, "error connecting to")
 }
 
 // KillSession ends the fixed tmux session. The explicit reset action is the
@@ -291,7 +313,7 @@ func (b *Backend) KillSession(ctx context.Context) error {
 	kill.Stderr = &stderr
 	if err := kill.Run(); err != nil {
 		// The session may have exited between has-session and kill-session.
-		if strings.Contains(stderr.String(), "can't find session") {
+		if missingSessionError(stderr.String()) {
 			return nil
 		}
 		return fmt.Errorf("kill tmux session: %w: %s", err, strings.TrimSpace(stderr.String()))
