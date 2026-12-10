@@ -10,7 +10,7 @@ Environment configuration is an interface. Keep it explicit, minimal, and consis
 
 - `.env` holds shared values and everything used for Compose interpolation (`DOMAIN`, tunnel tokens, host paths).
 - `.env.<service>` (e.g. `.env.app`, `.env.media`) holds runtime values for exactly one service.
-- Load each service with only the files it needs: `env_file: [.env, .env.<service>]`.
+- Load each service with only its own `.env.<service>` file through `env_file`. `.env` is Compose interpolation input, not a service env file; forward the shared values a service needs explicitly under `environment:` (see `container-standards.md` §4). Never inject another service's secrets or the tunnel token.
 - Add real env files to `.gitignore`.
 - Create real env files with mode `600`.
 - Load only current variable names. Do not add legacy aliases, dual-format parsing, or migration logic to environment handling (see `migration-standards.md`).
@@ -138,8 +138,10 @@ override.
   value into the file, and never assume an export from one lifecycle command
   reaches the next.
 - A shell value may override the file for that one command, matching §6
-  precedence. That override is not the stored value and must not be relied on
-  by later commands.
+  precedence, but only where Compose forwards it: interpolation or an explicit
+  `environment:` entry. A shell export does not rewrite a service's `env_file`;
+  values consumed only from `.env.<service>` must be changed in that file. The
+  override is not the stored value and must not be relied on by later commands.
 - Scripts may export values to their child processes (for example Compose) for
   the duration of a command; that is process plumbing, not persistence.
 - To change a durable value, edit the file or run the script's explicit
