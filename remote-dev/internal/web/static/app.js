@@ -816,6 +816,7 @@
   }
 
   var tabsBusy = false;
+  var tabsRequest = 0;
 
   function setTabsStatus(message) {
     if (!tabsStatus) {
@@ -883,8 +884,11 @@
   }
 
   function loadTabs() {
+    // A newer open or refresh supersedes an older fetch. Ignore stale
+    // responses and let only the latest request clear the busy state.
+    var request = ++tabsRequest;
     setTabsBusy(true);
-    fetch('/api/tabs', {
+    return fetch('/api/tabs', {
       credentials: 'same-origin',
       headers: { 'Accept': 'application/json' }
     }).then(function (response) {
@@ -897,10 +901,16 @@
       }
       return response.json();
     }).then(function (payload) {
+      if (request !== tabsRequest || !tabsPanel || tabsPanel.hidden) {
+        return;
+      }
       var tabs = payload && Array.isArray(payload.tabs) ? payload.tabs : [];
       renderTabs(tabs);
     }).catch(function (error) {
       if (error && error.message === 'unauthenticated') {
+        return;
+      }
+      if (request !== tabsRequest) {
         return;
       }
       if (tabsList) {
@@ -908,7 +918,9 @@
       }
       setTabsStatus('Tabs are unavailable.');
     }).finally(function () {
-      setTabsBusy(false);
+      if (request === tabsRequest) {
+        setTabsBusy(false);
+      }
     });
   }
 
@@ -948,8 +960,7 @@
       }
       if (response.status === 404) {
         setTabsStatus('That tab no longer exists.');
-        loadTabs();
-        return;
+        return loadTabs();
       }
       if (!response.ok) {
         throw new Error('tabs unavailable');
