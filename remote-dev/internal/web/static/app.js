@@ -935,7 +935,7 @@
     });
   }
 
-  function runTabAction(path, body) {
+  function runTabAction(path, body, failureMessage) {
     if (tabsBusy) {
       return;
     }
@@ -962,7 +962,7 @@
       if (error && error.message === 'unauthenticated') {
         return;
       }
-      setTabsStatus('Could not switch tabs.');
+      setTabsStatus(failureMessage || 'Could not switch tabs.');
     }).finally(function () {
       setTabsBusy(false);
     });
@@ -980,7 +980,7 @@
         return;
       }
       if (button.dataset.tabAction === 'new') {
-        runTabAction('/api/tabs/new', {});
+        runTabAction('/api/tabs/new', {}, 'Could not create tab.');
         return;
       }
       if (button.dataset.tabId) {
@@ -996,6 +996,9 @@
       return;
     }
     setTabsOpen(false);
+    if (tabsToggle) {
+      tabsToggle.focus();
+    }
   });
   document.addEventListener('keydown', function (event) {
     if (event.key !== 'Escape' || !tabsPanel || tabsPanel.hidden) {
