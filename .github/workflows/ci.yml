@@ -16,8 +16,12 @@ jobs:
       - name: Verify persistent OpenCode state mounts
         run: |
           devcontainer=.devcontainer/base/devcontainer.json
-          grep -Fq 'source=${localWorkspaceFolder}/.opencode-state,target=/home/developer/.local/share/opencode,type=bind' "$devcontainer"
-          grep -Fq 'source=${localWorkspaceFolder}/.opencode-state/state,target=/home/developer/.local/state/opencode,type=bind' "$devcontainer"
+          # Backslash-escaped placeholders stay literal; the shell must not
+          # expand them before grep sees the devcontainer.json string.
+          mount_data="source=\${localWorkspaceFolder}/.opencode-state,target=/home/developer/.local/share/opencode,type=bind"
+          mount_state="source=\${localWorkspaceFolder}/.opencode-state/state,target=/home/developer/.local/state/opencode,type=bind"
+          grep -Fq "$mount_data" "$devcontainer"
+          grep -Fq "$mount_state" "$devcontainer"
           grep -Fq 'initializeCommand' "$devcontainer"
           grep -Fq 'check_state_mount' .devcontainer/base/configure.sh
           # The remote-dev entrypoint must run the state check and fail closed.
