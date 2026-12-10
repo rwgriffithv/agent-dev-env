@@ -16,8 +16,10 @@ data imports.
   initial content. No other service writes them.
 - Host tooling provisions only empty, correctly-owned data directories and
   env/secret files. It never creates or writes a database file.
-- Seeding uses the service's own API, validation, hashing, and audit path.
-  Deployment scripts and seed jobs do not write SQL rows directly.
+- Seeding uses the owning service's API, validation, hashing, and audit path.
+  A seed job that is part of that service may use the service's own data layer;
+  deployment scripts and external seed jobs never write another service's rows
+  directly.
 - Service-specific usage (endpoints, token model, admin bootstrap, commands)
   belongs in that service's documentation. This rule defines the general
   behavior only.
