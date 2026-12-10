@@ -27,17 +27,17 @@ missing value that fails loudly over a placeholder that silently works.
 | File | Created/seeded by | Template | Generated on creation | Written later |
 |---|---|---|---|---|
 | `.env` | `web-deploy-env/scripts/bootstrap.sh` | `templates/.env.example` | `MEDIA_API_TOKEN`, `AUTH_API_TOKEN` | `DEPLOYMENT_NAME` by `deploy.sh` |
-| `.env.app` | `web-deploy-env/scripts/bootstrap.sh` | `templates/.env.app.example` | — (first-admin keys ship empty) | Parent app keys appended by the operator; `ADMIN_*` set by the operator |
+| `.env.app` | `web-deploy-env/scripts/bootstrap.sh` | `templates/.env.app.example` | — | Parent app keys appended by the operator or the parent app bootstrap |
 | `.env.media` | `web-deploy-env/scripts/bootstrap.sh` | `templates/.env.media.example` | `MEDIA_SIGNING_SECRET` | — |
 | `.env.auth` | `web-deploy-env/scripts/bootstrap.sh` | `templates/.env.auth.example` | `AUTH_SIGNING_SECRET` | — |
 | `.env.remote-dev` | `agent-dev-env/scripts/remote-dev.sh init` | `agent-dev-env/remote-dev/.env.remote-dev.example` | `REMOTE_DEV_AUTH_SIGNING_SECRET`, `REMOTE_DEV_AUTH_API_TOKEN` | `REMOTE_DEV_PROJECT_NAME` by `up` |
 
 `.env.app` is intentionally co-owned: the toolkit seeds the generic runtime
-template, including the first-admin keys the seed service reads, and the parent
-app documents its remaining keys in its `.env.example`; the operator appends
-them. There is no automatic merge and no second file for the same service.
-`.env.app` is loaded by the app service and its one-shot seed command (same
-release/image); no other service loads it.
+template and the parent app documents its own keys in its `.env.example`; the
+operator or the parent app bootstrap appends them. There is no automatic merge
+by the toolkit and no second file for the same service. `.env.app` is loaded by
+the app service and its one-shot seed command (same release/image); no other
+service loads it.
 
 ---
 
@@ -59,6 +59,9 @@ release/image); no other service loads it.
 - Prefix host-side paths with `HOST_` (`HOST_APP_DATA_DIR`); container-internal paths keep plain names (`MEDIA_DATA_DIR`).
 - Use `*_DIR` for directories and `*_PATH` for files.
 - Avoid names that differ only by a suffix or synonym (`..._DIR` vs `..._STORAGE_DIR`).
+- Reserve the `BLANK_` prefix for seed-only markers in a service env file. The
+  deployment entrypoint strips the marker and the un-prefixed key from the
+  long-running process; the key itself remains available to the seed job.
 
 ---
 
@@ -108,6 +111,21 @@ loudly on first use, which is the intended signal. Comments carry the guidance.
   loudly if the mode cannot be enforced.
 - Required values start empty in a newly created real file (for example
   `DOMAIN`, `TUNNEL_TOKEN`, and the four `REMOTE_DEV_*` connection values).
+
+## 4.2 Parent App Env Bootstrap
+
+A parent project may run its own bootstrap step after the toolkit bootstrap to
+add its missing required keys to `.env.app`. That step must be additive-only:
+
+- add missing keys with empty values; never overwrite an existing value or
+  remove a key;
+- read the key list from the parent's `.env.example`, not from a second
+  template;
+- write atomically, enforce mode `600`, and be idempotent.
+
+The toolkit bootstrap remains copy-on-create and never modifies an existing
+real env file. The parent step is the only exception, and it is limited to
+adding missing keys.
 
 `scripting-standards.md` §15 owns the helper-level behavior; this section owns
 the data contract.
