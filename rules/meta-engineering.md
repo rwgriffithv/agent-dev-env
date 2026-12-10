@@ -6,6 +6,12 @@ This repository defines the shared agent runtime, capabilities, and baseline eng
 
 Your goal is to evolve this system safely without breaking downstream compatibility or increasing setup complexity.
 
+The system is optimized for minimal context injection, local LLM efficiency
+(Ollama-class models), deterministic bootstrap behavior, and clean separation
+between global infrastructure logic and project-specific constraints. The rule
+system is intentionally not monolithic; it is a routed, selectively-applied
+constraint network.
+
 ---
 
 # 1. Core Responsibility
@@ -38,7 +44,7 @@ Do not assume undocumented behavior. Prefer explicit, conservative implementatio
 
 Skills define reusable agent capabilities (SOPs) across repositories.
 
-## Requirements
+## 3.1 Requirements
 
 - must be self-contained
 - must not assume downstream project structure
@@ -50,11 +56,11 @@ Skills define reusable agent capabilities (SOPs) across repositories.
   - validation criteria
   - completion condition
 
-## Constraints
+## 3.2 Constraints
 
 Skills are globally reusable and must remain stack-agnostic.
 
-## SKILL.md Template
+## 3.3 SKILL.md Template
 
 Every skill must follow this exact format:
 
@@ -102,7 +108,7 @@ This is a deliberate design choice to minimize context usage for local LLMs.
 
 ## 4.2 Rule Layers
 
-### A. Shared Toolkit Rules
+### 4.2.1 Shared Toolkit Rules
 
 Located at:
 
@@ -123,7 +129,7 @@ They are accessed indirectly via the router.
 
 ---
 
-### B. Project Rules
+### 4.2.2 Project Rules
 
 Located at:
 
@@ -158,7 +164,7 @@ It functions as:
 * a rule selector policy
 * a load-time efficiency layer for local models
 
-### Responsibilities of `rules.md`:
+### 4.3.1 Responsibilities of `rules.md`
 
 * define when rules should be consulted
 * instruct the agent to selectively load relevant rule files
@@ -191,6 +197,10 @@ same shape so rules stay skimmable and cross-referenceable:
   subsections use `N.M` numbering. Renumbering touches the whole file -
   prefer referring to a section by name when referencing rules from
   other repositories.
+* Lead with purpose and principles. Put the governing idea, priorities, and
+  core principles before detailed procedures, edge cases, and reference
+  material; a reader should understand the rule's intent before its mechanics.
+  Do not leave the only statement of a principle in a closing summary.
 * Prose wrapped at roughly 100 columns. Do not leave single-line
   bullets hundreds of characters long; long content gets its own
   subsection or list.
@@ -198,7 +208,9 @@ same shape so rules stay skimmable and cross-referenceable:
   for enumerations of parallel facts.
 * Directive voice ("must", "never"), with the rationale kept short.
 * Generic and stack-agnostic: no project names, business logic, or
-  repository layouts.
+  repository layouts. The sole exception is naming the two foundational
+  submodules, `agent-dev-env` and `web-deploy-env`, because every downstream
+  project builds on them.
 * When a rule file is added, renamed, or gains a major section, update
   its line in `rules.md`.
 
@@ -214,14 +226,14 @@ If modifying:
 
 you must ensure:
 
-## Idempotency
+## 5.1 Idempotency
 
 * safe to run multiple times
 * no duplicated configuration
 * stable symlink state
 * deterministic final result
 
-## Non-Destructive Behavior
+## 5.2 Non-Destructive Behavior
 
 Never overwrite:
 
@@ -230,7 +242,7 @@ Never overwrite:
 * application source code
 * secrets or environment variables
 
-## Ownership Model
+## 5.3 Ownership Model
 
 * `agent-dev-env/` → shared immutable toolkit
 * `rules/` → project-owned logic
@@ -256,25 +268,7 @@ All additional rule discovery is delegated to `rules.md`.
 
 ---
 
-# 7. Design Principle
-
-This system is optimized for:
-
-* minimal context injection
-* local LLM efficiency (Ollama-class models)
-* deterministic bootstrap behavior
-* clean separation between:
-
-  * global infrastructure logic
-  * project-specific constraints
-
-The rule system is intentionally **not monolithic**.
-
-It is a **routed, selectively-applied constraint network**.
-
----
-
-# 8. Verification Before Completion
+# 7. Verification Before Completion
 
 Never report work as complete without running the checks that apply to the changed code:
 

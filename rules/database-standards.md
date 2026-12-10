@@ -2,7 +2,11 @@
 
 Baseline rules for schema design, naming, and data access. They apply to SQLite by default and generalize to server databases.
 
-Keep the schema boring and explicit. Clever schemas are harder to migrate, back up, and reason about than clever application code.
+A good schema is explicitly typed and constrained, consistently named,
+migrated in versioned steps, accessed through one mapping layer, and backed
+up consistently. Keep it boring and explicit: prefer the simplest design a
+future maintainer can read in five minutes. Clever schemas are harder to
+migrate, back up, and reason about than clever application code.
 
 ---
 
@@ -169,17 +173,3 @@ database. Every service follows the same pattern:
 - Run the real schema/migrations in tests, not a hand-written subset.
 - Test constraint behavior (duplicates, foreign keys, cascades), not only happy paths.
 - Clean up temporary files.
-
----
-
-# 11. Guiding Principle
-
-A good schema is:
-
-* explicitly typed and constrained
-* consistently named
-* migrated in versioned steps
-* accessed through one mapping layer
-* backed up consistently
-
-Prefer the simplest design that a future maintainer can read in five minutes.

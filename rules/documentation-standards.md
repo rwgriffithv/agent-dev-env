@@ -2,7 +2,11 @@
 
 These rules define how documentation is written, scoped, verified, and maintained.
 
-Documentation is part of the system it describes. It must be accurate, minimal, and consistent with the implementation.
+Documentation is part of the system it describes. It must be accurate,
+scoped, verified, and non-redundant: one source of truth per fact, references
+instead of repetition, a description of the repository it belongs to, no
+contradictions with the implementation, and examples and links that are
+proven to work.
 
 ---
 
@@ -78,7 +82,7 @@ This is the Diátaxis distinction. Do not mix modes without a clear reason; move
 - State which environment each command runs in and what it assumes is installed.
 - Do not mix contexts within a single procedure.
 
-## Toolkit README Contract
+## 7.1 Toolkit README Contract
 
 Each toolkit README states:
 
@@ -124,15 +128,3 @@ Documentation is verified like code:
 - Remove stale content instead of annotating it.
 - Do not duplicate documentation in code comments. Keep comments local to the code they explain.
 - Keep documentation discoverable: link it from where a reader will look for it.
-
----
-
-# 11. Core Principle
-
-Documentation is accurate, scoped, verified, and non-redundant:
-
-* one source of truth per fact
-* reference instead of repeat
-* describe the repository it belongs to
-* never contradict the implementation
-* prove examples and links work

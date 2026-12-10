@@ -9,6 +9,9 @@ general-purpose backend services, where Go is preferred for its lower
 baseline memory footprint, single-binary builds, and straightforward
 concurrency (see `go-standards.md`).
 
+Types are a design tool, not decoration: make illegal states unrepresentable,
+validate at the boundary, and keep the runtime honest.
+
 ---
 
 # 1. Type System
@@ -63,10 +66,3 @@ inside getters, type assertions, or module-level code.
 - Cover request/response paths with integration tests.
 - Test the edge cases the types cannot express at runtime: missing fields,
   wrong shapes, boundary values, and malformed input.
-
----
-
-# 6. Guiding Principle
-
-Types are a design tool, not decoration: make illegal states
-unrepresentable, validate at the boundary, and keep the runtime honest.

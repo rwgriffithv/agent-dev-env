@@ -2,7 +2,9 @@
 
 This document defines how to efficiently use MCP tools (memory, search, web-fetch, playwright).
 
-MCP tools are external system calls and must be used deliberately to minimize cost, latency, and context usage.
+MCP tools are expensive external system calls. Skills are the preferred
+abstraction layer; every call must be purposeful, minimal in scope, and
+predictable in output to minimize cost, latency, and context usage.
 
 ---
 
@@ -10,7 +12,7 @@ MCP tools are external system calls and must be used deliberately to minimize co
 
 Before using any MCP tool, consider whether a higher-level **Skill** already solves the problem.
 
-## 0. Skills (Highest Priority)
+## 1.1 Skills (Highest Priority)
 
 If a relevant Skill exists:
 
@@ -22,7 +24,8 @@ Skills are the primary orchestration layer over MCP tools.
 
 ---
 
-## 1. Local State (Preferred fallback)
+## 1.2 Local State (Preferred fallback)
+
 - `memory`
 
 Use when:
@@ -31,7 +34,8 @@ Use when:
 
 ---
 
-## 2. External Discovery
+## 1.3 External Discovery
+
 - web search (`websearch`)
 
 Use when:
@@ -42,7 +46,8 @@ Prefer precise queries.
 
 ---
 
-## 3. Targeted Retrieval
+## 1.4 Targeted Retrieval
+
 - `web-fetch`
 
 Use ONLY when:
@@ -55,7 +60,8 @@ Do NOT:
 
 ---
 
-## 4. Execution / Validation
+## 1.5 Execution / Validation
+
 - `playwright`
 
 Use only when:
@@ -137,16 +143,3 @@ If failure persists:
 - propose a manual fallback
 
 Do not hallucinate tool outputs.
-
----
-
-# 6. Core Principle
-
-MCP tools are **expensive external system calls**.
-
-Skills are the preferred abstraction layer over MCP tools.
-
-Every tool call must be:
-- purposeful
-- minimal in scope
-- predictable in output

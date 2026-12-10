@@ -2,7 +2,11 @@
 
 These rules define how `.env` files are split, named, documented, and populated.
 
-Environment configuration is an interface. Keep it explicit, minimal, and consistent.
+Environment configuration is an interface. Keep it explicit, minimal, and
+consistent: split by ownership, consistently named, explicit about defaults,
+generated rather than hand-copied for secrets, empty-means-unset for
+consumers, documented once, and never committed with real values. Prefer a
+missing value that fails loudly over a placeholder that silently works.
 
 ---
 
@@ -15,7 +19,7 @@ Environment configuration is an interface. Keep it explicit, minimal, and consis
 - Create real env files with mode `600`.
 - Load only current variable names. Do not add legacy aliases, dual-format parsing, or migration logic to environment handling (see `migration-standards.md`).
 
-## Owner table
+## 1.1 Owner table
 
 | File | Created/seeded by | Template | Generated on creation | Written later |
 |---|---|---|---|---|
@@ -83,7 +87,7 @@ loudly on first use, which is the intended signal. Comments carry the guidance.
 - Do not distinguish “set but empty” from “unset” unless an external interface requires it; document the reason when it does.
 - When an interpolated value is placed in a YAML/Compose scalar, quote it in the Compose file with double quotes; see `container-standards.md` §4. In `.env` files, keep `KEY=value` unquoted for simple values and quote only when the value needs shell quoting (spaces or shell metacharacters).
 
-## Initialization
+## 4.1 Initialization
 
 - **Active means required.** An active (uncommented) assignment in an example
   is required and ships with an empty value. The real file is created with
@@ -158,19 +162,3 @@ defines env-file initialization; this section owns the data contract.
 - Docs link to the examples and explain the file split; do not repeat the full list in multiple documents.
 - State which service loads which file.
 - Keep secrets out of docs, examples, and logs.
-
----
-
-# 9. Guiding Principle
-
-Environment configuration should be:
-
-* split by ownership (shared vs per-service)
-* consistently named
-* explicit about defaults
-* generated, never hand-copied, for secrets
-* empty-means-unset for consumers
-* documented once
-* never committed with real values
-
-Prefer a missing value that fails loudly over a placeholder that silently works.

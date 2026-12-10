@@ -73,7 +73,8 @@ Rules must never assume application structure or business logic.
 ## Rules (`rules/`)
 
 - Provide baseline engineering standards for all projects
-- Must be generic and non-project-specific
+- Must be generic and non-project-specific; the only allowed names are the
+  foundational `agent-dev-env` and `web-deploy-env` submodules
 - Must be written in concise, directive style
 - Must not include YAML frontmatter
 - Must not assume any specific framework, stack, or repo structure

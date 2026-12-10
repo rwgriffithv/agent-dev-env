@@ -2,7 +2,11 @@
 
 Schema and data migrations are exceptional maintenance work, not part of the normal application lifecycle.
 
-A migration exists to move old data to the current shape. Once that is done, it is discarded - it is not shipped, scheduled, or executed by the running system.
+Deploy the current shape; migrate the old data separately. A migration is
+tooling, not a feature; the application lifecycle stays migration-free;
+breaking changes move forward, not sideways; and the parent project owns the
+tooling. Once the old data has moved to the current shape, the migration is
+discarded - it is not shipped, scheduled, or executed by the running system.
 
 ---
 
@@ -60,14 +64,3 @@ A migration must:
 - Projects may add CI checks that fail when migration patterns appear in runtime paths.
 - Audits (`audit-code-quality`) report runtime migration logic as a finding.
 - A schema change is a breaking change: plan the migration, run it, then deploy the new version.
-
----
-
-# 6. Guiding Principle
-
-Deploy the current shape; migrate the old data separately.
-
-* migration is tooling, not a feature
-* the application lifecycle stays migration-free
-* breaking changes move forward, not sideways
-* the parent project owns the tooling

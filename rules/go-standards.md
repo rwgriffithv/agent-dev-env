@@ -3,6 +3,10 @@
 Baseline rules for Go backend services: language and runtime practice,
 package design, concurrency, readability, and testing.
 
+Keep Go code explicit and boring: small packages, injected dependencies,
+propagated context, and errors that carry their cause. Prefer the standard
+library until a dependency earns its place.
+
 Use Go for backend services, HTTP/RPC APIs, background workers, and network
 daemons where low baseline memory, single-binary artifacts, and readability
 matter. Do not use it for interactive frontend UIs or presentation layers -

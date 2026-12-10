@@ -6,11 +6,20 @@ All commits must be intentional, traceable, and reproducible.
 
 ---
 
-# 1. Pre-Commit Analysis (Mandatory)
+# 1. Core Principles
+
+- Git history is a source of truth
+- Every commit should be understandable in isolation
+- History must remain stable and auditable
+- Safety and traceability override convenience
+
+---
+
+# 2. Pre-Commit Analysis (Mandatory)
 
 Before creating any commit, you MUST explicitly inspect repository state.
 
-## 1.1 Required Checks
+## 2.1 Required Checks
 
 Run and review:
 
@@ -21,7 +30,7 @@ Never assume what is staged based on prior context or conversation history.
 
 ---
 
-## 1.2 Code Validation
+## 2.2 Code Validation
 
 Before committing:
 
@@ -34,7 +43,7 @@ Only allow broken builds if explicitly marked as:
 
 ---
 
-## 1.3 No Blind Commits
+## 2.3 No Blind Commits
 
 Do NOT commit:
 
@@ -44,7 +53,7 @@ Do NOT commit:
 
 ---
 
-# 2. Conventional Commits Standard
+# 3. Conventional Commits Standard
 
 All commits MUST follow the Conventional Commits specification:
 
@@ -56,7 +65,7 @@ type(scope): short imperative description
 
 ---
 
-## 2.1 Allowed Types
+## 3.1 Allowed Types
 
 - `feat` → new feature
 - `fix` → bug fix
@@ -68,7 +77,7 @@ type(scope): short imperative description
 
 ---
 
-## 2.2 Examples
+## 3.2 Examples
 
 Correct:
 
@@ -83,7 +92,7 @@ Incorrect:
 
 ---
 
-## 2.3 Message Quality Rule
+## 3.3 Message Quality Rule
 
 Commit messages must:
 
@@ -93,11 +102,11 @@ Commit messages must:
 
 ---
 
-# 3. Atomic Commits
+# 4. Atomic Commits
 
 Each commit must represent a single logical change.
 
-## Rules:
+## 4.1 Rules
 
 - do NOT mix features and refactors in one commit
 - do NOT combine formatting with logic changes
@@ -110,9 +119,9 @@ If multiple changes exist:
 
 ---
 
-# 4. Branching & Safety Rules
+# 5. Branching & Safety Rules
 
-## 4.1 Protected Branches
+## 5.1 Protected Branches
 
 Never use:
 
@@ -120,7 +129,7 @@ Never use:
 
 ---
 
-## 4.2 Safe Context Switching
+## 5.2 Safe Context Switching
 
 If unsure or switching tasks:
 
@@ -128,7 +137,7 @@ If unsure or switching tasks:
 
 ---
 
-## 4.3 History Correction Policy
+## 5.3 History Correction Policy
 
 If changes are already pushed:
 
@@ -137,9 +146,22 @@ If changes are already pushed:
 
 ---
 
-# 5. Core Principles
+# 6. Ignore Rules
 
-- Git history is a source of truth
-- Every commit should be understandable in isolation
-- History must remain stable and auditable
-- Safety and traceability override convenience
+Prefer broad patterns over enumerating specific files. A new instance of a
+secret or generated file must be ignored without another `.gitignore` edit.
+
+Pair each broad ignore with the narrowest exception needed for committed
+templates. The env-file layout is the model:
+
+```gitignore
+.env
+.env.*
+!.env*.example
+```
+
+`.env.*` covers every real service file (`.env.app`, `.env.remote-dev`, …),
+while `!.env*.example` keeps every template (`.env.example`,
+`.env.app.example`) committable. Listing `.env.app` and `.env.remote-dev`
+separately would require an edit per new service, and `!.env.*.example` misses
+`.env.example`.

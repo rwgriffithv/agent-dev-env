@@ -2,7 +2,11 @@
 
 This document defines general best practices for writing reliable Bash scripts in any environment that uses AI-assisted or automated development workflows.
 
-These standards apply to all scripts intended for automation, infrastructure management, or development tooling.
+Scripts must behave as deterministic transformations from an unknown state to
+a known good state, and must be safe to run in development, CI, and automated
+bootstrap environments without manual intervention. These standards apply to
+all scripts intended for automation, infrastructure management, or development
+tooling.
 
 ---
 
@@ -155,7 +159,7 @@ Recommended practices:
 * avoid overly compressed one-liners for critical logic
 * ensure output is understandable without reading the source
 
-## Shared Logging
+## 8.1 Shared Logging
 
 Lifecycle scripts source the toolkit's `scripts/lib/logging.sh` and use
 `info`, `success`, `warn`, `fail`, and `section`; do not copy the colored block
@@ -182,7 +186,7 @@ In automated environments (CI, containers, dev tooling):
 * avoid assumptions about prior state unless explicitly validated
 * do not run schema or data migrations from scripts; migration tooling is separate (see `migration-standards.md`)
 
-### Lifecycle State vs. Shell Overrides
+## 9.1 Lifecycle State vs. Shell Overrides
 
 Bootstrap and lifecycle commands often run from different shells. Generate and
 persist durable configuration and secrets in the owning env file; never copy a
@@ -213,7 +217,7 @@ Requirements:
 
 ShellCheck is provided by the shared development container. Other languages should use their ecosystem's standard linter and type checker.
 
-### Sourcing Operator Env Files and SC1091
+## 10.1 Sourcing Operator Env Files and SC1091
 
 Scripts commonly load operator configuration with a guarded source:
 
@@ -405,13 +409,3 @@ belong to that command. It supports `help`, `-h`, and `--help`, prints usage and
 exits non-zero on an unknown command, and validates per-command arity. A facade
 delegates to libraries and stage scripts; it does not reimplement them. Do not
 mix the facade's command dispatch with the flag loop in §11.
-
----
-
-# 18. Core Principle
-
-Scripts should behave as:
-
-> deterministic transformations from an unknown state → a known good state
-
-They must be safe to run in development, CI, and automated bootstrap environments without requiring manual intervention.

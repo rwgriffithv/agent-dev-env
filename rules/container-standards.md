@@ -2,7 +2,10 @@
 
 These rules define best practices for Dev Container and Docker-based development environments.
 
-They ensure containers remain reproducible, minimal, and safe for AI-assisted development workflows.
+Containers must be minimal, reproducible, safe, non-secret-bearing, and
+consistent across projects, with fast rebuilds for iteration. They are
+repeatable development substrates for AI-assisted coding, not production
+deployments.
 
 ---
 
@@ -39,7 +42,7 @@ Goal: keep images small, fast to build, and predictable.
 
 This reduces image size and improves build caching behavior.
 
-### Dockerfile formatting
+## 3.1 Dockerfile formatting
 
 Keep every Dockerfile in the repository in one shape so diffs stay reviewable:
 
@@ -129,17 +132,3 @@ Deployment scripts that wait for readiness must use `docker compose ps --all` (o
 
 - Containers start into the current schema. Never run schema or data migrations from an entrypoint, `CMD`, startup hook, or image build step.
 - Migration tooling is separate operator tooling; see `migration-standards.md`.
-
----
-
-# 11. Guiding Principle
-
-Containers should be:
-
-* minimal
-* reproducible
-* non-secret-bearing
-* consistent across all projects
-* optimized for fast rebuild and iteration
-
-They are not production deployments — they are **repeatable development substrates for AI-assisted coding systems**.

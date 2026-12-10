@@ -22,7 +22,8 @@ Instead, only apply rules relevant to the current task.
 
 There are two rule sources:
 
-## A. Shared Toolkit Rules
+## 2.1 Shared Toolkit Rules
+
 `agent-dev-env/rules/*.md`
 
 - baseline engineering standards
@@ -33,7 +34,8 @@ Stable and reusable across projects.
 
 ---
 
-## B. Project Rules
+## 2.2 Project Rules
+
 `rules/*.md`
 
 - architecture decisions
@@ -96,10 +98,10 @@ The shared rules directory contains:
 | `database-standards.md` | Schema design, naming, migrations, queries, SQLite pragmas, service initialization, backups |
 | `documentation-standards.md` | Documentation scope and accuracy: single source of truth, submodule ownership, consistency with implementation, Quick Start first |
 | `env-standards.md` | Environment files: ownership split, naming, required/optional/generated values, secrets |
-| `git-workflow.md` | Branch, commit, and review conventions |
+| `git-workflow.md` | Branch, commit, ignore-pattern, and review conventions |
 | `go-standards.md` | Go backend services: stdlib-first, explicit error wrapping, context propagation, dependency injection, package design, concurrency and shutdown, table-driven tests |
 | `mcp-etiquette.md` | Using MCP tools and external tool servers |
-| `meta-engineering.md` | Agent self-improvement and repository maintenance |
+| `meta-engineering.md` | Maintaining the toolkit: rule-system architecture and rule-file format; Skills requirements and `SKILL.md` template; OpenCode integration, bootstrap safety, and verification |
 | `migration-standards.md` | Migrations as temporary tooling outside the application lifecycle: never in app code, scripts, or containers; the parent project owns migration tooling |
 | `scripting-standards.md` | Shell scripts: strict mode, ShellCheck, idempotency, safety guards |
 | `typescript-standards.md` | TypeScript web applications: strict compiler settings, runtime validation at boundaries, discriminated unions, thin handlers with pure domain logic, testability |
