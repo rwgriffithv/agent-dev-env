@@ -71,8 +71,10 @@ const (
 // implementation is the local PTY/tmux backend.
 type TerminalBackend interface {
 	Check() error
-	Start(ctx context.Context, target terminal.Target, cols, rows uint16) (terminal.Session, error)
-	OpenWindow(ctx context.Context, target terminal.Target) error
+	Start(ctx context.Context, cols, rows uint16) (terminal.Session, error)
+	ListWindows(ctx context.Context) ([]terminal.Window, error)
+	SelectWindow(ctx context.Context, id string) error
+	NewWindow(ctx context.Context) error
 	KillSession(ctx context.Context) error
 }
 
@@ -141,7 +143,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /logout", s.logout)
 	mux.HandleFunc("GET /{$}", s.terminalPage)
 	mux.HandleFunc("GET /ws", s.terminalWS)
-	mux.HandleFunc("POST /api/opencode", s.openCode)
+	mux.HandleFunc("GET /api/tabs", s.listTabs)
+	mux.HandleFunc("POST /api/tabs/select", s.selectTab)
+	mux.HandleFunc("POST /api/tabs/new", s.newTab)
 	mux.HandleFunc("POST /api/session/reset", s.resetSession)
 	mux.HandleFunc("GET /api/session/status", s.sessionStatus)
 	mux.HandleFunc("GET /api/voice/stream", s.voiceStream)

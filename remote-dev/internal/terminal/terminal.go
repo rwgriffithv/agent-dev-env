@@ -1,39 +1,37 @@
-// Package terminal owns the local PTY and the fixed tmux targets. The browser
+// Package terminal owns the local PTY and the fixed tmux session. The browser
 // can never supply a command, argv, path, user, or container name.
 package terminal
 
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/creack/pty"
 )
 
-// Target is one of the fixed terminal entry points.
-type Target string
-
-const (
-	TargetShell    Target = "shell"
-	TargetOpenCode Target = "opencode"
-)
-
-// ParseTarget maps the only accepted client values.
-func ParseTarget(raw string) (Target, error) {
-	switch Target(raw) {
-	case TargetShell:
-		return TargetShell, nil
-	case TargetOpenCode:
-		return TargetOpenCode, nil
-	default:
-		return "", fmt.Errorf("unknown terminal target")
-	}
+// Window is one tmux window in the fixed session. ID is the stable tmux window
+// ID (@N); Index is the tmux window index shown to the user.
+type Window struct {
+	ID     string
+	Index  int
+	Name   string
+	Active bool
 }
+
+var (
+	// ErrInvalidWindow means the client supplied a malformed tmux window ID.
+	ErrInvalidWindow = errors.New("invalid tmux window id")
+	// ErrWindowNotFound means the tmux window no longer exists.
+	ErrWindowNotFound = errors.New("tmux window not found")
+)
 
 const (
 	MinCols = 1
@@ -146,31 +144,15 @@ func (b *Backend) ensureSession(ctx context.Context) error {
 	return nil
 }
 
-// Start creates or attaches the fixed target and returns a PTY session.
-func (b *Backend) Start(ctx context.Context, target Target, cols, rows uint16) (Session, error) {
+// Start creates or attaches the fixed tmux shell session and returns a PTY.
+func (b *Backend) Start(ctx context.Context, cols, rows uint16) (Session, error) {
 	if err := ValidateSize(cols, rows); err != nil {
 		return nil, err
 	}
 	if err := b.Check(); err != nil {
 		return nil, err
 	}
-	switch target {
-	case TargetShell:
-		return b.start(ctx, []string{"new-session", "-A", "-s", b.TmuxSession, "--", "bash", "-l"}, cols, rows)
-	case TargetOpenCode:
-		if _, err := b.LookPath("opencode"); err != nil {
-			return nil, fmt.Errorf("opencode is not installed in this image")
-		}
-		if err := b.ensureSession(ctx); err != nil {
-			return nil, err
-		}
-		if err := b.selectOpenCodeWindow(ctx); err != nil {
-			return nil, err
-		}
-		return b.start(ctx, []string{"attach-session", "-t", "=" + b.TmuxSession}, cols, rows)
-	default:
-		return nil, fmt.Errorf("unknown terminal target")
-	}
+	return b.start(ctx, []string{"new-session", "-A", "-s", b.TmuxSession, "--", "bash", "-l"}, cols, rows)
 }
 
 func (b *Backend) start(ctx context.Context, args []string, cols, rows uint16) (Session, error) {
@@ -185,78 +167,111 @@ func (b *Backend) start(ctx context.Context, args []string, cols, rows uint16) (
 	return session, nil
 }
 
-// OpenWindow creates and selects the fixed OpenCode window. It is used by the
-// toolbar after the first release; it never accepts a command from the client.
-func (b *Backend) OpenWindow(ctx context.Context, target Target) error {
-	if target != TargetOpenCode {
-		return fmt.Errorf("unknown terminal target")
+// ListWindows returns the tmux windows in the fixed session, sorted by index.
+func (b *Backend) ListWindows(ctx context.Context) ([]Window, error) {
+	if err := b.Check(); err != nil {
+		return nil, err
 	}
-	if _, err := b.LookPath("opencode"); err != nil {
-		return fmt.Errorf("opencode is not installed in this image")
+	operationCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if err := b.ensureSession(operationCtx); err != nil {
+		return nil, err
+	}
+	list := b.command(operationCtx, "list-windows", "-t", "="+b.TmuxSession, "-F",
+		"#{window_id}\t#{window_index}\t#{window_active}\t#{window_name}")
+	var stderr bytes.Buffer
+	list.Stderr = &stderr
+	output, err := list.Output()
+	if err != nil {
+		return nil, fmt.Errorf("list tmux windows: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	windows := make([]Window, 0)
+	for _, line := range strings.Split(string(output), "\n") {
+		if line == "" {
+			continue
+		}
+		fields := strings.SplitN(line, "\t", 4)
+		if len(fields) != 4 || !validWindowID(fields[0]) {
+			continue
+		}
+		index, parseErr := strconv.Atoi(fields[1])
+		if parseErr != nil || index < 0 {
+			continue
+		}
+		windows = append(windows, Window{
+			ID:     fields[0],
+			Index:  index,
+			Name:   fields[3],
+			Active: strings.TrimSpace(fields[2]) == "1",
+		})
+	}
+	sort.Slice(windows, func(i, j int) bool {
+		return windows[i].Index < windows[j].Index
+	})
+	return windows, nil
+}
+
+// SelectWindow switches the fixed session to one tmux window.
+func (b *Backend) SelectWindow(ctx context.Context, id string) error {
+	if !validWindowID(id) {
+		return fmt.Errorf("%w: %q", ErrInvalidWindow, id)
+	}
+	if err := b.Check(); err != nil {
+		return err
+	}
+	operationCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	selectWindow := b.command(operationCtx, "select-window", "-t", "="+b.TmuxSession+":"+id)
+	var stderr bytes.Buffer
+	selectWindow.Stderr = &stderr
+	if err := selectWindow.Run(); err != nil {
+		if missingWindowError(stderr.String()) {
+			return fmt.Errorf("%w: %s", ErrWindowNotFound, strings.TrimSpace(stderr.String()))
+		}
+		return fmt.Errorf("select tmux window: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	return nil
+}
+
+// NewWindow creates and selects a login-shell window in the fixed session.
+func (b *Backend) NewWindow(ctx context.Context) error {
+	if err := b.Check(); err != nil {
+		return err
 	}
 	operationCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	if err := b.ensureSession(operationCtx); err != nil {
 		return err
 	}
-	return b.selectOpenCodeWindow(operationCtx)
-}
-
-func (b *Backend) selectOpenCodeWindow(ctx context.Context) error {
-	const windowName = "opencode"
-	list := b.command(ctx, "list-windows", "-t", "="+b.TmuxSession, "-F",
-		"#{window_name}\t#{pane_current_command}\t#{pane_start_command}")
-	output, err := list.Output()
-	if err != nil {
-		return fmt.Errorf("list tmux windows: %w", err)
-	}
-	exists := false
-	for _, line := range strings.Split(string(output), "\n") {
-		fields := strings.SplitN(line, "\t", 3)
-		if len(fields) < 3 {
-			continue
-		}
-		if strings.TrimSpace(fields[0]) != windowName {
-			continue
-		}
-		// Reuse only a window that is actually running OpenCode. A user may
-		// have renamed an unrelated window to "opencode"; selecting it would
-		// hijack their shell.
-		if isOpenCodeWindow(fields[1], fields[2]) {
-			exists = true
-			break
-		}
-		return fmt.Errorf("a tmux window named %q already exists but is not running opencode; rename or close it", windowName)
-	}
-	if !exists {
-		create := b.command(ctx, "new-window", "-t", "="+b.TmuxSession, "-n", windowName, "--", "opencode")
-		var stderr bytes.Buffer
-		create.Stderr = &stderr
-		if err := create.Run(); err != nil {
-			return fmt.Errorf("open opencode window: %w: %s", err, strings.TrimSpace(stderr.String()))
-		}
-	}
-	selectWindow := b.command(ctx, "select-window", "-t", "="+b.TmuxSession+":"+windowName)
-	if err := selectWindow.Run(); err != nil {
-		return fmt.Errorf("select opencode window: %w", err)
+	create := b.command(operationCtx, "new-window", "-t", "="+b.TmuxSession, "-c", b.Workdir, "--", "bash", "-l")
+	var stderr bytes.Buffer
+	create.Stderr = &stderr
+	if err := create.Run(); err != nil {
+		return fmt.Errorf("new tmux window: %w: %s", err, strings.TrimSpace(stderr.String()))
 	}
 	return nil
 }
 
-// isOpenCodeWindow reports whether the tmux window is the fixed OpenCode
-// window. pane_current_command is a single process name; pane_start_command is
-// a command line whose first token must be opencode. Checking only the first
-// token avoids treating "vim opencode" (editing a file with that name) as the
-// OpenCode window.
-func isOpenCodeWindow(currentCommand, startCommand string) bool {
-	if filepath.Base(strings.TrimSpace(currentCommand)) == "opencode" {
-		return true
-	}
-	fields := strings.Fields(startCommand)
-	if len(fields) == 0 {
+func validWindowID(id string) bool {
+	if len(id) < 2 || id[0] != '@' {
 		return false
 	}
-	return filepath.Base(fields[0]) == "opencode"
+	for _, digit := range id[1:] {
+		if digit < '0' || digit > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// missingWindowError recognizes tmux's stale-target diagnostics. A killed
+// session is treated like a missing window so the client refreshes its list.
+func missingWindowError(stderr string) bool {
+	lower := strings.ToLower(stderr)
+	return strings.Contains(lower, "can't find window") ||
+		strings.Contains(lower, "no such window") ||
+		strings.Contains(lower, "can't find session") ||
+		strings.Contains(lower, "no such session")
 }
 
 // KillSession ends the fixed tmux session. The explicit reset action is the

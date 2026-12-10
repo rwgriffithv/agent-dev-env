@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"html/template"
 	"io"
 	"log/slog"
@@ -81,20 +82,23 @@ func (s *fakeSession) Close() error {
 }
 
 type fakeBackend struct {
-	mu         sync.Mutex
-	session    *fakeSession
-	startErr   error
-	openCalls  int
-	resetCalls int
-	lastTarget terminal.Target
+	mu          sync.Mutex
+	session     *fakeSession
+	startErr    error
+	windows     []terminal.Window
+	listErr     error
+	selectErr   error
+	newErr      error
+	resetCalls  int
+	selectCalls []string
+	newCalls    int
 }
 
 func (b *fakeBackend) Check() error { return nil }
 
-func (b *fakeBackend) Start(_ context.Context, target terminal.Target, _, _ uint16) (terminal.Session, error) {
+func (b *fakeBackend) Start(_ context.Context, _, _ uint16) (terminal.Session, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.lastTarget = target
 	if b.startErr != nil {
 		return nil, b.startErr
 	}
@@ -102,10 +106,32 @@ func (b *fakeBackend) Start(_ context.Context, target terminal.Target, _, _ uint
 	return b.session, nil
 }
 
-func (b *fakeBackend) OpenWindow(_ context.Context, _ terminal.Target) error {
+func (b *fakeBackend) ListWindows(_ context.Context) ([]terminal.Window, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.openCalls++
+	if b.listErr != nil {
+		return nil, b.listErr
+	}
+	return append([]terminal.Window(nil), b.windows...), nil
+}
+
+func (b *fakeBackend) SelectWindow(_ context.Context, id string) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.selectErr != nil {
+		return b.selectErr
+	}
+	b.selectCalls = append(b.selectCalls, id)
+	return nil
+}
+
+func (b *fakeBackend) NewWindow(_ context.Context) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.newErr != nil {
+		return b.newErr
+	}
+	b.newCalls++
 	return nil
 }
 
@@ -472,7 +498,7 @@ func TestTerminalAssetsAreVersioned(t *testing.T) {
 
 func TestWebSocketRejectsCrossOrigin(t *testing.T) {
 	server, _ := newTestServer(t)
-	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/ws?target=shell"
+	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/ws"
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	header := http.Header{}
@@ -487,7 +513,7 @@ func TestWebSocketRejectsCrossOrigin(t *testing.T) {
 
 func TestWebSocketProtocol(t *testing.T) {
 	server, backend := newTestServer(t)
-	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/ws?target=shell&cols=100&rows=40"
+	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/ws?cols=100&rows=40"
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	header := http.Header{}
@@ -598,7 +624,7 @@ func (a *mutableAuth) server(t *testing.T) *httptest.Server {
 
 func openTestSocket(t *testing.T, serverURL string) (*websocket.Conn, context.Context, context.CancelFunc) {
 	t.Helper()
-	wsURL := "ws" + strings.TrimPrefix(serverURL, "http") + "/ws?target=shell&cols=100&rows=40"
+	wsURL := "ws" + strings.TrimPrefix(serverURL, "http") + "/ws?cols=100&rows=40"
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	header := http.Header{}
 	header.Set("Origin", "https://rdev.example.com")
@@ -664,21 +690,206 @@ func TestWebSocketClosesWithShellExited(t *testing.T) {
 	}
 }
 
-func TestOpenCodeEndpointRequiresCSRF(t *testing.T) {
-	server, backend := newTestServer(t)
-	request, _ := http.NewRequest(http.MethodPost, server.URL+"/api/opencode", strings.NewReader("{}"))
-	request.Header.Set("Origin", "https://rdev.example.com")
-	request.Header.Set("Content-Type", "application/json")
-	request.AddCookie(&http.Cookie{Name: "__Host-rd_access", Value: "access-1"})
+var terminalCSRFPattern = regexp.MustCompile(`data-csrf="([^"]+)"`)
+
+func sessionAccessCookie() *http.Cookie {
+	return &http.Cookie{Name: "__Host-rd_access", Value: "access-1"}
+}
+
+func tabCredentials(t *testing.T, serverURL string) (*http.Cookie, *http.Cookie, string) {
+	t.Helper()
+	request, _ := http.NewRequest(http.MethodGet, serverURL+"/", nil)
+	request.AddCookie(sessionAccessCookie())
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {
-		t.Fatalf("POST /api/opencode: %v", err)
+		t.Fatalf("GET /: %v", err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	body, _ := io.ReadAll(response.Body)
+	match := terminalCSRFPattern.FindSubmatch(body)
+	if len(match) != 2 {
+		t.Fatal("no csrf token in terminal page")
+	}
+	var csrfCookie *http.Cookie
+	for _, cookie := range response.Cookies() {
+		if cookie.Name == "__Host-rd_csrf" {
+			csrfCookie = cookie
+		}
+	}
+	if csrfCookie == nil {
+		t.Fatal("no csrf cookie")
+	}
+	return sessionAccessCookie(), csrfCookie, string(match[1])
+}
+
+func postTab(t *testing.T, serverURL, path, body string, access, csrf *http.Cookie, token string) *http.Response {
+	t.Helper()
+	request, _ := http.NewRequest(http.MethodPost, serverURL+path, strings.NewReader(body))
+	request.Header.Set("Origin", "https://rdev.example.com")
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("X-CSRF-Token", token)
+	request.AddCookie(access)
+	request.AddCookie(csrf)
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatalf("POST %s: %v", path, err)
+	}
+	return response
+}
+
+func TestTabsList(t *testing.T) {
+	server, backend := newTestServer(t)
+	backend.windows = []terminal.Window{
+		{ID: "@1", Index: 0, Name: "bash", Active: true},
+		{ID: "@2", Index: 1, Name: "opencode"},
+	}
+	request, _ := http.NewRequest(http.MethodGet, server.URL+"/api/tabs", nil)
+	request.AddCookie(sessionAccessCookie())
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatalf("GET /api/tabs: %v", err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", response.StatusCode)
+	}
+	var payload tabsResponse
+	if err := json.NewDecoder(response.Body).Decode(&payload); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if len(payload.Tabs) != 2 {
+		t.Fatalf("tabs = %#v", payload.Tabs)
+	}
+	if payload.Tabs[0].ID != "@1" || !payload.Tabs[0].Active || payload.Tabs[1].Name != "opencode" {
+		t.Fatalf("tabs = %#v", payload.Tabs)
+	}
+}
+
+func TestTabsListRequiresSession(t *testing.T) {
+	server, _ := newTestServer(t)
+	response, err := http.Get(server.URL + "/api/tabs")
+	if err != nil {
+		t.Fatalf("GET /api/tabs: %v", err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	if response.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401", response.StatusCode)
+	}
+}
+
+func TestTabsListError(t *testing.T) {
+	server, backend := newTestServer(t)
+	backend.listErr = errors.New("tmux unavailable")
+	request, _ := http.NewRequest(http.MethodGet, server.URL+"/api/tabs", nil)
+	request.AddCookie(sessionAccessCookie())
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatalf("GET /api/tabs: %v", err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	if response.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503", response.StatusCode)
+	}
+}
+
+func TestTabsSelectRequiresCSRF(t *testing.T) {
+	server, backend := newTestServer(t)
+	request, _ := http.NewRequest(http.MethodPost, server.URL+"/api/tabs/select", strings.NewReader(`{"id":"@1"}`))
+	request.Header.Set("Origin", "https://rdev.example.com")
+	request.Header.Set("Content-Type", "application/json")
+	request.AddCookie(sessionAccessCookie())
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatalf("POST /api/tabs/select: %v", err)
 	}
 	_ = response.Body.Close()
 	if response.StatusCode != http.StatusForbidden {
 		t.Fatalf("status = %d, want 403", response.StatusCode)
 	}
-	if backend.openCalls != 0 {
-		t.Fatal("opencode window opened without CSRF")
+	backend.mu.Lock()
+	defer backend.mu.Unlock()
+	if len(backend.selectCalls) != 0 {
+		t.Fatal("tab selected without CSRF")
+	}
+}
+
+func TestTabsSelect(t *testing.T) {
+	server, backend := newTestServer(t)
+	access, csrf, token := tabCredentials(t, server.URL)
+	response := postTab(t, server.URL, "/api/tabs/select", `{"id":"@2"}`, access, csrf, token)
+	defer func() { _ = response.Body.Close() }()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", response.StatusCode)
+	}
+	backend.mu.Lock()
+	defer backend.mu.Unlock()
+	if len(backend.selectCalls) != 1 || backend.selectCalls[0] != "@2" {
+		t.Fatalf("select calls = %#v", backend.selectCalls)
+	}
+}
+
+func TestTabsSelectErrors(t *testing.T) {
+	cases := []struct {
+		name       string
+		selectErr  error
+		body       string
+		wantStatus int
+	}{
+		{name: "invalid", selectErr: terminal.ErrInvalidWindow, body: `{"id":"nope"}`, wantStatus: http.StatusBadRequest},
+		{name: "missing", selectErr: terminal.ErrWindowNotFound, body: `{"id":"@9"}`, wantStatus: http.StatusNotFound},
+		{name: "unavailable", selectErr: errors.New("tmux unavailable"), body: `{"id":"@1"}`, wantStatus: http.StatusServiceUnavailable},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			server, backend := newTestServer(t)
+			backend.selectErr = testCase.selectErr
+			access, csrf, token := tabCredentials(t, server.URL)
+			response := postTab(t, server.URL, "/api/tabs/select", testCase.body, access, csrf, token)
+			defer func() { _ = response.Body.Close() }()
+			if response.StatusCode != testCase.wantStatus {
+				t.Fatalf("status = %d, want %d", response.StatusCode, testCase.wantStatus)
+			}
+		})
+	}
+}
+
+func TestTabsSelectInvalidRequest(t *testing.T) {
+	server, backend := newTestServer(t)
+	access, csrf, token := tabCredentials(t, server.URL)
+	response := postTab(t, server.URL, "/api/tabs/select", `not-json`, access, csrf, token)
+	defer func() { _ = response.Body.Close() }()
+	if response.StatusCode != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", response.StatusCode)
+	}
+	backend.mu.Lock()
+	defer backend.mu.Unlock()
+	if len(backend.selectCalls) != 0 {
+		t.Fatal("tab selected for malformed request")
+	}
+}
+
+func TestTabsNew(t *testing.T) {
+	server, backend := newTestServer(t)
+	access, csrf, token := tabCredentials(t, server.URL)
+	response := postTab(t, server.URL, "/api/tabs/new", `{}`, access, csrf, token)
+	defer func() { _ = response.Body.Close() }()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", response.StatusCode)
+	}
+	backend.mu.Lock()
+	defer backend.mu.Unlock()
+	if backend.newCalls != 1 {
+		t.Fatalf("new calls = %d, want 1", backend.newCalls)
+	}
+}
+
+func TestTabsNewError(t *testing.T) {
+	server, backend := newTestServer(t)
+	backend.newErr = errors.New("tmux unavailable")
+	access, csrf, token := tabCredentials(t, server.URL)
+	response := postTab(t, server.URL, "/api/tabs/new", `{}`, access, csrf, token)
+	defer func() { _ = response.Body.Close() }()
+	if response.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503", response.StatusCode)
 	}
 }

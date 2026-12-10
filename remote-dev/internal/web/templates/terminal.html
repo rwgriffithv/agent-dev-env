@@ -18,8 +18,9 @@
       <span class="brand-title">Remote Dev</span>
     </div>
     <div class="topbar-actions">
-      <button id="opencode-button" type="button" class="icon-button"
-              aria-label="Open OpenCode window">OpenCode</button>
+      <button id="tabs-toggle" type="button" class="icon-button"
+              aria-label="Switch tmux tabs" aria-expanded="false"
+              aria-controls="tabs-panel">Tabs</button>
       <button id="buffer-toggle" type="button" class="icon-button"
               aria-label="Full-buffer typed input until Enter" aria-pressed="false"
               title="Coalesce typed input briefly; tap for a full buffer">Buffer</button>
@@ -43,6 +44,10 @@
       <div id="buffer-view" class="buffer-view" aria-label="Buffered input"></div>
       <button id="buffer-send" type="button" class="buffer-send"
               aria-label="Send buffered input">&rarr;</button>
+    </div>
+    <div id="tabs-panel" class="tabs-panel" hidden>
+      <div id="tabs-list" class="tabs-list" role="group" aria-label="Tmux tabs"></div>
+      <p id="tabs-status" class="tabs-status" role="status" hidden></p>
     </div>
     <div id="overlay" class="overlay" hidden>
       <p id="overlay-text">Reconnecting…</p>

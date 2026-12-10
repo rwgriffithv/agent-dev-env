@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -173,18 +174,85 @@ func (s *Server) terminalPage(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) openCode(w http.ResponseWriter, r *http.Request) {
+type tabWindow struct {
+	ID     string `json:"id"`
+	Index  int    `json:"index"`
+	Name   string `json:"name"`
+	Active bool   `json:"active"`
+}
+
+type tabsResponse struct {
+	Tabs []tabWindow `json:"tabs"`
+}
+
+type selectTabRequest struct {
+	ID string `json:"id"`
+}
+
+func (s *Server) listTabs(w http.ResponseWriter, r *http.Request) {
+	if err := s.authorizeSession(w, r); err != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	windows, err := s.Terminal.ListWindows(ctx)
+	if err != nil {
+		s.Logger.Error("tabs list failed", "err", err)
+		s.writeJSON(w, http.StatusServiceUnavailable, apiResult{Error: "tabs_unavailable"})
+		return
+	}
+	tabs := make([]tabWindow, len(windows))
+	for index, window := range windows {
+		tabs[index] = tabWindow{
+			ID:     window.ID,
+			Index:  window.Index,
+			Name:   window.Name,
+			Active: window.Active,
+		}
+	}
+	s.Logger.Info("tabs listed", "count", len(tabs), "client", ClientIP(r))
+	s.writeJSON(w, http.StatusOK, tabsResponse{Tabs: tabs})
+}
+
+func (s *Server) selectTab(w http.ResponseWriter, r *http.Request) {
+	if err := s.authorizeAPI(w, r); err != nil {
+		return
+	}
+	var request selectTabRequest
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+		s.writeJSON(w, http.StatusBadRequest, apiResult{Error: "invalid_request"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	if err := s.Terminal.SelectWindow(ctx, request.ID); err != nil {
+		switch {
+		case errors.Is(err, terminal.ErrInvalidWindow):
+			s.writeJSON(w, http.StatusBadRequest, apiResult{Error: "invalid_tab"})
+		case errors.Is(err, terminal.ErrWindowNotFound):
+			s.writeJSON(w, http.StatusNotFound, apiResult{Error: "tab_not_found"})
+		default:
+			s.Logger.Error("tab select failed", "err", err)
+			s.writeJSON(w, http.StatusServiceUnavailable, apiResult{Error: "tabs_unavailable"})
+		}
+		return
+	}
+	s.Logger.Info("tab selected", "id", request.ID, "client", ClientIP(r))
+	s.writeJSON(w, http.StatusOK, apiResult{Success: true})
+}
+
+func (s *Server) newTab(w http.ResponseWriter, r *http.Request) {
 	if err := s.authorizeAPI(w, r); err != nil {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
-	if err := s.Terminal.OpenWindow(ctx, terminal.TargetOpenCode); err != nil {
-		s.Logger.Error("opencode window failed", "err", err)
-		s.writeJSON(w, http.StatusServiceUnavailable, apiResult{Error: "opencode_unavailable"})
+	if err := s.Terminal.NewWindow(ctx); err != nil {
+		s.Logger.Error("tab create failed", "err", err)
+		s.writeJSON(w, http.StatusServiceUnavailable, apiResult{Error: "tabs_unavailable"})
 		return
 	}
-	s.Logger.Info("opencode window opened", "client", ClientIP(r))
+	s.Logger.Info("tab created", "client", ClientIP(r))
 	s.writeJSON(w, http.StatusOK, apiResult{Success: true})
 }
 
@@ -249,6 +317,13 @@ func (s *Server) authorizeAPI(w http.ResponseWriter, r *http.Request) error {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return err
 	}
+	return s.authorizeSession(w, r)
+}
+
+// authorizeSession applies the session check shared by read-only and
+// state-changing JSON endpoints. It writes the JSON error and returns the
+// error so the caller can stop.
+func (s *Server) authorizeSession(w http.ResponseWriter, r *http.Request) error {
 	_, outcome, err := s.resolveSession(w, r, 10*time.Second)
 	switch outcome {
 	case sessionOK:

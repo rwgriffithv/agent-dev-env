@@ -37,7 +37,10 @@
   var reconnectButton = document.getElementById('reconnect');
   var killButton = document.getElementById('kill-session');
   var resetButton = document.getElementById('reset-session');
-  var opencodeButton = document.getElementById('opencode-button');
+  var tabsToggle = document.getElementById('tabs-toggle');
+  var tabsPanel = document.getElementById('tabs-panel');
+  var tabsList = document.getElementById('tabs-list');
+  var tabsStatus = document.getElementById('tabs-status');
   var bufferToggle = document.getElementById('buffer-toggle');
   var bufferPanel = document.getElementById('buffer-panel');
   var bufferView = document.getElementById('buffer-view');
@@ -669,7 +672,7 @@
       return;
     }
     var proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    var url = proto + '//' + window.location.host + '/ws?target=shell&cols=' + term.cols + '&rows=' + term.rows;
+    var url = proto + '//' + window.location.host + '/ws?cols=' + term.cols + '&rows=' + term.rows;
     setStatus('connecting');
     showOverlay('Connecting…', false, false);
     var current = new WebSocket(url);
@@ -812,25 +815,199 @@
     resetButton.addEventListener('click', resetSession);
   }
 
-  if (opencodeButton) {
-    opencodeButton.addEventListener('click', function () {
-      opencodeButton.disabled = true;
-      fetch('/api/opencode', {
-        method: 'POST',
-        headers: { 'X-CSRF-Token': csrf, 'Content-Type': 'application/json' },
-        body: '{}',
-        credentials: 'same-origin'
-      }).then(function (response) {
-        if (!response.ok) {
-          throw new Error('opencode unavailable');
-        }
-      }).catch(function () {
-        term.write('\r\n\u001b[31mOpenCode could not be opened. Type "opencode" in the shell instead.\u001b[0m\r\n');
-      }).finally(function () {
-        opencodeButton.disabled = false;
-      });
+  var tabsBusy = false;
+
+  function setTabsStatus(message) {
+    if (!tabsStatus) {
+      return;
+    }
+    tabsStatus.textContent = message || '';
+    tabsStatus.hidden = !message;
+  }
+
+  function setTabsBusy(busy) {
+    tabsBusy = busy;
+    if (!tabsList) {
+      return;
+    }
+    var buttons = tabsList.querySelectorAll('button');
+    for (var index = 0; index < buttons.length; index += 1) {
+      buttons[index].disabled = busy;
+    }
+  }
+
+  function renderTabs(tabs) {
+    if (!tabsList || !tabsPanel || tabsPanel.hidden) {
+      return;
+    }
+    tabsList.textContent = '';
+    var focusTarget = null;
+    var firstButton = null;
+    for (var index = 0; index < tabs.length; index += 1) {
+      var tab = tabs[index];
+      if (!tab || typeof tab.index !== 'number' || typeof tab.id !== 'string') {
+        continue;
+      }
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'tab-button';
+      button.textContent = String(tab.index);
+      button.dataset.tabId = tab.id;
+      var label = 'Tab ' + tab.index;
+      if (tab.name) {
+        label += ': ' + tab.name;
+      }
+      button.setAttribute('aria-label', label);
+      button.title = label;
+      if (tab.active) {
+        button.setAttribute('aria-current', 'true');
+        focusTarget = button;
+      }
+      if (!firstButton) {
+        firstButton = button;
+      }
+      tabsList.appendChild(button);
+    }
+    var add = document.createElement('button');
+    add.type = 'button';
+    add.className = 'tab-button tab-add';
+    add.textContent = '+';
+    add.dataset.tabAction = 'new';
+    add.setAttribute('aria-label', 'New tab');
+    add.title = 'New tab';
+    tabsList.appendChild(add);
+    if (!focusTarget) {
+      focusTarget = firstButton || add;
+    }
+    focusTarget.focus();
+  }
+
+  function loadTabs() {
+    setTabsBusy(true);
+    fetch('/api/tabs', {
+      credentials: 'same-origin',
+      headers: { 'Accept': 'application/json' }
+    }).then(function (response) {
+      if (response.status === 401 || response.status === 403) {
+        window.location.href = '/login';
+        throw new Error('unauthenticated');
+      }
+      if (!response.ok) {
+        throw new Error('tabs unavailable');
+      }
+      return response.json();
+    }).then(function (payload) {
+      var tabs = payload && Array.isArray(payload.tabs) ? payload.tabs : [];
+      renderTabs(tabs);
+    }).catch(function (error) {
+      if (error && error.message === 'unauthenticated') {
+        return;
+      }
+      if (tabsList) {
+        tabsList.textContent = '';
+      }
+      setTabsStatus('Tabs are unavailable.');
+    }).finally(function () {
+      setTabsBusy(false);
     });
   }
+
+  function setTabsOpen(open) {
+    if (!tabsPanel || !tabsToggle) {
+      return;
+    }
+    tabsPanel.hidden = !open;
+    tabsToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) {
+      setTabsStatus('');
+      loadTabs();
+      return;
+    }
+    setTabsStatus('');
+  }
+
+  function postTabAction(path, body) {
+    return fetch(path, {
+      method: 'POST',
+      headers: { 'X-CSRF-Token': csrf, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body || {}),
+      credentials: 'same-origin'
+    });
+  }
+
+  function runTabAction(path, body) {
+    if (tabsBusy) {
+      return;
+    }
+    setTabsBusy(true);
+    setTabsStatus('');
+    postTabAction(path, body).then(function (response) {
+      if (response.status === 401 || response.status === 403) {
+        window.location.href = '/login';
+        throw new Error('unauthenticated');
+      }
+      if (response.status === 404) {
+        setTabsStatus('That tab no longer exists.');
+        loadTabs();
+        return;
+      }
+      if (!response.ok) {
+        throw new Error('tabs unavailable');
+      }
+      if (tabsPanel && !tabsPanel.hidden) {
+        setTabsOpen(false);
+        term.focus();
+      }
+    }).catch(function (error) {
+      if (error && error.message === 'unauthenticated') {
+        return;
+      }
+      setTabsStatus('Could not switch tabs.');
+    }).finally(function () {
+      setTabsBusy(false);
+    });
+  }
+
+  if (tabsToggle && tabsPanel) {
+    tabsToggle.addEventListener('click', function () {
+      setTabsOpen(tabsPanel.hidden);
+    });
+  }
+  if (tabsList) {
+    tabsList.addEventListener('click', function (event) {
+      var button = event.target.closest('button');
+      if (!button || tabsBusy) {
+        return;
+      }
+      if (button.dataset.tabAction === 'new') {
+        runTabAction('/api/tabs/new', {});
+        return;
+      }
+      if (button.dataset.tabId) {
+        runTabAction('/api/tabs/select', { id: button.dataset.tabId });
+      }
+    });
+  }
+  document.addEventListener('pointerdown', function (event) {
+    if (!tabsPanel || tabsPanel.hidden) {
+      return;
+    }
+    if (tabsPanel.contains(event.target) || (tabsToggle && tabsToggle.contains(event.target))) {
+      return;
+    }
+    setTabsOpen(false);
+  });
+  document.addEventListener('keydown', function (event) {
+    if (event.key !== 'Escape' || !tabsPanel || tabsPanel.hidden) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    setTabsOpen(false);
+    if (tabsToggle) {
+      tabsToggle.focus();
+    }
+  }, true);
 
   window.RemoteDev = window.RemoteDev || {};
   window.RemoteDev.term = term;

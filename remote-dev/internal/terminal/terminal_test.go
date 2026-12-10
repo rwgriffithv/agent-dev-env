@@ -3,27 +3,15 @@ package terminal
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 )
-
-func TestParseTarget(t *testing.T) {
-	if _, err := ParseTarget("shell"); err != nil {
-		t.Fatalf("shell: %v", err)
-	}
-	if _, err := ParseTarget("opencode"); err != nil {
-		t.Fatalf("opencode: %v", err)
-	}
-	for _, raw := range []string{"", "bash", "; rm -rf /", "SHELL"} {
-		if _, err := ParseTarget(raw); err == nil {
-			t.Errorf("ParseTarget(%q) should fail", raw)
-		}
-	}
-}
 
 func TestValidateSize(t *testing.T) {
 	valid := [][2]uint16{{1, 1}, {80, 24}, {1000, 1000}}
@@ -40,27 +28,6 @@ func TestValidateSize(t *testing.T) {
 	}
 }
 
-func TestOpenCodeWindowDetection(t *testing.T) {
-	cases := []struct {
-		current string
-		start   string
-		want    bool
-	}{
-		{"opencode", "opencode", true},
-		{"node", "/usr/local/bin/opencode", true},
-		{"opencode", "", true},
-		{"bash", "bash -lc opencode", false},
-		{"vim", "vim opencode", false},
-		{"bash", "bash", false},
-		{"", "", false},
-	}
-	for _, testCase := range cases {
-		if got := isOpenCodeWindow(testCase.current, testCase.start); got != testCase.want {
-			t.Errorf("isOpenCodeWindow(%q, %q) = %v, want %v", testCase.current, testCase.start, got, testCase.want)
-		}
-	}
-}
-
 const fakeTmuxScript = `#!/usr/bin/env bash
 set -u
 printf '%s\n' "$*" >> "$TMUX_LOG"
@@ -68,8 +35,8 @@ case "${1:-}" in
   has-session) exit "${HAS_EXIT:-0}" ;;
   kill-session) printf '%s' "${KILL_STDERR:-}" >&2; exit "${KILL_EXIT:-0}" ;;
   list-windows) cat "${LIST_OUTPUT:-/dev/null}"; exit "${LIST_EXIT:-0}" ;;
-  new-window) exit "${NEW_EXIT:-0}" ;;
-  select-window) exit "${SELECT_EXIT:-0}" ;;
+  new-window) printf '%s' "${NEW_STDERR:-}" >&2; exit "${NEW_EXIT:-0}" ;;
+  select-window) printf '%s' "${SELECT_STDERR:-}" >&2; exit "${SELECT_EXIT:-0}" ;;
 esac
 exit 0
 `
@@ -141,60 +108,111 @@ func TestKillSession(t *testing.T) {
 	}
 }
 
-func TestOpenWindowRejectsUnknownTarget(t *testing.T) {
+func setListOutput(t *testing.T, output string) {
+	t.Helper()
+	listPath := filepath.Join(t.TempDir(), "windows.txt")
+	if err := os.WriteFile(listPath, []byte(output), 0o600); err != nil {
+		t.Fatalf("write list output: %v", err)
+	}
+	t.Setenv("LIST_OUTPUT", listPath)
+}
+
+func TestListWindows(t *testing.T) {
+	logPath := installFakeTmux(t)
+	setListOutput(t, "@2\t1\t0\topencode\n@1\t0\t1\tbash\n@4\t2\t0\tname\twith\ttab\nmalformed\n@bad\t3\t0\tnope\n")
+
 	backend := NewBackend(t.TempDir(), "remote-dev")
-	if err := backend.OpenWindow(context.Background(), TargetShell); err == nil {
-		t.Fatal("expected unknown target error")
+	windows, err := backend.ListWindows(context.Background())
+	if err != nil {
+		t.Fatalf("ListWindows: %v", err)
+	}
+	want := []Window{
+		{ID: "@1", Index: 0, Name: "bash", Active: true},
+		{ID: "@2", Index: 1, Name: "opencode"},
+		{ID: "@4", Index: 2, Name: "name\twith\ttab"},
+	}
+	if !reflect.DeepEqual(windows, want) {
+		t.Fatalf("windows = %#v, want %#v", windows, want)
+	}
+	calls := readCalls(t, logPath)
+	if !strings.Contains(calls, "list-windows -t =remote-dev") {
+		t.Fatalf("list-windows was not called; calls: %q", calls)
 	}
 }
 
-func TestOpenWindowMissingOpenCode(t *testing.T) {
+func TestListWindowsError(t *testing.T) {
+	installFakeTmux(t)
+	setListOutput(t, "")
+	t.Setenv("LIST_EXIT", "1")
+
 	backend := NewBackend(t.TempDir(), "remote-dev")
-	backend.LookPath = func(string) (string, error) { return "", exec.ErrNotFound }
-	if err := backend.OpenWindow(context.Background(), TargetOpenCode); err == nil {
-		t.Fatal("expected missing opencode error")
+	if _, err := backend.ListWindows(context.Background()); err == nil {
+		t.Fatal("expected list-windows error")
 	}
 }
 
-func TestOpenWindow(t *testing.T) {
+func TestSelectWindow(t *testing.T) {
 	cases := []struct {
-		name       string
-		listOutput string
-		wantErr    bool
-		wantCreate bool
+		name   string
+		id     string
+		stderr string
+		exit   string
+		want   error
 	}{
-		{"creates when absent", "", false, true},
-		{"reuses opencode window", "opencode\topencode\topencode\n", false, false},
-		{"rejects unrelated window", "opencode\tvim\tvim opencode\n", true, false},
+		{name: "valid", id: "@2"},
+		{name: "invalid id", id: "2", want: ErrInvalidWindow},
+		{name: "missing window", id: "@9", stderr: "can't find window: @9", exit: "1", want: ErrWindowNotFound},
+		{name: "missing session", id: "@9", stderr: "can't find session: remote-dev", exit: "1", want: ErrWindowNotFound},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
 			logPath := installFakeTmux(t)
-			listPath := filepath.Join(t.TempDir(), "windows.txt")
-			if err := os.WriteFile(listPath, []byte(testCase.listOutput), 0o600); err != nil {
-				t.Fatalf("write list output: %v", err)
-			}
-			t.Setenv("LIST_OUTPUT", listPath)
+			t.Setenv("SELECT_STDERR", testCase.stderr)
+			t.Setenv("SELECT_EXIT", testCase.exit)
 
 			backend := NewBackend(t.TempDir(), "remote-dev")
-			backend.LookPath = func(name string) (string, error) {
-				if name == "opencode" {
-					return "/usr/local/bin/opencode", nil
+			err := backend.SelectWindow(context.Background(), testCase.id)
+			if testCase.want == nil {
+				if err != nil {
+					t.Fatalf("SelectWindow: %v", err)
 				}
-				return "", exec.ErrNotFound
-			}
-			err := backend.OpenWindow(context.Background(), TargetOpenCode)
-			if (err != nil) != testCase.wantErr {
-				t.Fatalf("OpenWindow error = %v, wantErr %v", err, testCase.wantErr)
+			} else if !errors.Is(err, testCase.want) {
+				t.Fatalf("SelectWindow error = %v, want %v", err, testCase.want)
 			}
 			calls := readCalls(t, logPath)
-			if strings.Contains(calls, "new-window") != testCase.wantCreate {
-				t.Fatalf("new-window called = %v, want %v; calls: %q", strings.Contains(calls, "new-window"), testCase.wantCreate, calls)
-			}
-			if !testCase.wantErr && !strings.Contains(calls, "select-window") {
+			if testCase.want == ErrInvalidWindow {
+				if strings.Contains(calls, "select-window") {
+					t.Fatalf("select-window called for invalid id; calls: %q", calls)
+				}
+			} else if !strings.Contains(calls, "select-window -t =remote-dev:"+testCase.id) {
 				t.Fatalf("select-window was not called; calls: %q", calls)
 			}
 		})
+	}
+}
+
+func TestNewWindow(t *testing.T) {
+	logPath := installFakeTmux(t)
+	workdir := t.TempDir()
+	backend := NewBackend(workdir, "remote-dev")
+	if err := backend.NewWindow(context.Background()); err != nil {
+		t.Fatalf("NewWindow: %v", err)
+	}
+	calls := readCalls(t, logPath)
+	want := "new-window -t =remote-dev -c " + workdir + " -- bash -l"
+	if !strings.Contains(calls, want) {
+		t.Fatalf("new-window call = %q, want %q", calls, want)
+	}
+}
+
+func TestNewWindowError(t *testing.T) {
+	installFakeTmux(t)
+	t.Setenv("NEW_EXIT", "1")
+	t.Setenv("NEW_STDERR", "create failed")
+
+	backend := NewBackend(t.TempDir(), "remote-dev")
+	if err := backend.NewWindow(context.Background()); err == nil {
+		t.Fatal("expected new-window error")
 	}
 }
 
@@ -211,7 +229,7 @@ func TestShellSessionWithRealTmux(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	session, err := backend.Start(ctx, TargetShell, 80, 24)
+	session, err := backend.Start(ctx, 80, 24)
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}

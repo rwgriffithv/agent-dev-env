@@ -356,6 +356,14 @@ off. Toggling the mode off by hand sends what is visible. The preference is off
 by default and stored in `localStorage` (a storage failure falls back to the
 session default instead of breaking the page).
 
+The top bar **Tabs** button opens a compact, horizontally scrolling row of the
+current tmux windows. Each button shows the window's tmux index; the active
+window is highlighted and **+** creates and selects a login-shell window in the
+workspace. Selecting a tab, creating one, pressing `Escape`, or clicking
+outside the row closes it. The list comes from `GET /api/tabs`; select and new
+use `POST /api/tabs/select` and `/api/tabs/new` (auth + CSRF). The popup is a
+snapshot taken when it opens; reopen it to refresh.
+
 The remote Compose service sets OpenCode's documented inline CLI-settings
 override (`OPENCODE_CLI_CONFIG_CONTENT`) to `{"animations":false}`. `animations`
 is a TUI setting, so it belongs to CLI config rather than `opencode.json`.
@@ -372,16 +380,16 @@ browsers are out of scope for this deployment.
 
 ---
 
-## OpenCode and voice
+## Tabs, OpenCode, and voice
 
-The OpenCode toolbar and voice controls are always part of the frontend; there
-is no backend feature flag and no deployment variant that removes them. Voice
+The tab switcher and voice controls are always part of the frontend; there is
+no backend feature flag and no deployment variant that removes them. Voice
 controls appear only when the browser supports the relevant Web Speech API, so
 the terminal degrades cleanly on unsupported browsers.
 
-- **OpenCode toolbar:** opens the fixed `opencode` tmux window via
-  `POST /api/opencode` (auth + CSRF). If OpenCode is missing, the terminal
-  shows a fallback message. Typing `opencode` in the shell always works too.
+- **OpenCode:** launch it by typing `opencode` in any tab. There is no
+  dedicated OpenCode button, endpoint, or URL target; it is a normal shell
+  command. The Tabs popup lists the resulting tmux window like any other.
 - **Dictation:** one **Voice** toggle in the header. While it is on, the
   browser transcribes continuously and sends each finalized utterance to the
   active input with Enter. Hidden tabs stop the microphone and resume when the
@@ -452,8 +460,8 @@ the terminal degrades cleanly on unsupported browsers.
   IP literal, and asserted as `X-Client-IP` toward auth. Caddy strips
   client-supplied `X-Client-IP` and `X-Forwarded-For`; the app never reads
   `X-Client-IP` from the edge.
-- Logs contain auth events, session open/close, OpenCode window creation, and
-  failures. They never contain passwords, tokens, or terminal output.
+- Logs contain auth events, session open/close, tab list/select/create events,
+  and failures. They never contain passwords, tokens, or terminal output.
 
 ### Shared state and cross-container resume
 
@@ -603,31 +611,37 @@ In **Chrome on desktop**, verify:
 1. Sign in over the public URL and open the shell.
 2. Resize the window; the terminal refits and the page stays usable.
 3. Paste into the shell and copy a selection.
-4. Toggle **Buffer**, type several lines, edit, and send; the text is sent once.
-5. Toggle **Voice**: accept the privacy prompt, dictate into the shell and the
+4. Open **Tabs**, switch windows, create one with **+**, and confirm the active
+   tab and terminal focus; test `Escape` and an outside click close it.
+5. Start `opencode` in a tab and confirm it runs normally.
+6. Toggle **Buffer**, type several lines, edit, and send; the text is sent once.
+7. Toggle **Voice**: accept the privacy prompt, dictate into the shell and the
    OpenCode composer, hear assistant prose sentence by sentence, confirm tool
    and reasoning output is silent, and toggle off to stop.
 
 In **Chrome on Android** (not only desktop emulation), verify:
 
 1. Sign in over the public URL and open the shell.
-2. Key bar: Ctrl/Alt are sticky; Esc, Tab, arrows, PgUp/PgDn, paste, and copy
+2. Open **Tabs** with the keyboard hidden and shown; switch windows, create one
+   with **+**, and confirm the popup scrolls sideways rather than wrapping and
+   that the terminal accepts input afterward.
+3. Key bar: Ctrl/Alt are sticky; Esc, Tab, arrows, PgUp/PgDn, paste, and copy
    work.
-3. Rotate portrait/landscape with the keyboard open; the terminal refits and
+4. Rotate portrait/landscape with the keyboard open; the terminal refits and
    the page does not scroll away.
-4. Drag inside the TUI to scroll it; the page stays fixed. PgUp/PgDn works.
-5. Type with Gboard or SwiftKey, including a suggestion tap and fast typing;
+5. Drag inside the TUI to scroll it; the page stays fixed. PgUp/PgDn works.
+6. Type with Gboard or SwiftKey, including a suggestion tap and fast typing;
    text is not duplicated or replayed after a reconnect.
-6. Toggle **Buffer**, type several lines, edit with Backspace, send with the
+7. Toggle **Buffer**, type several lines, edit with Backspace, send with the
    arrow or Enter, then toggle off; the visible text is sent once.
-7. Toggle **Voice**: accept the privacy prompt, dictate into the shell and the
+8. Toggle **Voice**: accept the privacy prompt, dictate into the shell and the
    OpenCode composer, hear assistant prose sentence by sentence, confirm tool
    and reasoning output is silent, toggle off to stop, and background/foreground
    the browser without duplicate speech.
-8. Switch to a CJK IME (Chinese, Japanese, or Korean), compose a word, choose a
+9. Switch to a CJK IME (Chinese, Japanese, or Korean), compose a word, choose a
    candidate, and replace it; only the delta reaches the shell.
-9. Lock/unlock the phone or switch apps; the watchdog reconnects and no stale
-   input is replayed.
+10. Lock/unlock the phone or switch apps; the watchdog reconnects and no stale
+    input is replayed.
 
 ---
 

@@ -286,6 +286,78 @@ button:focus-visible {
   transform: translateY(1px);
 }
 
+.tabs-panel {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  left: 0.5rem;
+  z-index: 4;
+  padding: 0.35rem 0.4rem;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  background: rgba(14, 17, 20, 0.97);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+.tabs-panel[hidden] {
+  display: none;
+}
+
+.tabs-list {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.3rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.tabs-list::-webkit-scrollbar {
+  display: none;
+}
+
+.tab-button {
+  flex: 0 0 auto;
+  min-width: 2rem;
+  min-height: 2rem;
+  padding: 0.25rem 0.45rem;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: #0e1114;
+  color: var(--text);
+  font-size: 0.85rem;
+  font-weight: 650;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.tab-button[aria-current="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.tab-button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.tab-add {
+  border-style: dashed;
+  color: var(--accent);
+}
+
+.tabs-status {
+  margin: 0.35rem 0 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.tabs-status[hidden] {
+  display: none;
+}
+
 .overlay {
   position: absolute;
   inset: 0;
@@ -395,6 +467,18 @@ button:focus-visible {
 
   .icon-button {
     padding: 0.32rem 0.45rem;
+  }
+
+  .tabs-panel {
+    left: 0.35rem;
+    right: 0.35rem;
+    padding: 0.3rem 0.35rem;
+  }
+
+  .tab-button {
+    min-width: 1.9rem;
+    min-height: 1.9rem;
+    padding: 0.2rem 0.4rem;
   }
 }
 

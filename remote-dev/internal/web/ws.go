@@ -219,15 +219,6 @@ func (s *Server) terminalWS(w http.ResponseWriter, r *http.Request) {
 	}
 
 	query := r.URL.Query()
-	targetRaw := query.Get("target")
-	if targetRaw == "" {
-		targetRaw = string(terminal.TargetShell)
-	}
-	target, err := terminal.ParseTarget(targetRaw)
-	if err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
-		return
-	}
 	cols, rows, err := parseDimensions(query.Get("cols"), query.Get("rows"))
 	if err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
@@ -253,7 +244,6 @@ func (s *Server) terminalWS(w http.ResponseWriter, r *http.Request) {
 	defer func() {
 		cause, code, _ := writer.closeState()
 		s.Logger.Info("terminal closed",
-			"target", target,
 			"client", ClientIP(r),
 			"cause", cause,
 			"code", int(code),
@@ -270,9 +260,9 @@ func (s *Server) terminalWS(w http.ResponseWriter, r *http.Request) {
 	}
 	defer s.hub.unregister(writer)
 
-	term, err := s.Terminal.Start(r.Context(), target, cols, rows)
+	term, err := s.Terminal.Start(r.Context(), cols, rows)
 	if err != nil {
-		s.Logger.Error("terminal start failed", "target", target, "err", err)
+		s.Logger.Error("terminal start failed", "err", err)
 		writer.sendControl(map[string]string{"type": "error", "code": "terminal_unavailable", "message": err.Error()})
 		// Give the queued control message a moment to flush before closing.
 		select {
@@ -284,9 +274,9 @@ func (s *Server) terminalWS(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = term.Close() }()
 
-	s.Logger.Info("terminal open", "target", target, "username", session.User.Username, "client", ClientIP(r))
+	s.Logger.Info("terminal open", "username", session.User.Username, "client", ClientIP(r))
 
-	if !writer.sendControl(map[string]string{"type": "ready", "target": string(target)}) {
+	if !writer.sendControl(map[string]string{"type": "ready"}) {
 		return
 	}
 
@@ -295,7 +285,7 @@ func (s *Server) terminalWS(w http.ResponseWriter, r *http.Request) {
 		idle = 30 * time.Minute
 	}
 	idleTimer := time.AfterFunc(idle, func() {
-		s.Logger.Info("terminal idle timeout", "target", target, "client", ClientIP(r))
+		s.Logger.Info("terminal idle timeout", "client", ClientIP(r))
 		writer.closeWith("idle", closeIdleTimeout, "idle timeout")
 	})
 	defer idleTimer.Stop()
