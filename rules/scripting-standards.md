@@ -186,6 +186,10 @@ In automated environments (CI, containers, dev tooling):
 * avoid assumptions about prior state unless explicitly validated
 * do not run schema or data migrations from scripts; migration tooling is separate (see `migration-standards.md`)
 
+An intentional breaking change is allowed when it follows
+`migration-standards.md` §3: update the affected callers, configuration, and
+documentation in the same change, and do not add a compatibility shim.
+
 ## 9.1 Lifecycle State vs. Shell Overrides
 
 Bootstrap and lifecycle commands often run from different shells. Generate and
@@ -292,6 +296,12 @@ Classify a script before changing it:
 | **Operational tool** | Explicit operator action with its own safety guards. Not part of setup/deploy. | Repeatable but not convergent: backup creates a new archive; restore is one-way and requires guarded, empty targets. |
 | **Stack facade** | One optional, self-contained stack with a multi-command UX. Delegates work to libraries and stage scripts. | Command-specific; state-changing commands converge, read-only commands do not change state. |
 | **Orchestrator** | Ordered delegation only. Resolves entry points and invokes them in dependency order. | Convergent by delegation; never reimplements idempotency. |
+
+Argument UX follows the shape. A stage script, operational tool, or
+orchestrator has one operation per invocation and accepts `--flags` that modify
+it; it does not grow bare subcommands. A stack facade selects its operation with
+a first-token `<command>` (§17). Flags select *how* one operation runs; commands
+select *what* runs.
 
 A stage script does not assume it is called by the orchestrator. The
 orchestrator does not embed stage logic.

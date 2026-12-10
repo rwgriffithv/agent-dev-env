@@ -11,7 +11,7 @@
 #   ./remote-dev.sh down     stop the stack (keeps auth data and workspace)
 #   ./remote-dev.sh logs     follow logs
 #   ./remote-dev.sh status   show container status
-#   ./remote-dev.sh config   validate the Compose file without printing secrets
+#   ./remote-dev.sh validate check the Compose model only, no secrets printed
 #   ./remote-dev.sh shell    open a shell in the remote-dev container
 #
 set -euo pipefail
@@ -220,7 +220,6 @@ validate_required() {
     local token="${REMOTE_DEV_TUNNEL_TOKEN:-}"
     local username="${REMOTE_DEV_USERNAME:-}"
     local password="${REMOTE_DEV_PASSWORD:-}"
-    local name="${REMOTE_DEV_WORKSPACE_NAME:-}"
     local protocol="${REMOTE_DEV_TUNNEL_PROTOCOL:-http2}"
 
     [[ -n "$domain" ]] || fail "REMOTE_DEV_DOMAIN is required in $ENV_FILE."
@@ -246,7 +245,7 @@ validate_required() {
     [[ "$password" != "use-a-long-unique-password" ]] ||
         fail "REMOTE_DEV_PASSWORD is still the example placeholder; set a long, unique password in $ENV_FILE."
 
-    [[ "$name" =~ ^[A-Za-z0-9._-]+$ ]] || fail "REMOTE_DEV_WORKSPACE_NAME may contain only letters, digits, dot, underscore, and hyphen."
+    validate_workspace_name
     case "$protocol" in
         http2|quic|auto) ;;
         *) fail "REMOTE_DEV_TUNNEL_PROTOCOL must be http2, quic, or auto." ;;
@@ -373,6 +372,22 @@ allow_incomplete_env() {
     export REMOTE_DEV_AUTH_SIGNING_SECRET="${REMOTE_DEV_AUTH_SIGNING_SECRET:-unconfigured}"
 }
 
+# Shared preflight for commands that read or tear down the stack. `up` keeps
+# its stricter required-value, image, and directory checks and never uses the
+# inert placeholders.
+require_stack_tools() {
+    require_compose_file
+    validate_workspace_name
+    require_docker
+    require_compose
+    allow_incomplete_env
+}
+
+require_stack_preflight() {
+    require_env_file
+    require_stack_tools
+}
+
 ########################################
 # Commands
 ########################################
@@ -437,66 +452,43 @@ cmd_down() {
         [[ "$REMOTE_DEV_IDENTITY_FALLBACK" == false ]] ||
             fail "No $ENV_FILE. Restore it before stopping the stack."
     fi
-    require_compose_file
-    validate_workspace_name
-    require_docker
-    require_compose
-    allow_incomplete_env
+    require_stack_tools
     compose down --remove-orphans
     success "Remote dev stopped. The workspace and auth data directory are untouched."
 }
 
 cmd_logs() {
     (($# <= 1)) || fail "logs accepts at most one service."
-    require_env_file
-    require_compose_file
-    validate_workspace_name
-    require_docker
-    require_compose
-    allow_incomplete_env
+    require_stack_preflight
     compose logs --tail="${REMOTE_DEV_LOG_TAIL:-200}" -f "$@"
 }
 
 cmd_status() {
     require_no_args "$@"
-    require_env_file
-    require_compose_file
-    validate_workspace_name
-    require_docker
-    require_compose
+    # Capture the display value before the preflight supplies placeholders.
     local display_domain="${REMOTE_DEV_DOMAIN:-<unconfigured>}"
-    allow_incomplete_env
+    require_stack_preflight
     # Include stopped containers: a crashed service must stay visible, matching
     # the shared health wait's `ps --all` contract.
     compose ps --all
     printf '\nURL: https://%s\n' "$display_domain"
 }
 
-cmd_config() {
+cmd_validate() {
     require_no_args "$@"
-    require_env_file
-    require_compose_file
-    require_docker
-    require_compose
-    # Validate the Compose model, not the operator's values: `up` and `config`
-    # interpolate the seed-only password non-fatally, and inert placeholders
-    # satisfy the required-value guards, so this works immediately after `init`.
-    validate_workspace_name
-    allow_incomplete_env
+    # Validate the Compose model, not the operator's values: the preflight
+    # supplies inert placeholders, and both `up` and `validate` interpolate the
+    # seed-only password non-fatally, so this works immediately after `init`.
+    require_stack_preflight
     compose --profile seed config -q
     success "Compose configuration is valid."
 }
 
 cmd_shell() {
     require_no_args "$@"
-    require_env_file
-    require_compose_file
-    validate_workspace_name
-    require_docker
-    require_compose
-    # `exec` interpolates the whole model, like down/status/logs. Tolerate
-    # cleared secrets so a running stack remains reachable after cleanup.
-    allow_incomplete_env
+    # `exec` interpolates the whole model, like down/status/logs. The preflight
+    # tolerates cleared secrets so a running stack remains reachable after cleanup.
+    require_stack_preflight
     # Start in the project workspace so project-scoped commands (for example
     # `opencode session list`) see the same project as the tmux shell.
     compose exec --workdir "/workspaces/${REMOTE_DEV_WORKSPACE_NAME}" remote-dev bash -l
@@ -515,7 +507,7 @@ Commands:
   down     Stop this Compose project (keeps the workspace and auth data).
   logs     Follow logs: ./remote-dev.sh logs [service]
   status   Show container status and the URL.
-  config   Validate the Compose file without printing secrets.
+  validate Check the Compose model only, without printing secrets.
   shell    Open a shell in the workspace inside the remote-dev container.
   help     Show this message.
 EOF
@@ -529,20 +521,20 @@ require_host "Remote dev"
 
 load_stack_env
 
-command="${1:-help}"
+subcommand="${1:-help}"
 shift || true
 
-case "$command" in
+case "$subcommand" in
     init) cmd_init "$@" ;;
     up) cmd_up "$@" ;;
     down) cmd_down "$@" ;;
     logs) cmd_logs "$@" ;;
     status) cmd_status "$@" ;;
-    config) cmd_config "$@" ;;
+    validate) cmd_validate "$@" ;;
     shell) cmd_shell "$@" ;;
     help|--help|-h) cmd_help "$@" ;;
     *)
         cmd_help
-        fail "Unknown command: $command"
+        fail "Unknown command: $subcommand"
         ;;
 esac

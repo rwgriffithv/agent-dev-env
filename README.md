@@ -197,11 +197,11 @@ $EDITOR .env.remote-dev    # set domain, tunnel token, username, password
 ```
 
 `init` creates the file from `.env.remote-dev.example` with the required
-values empty; `config` validates the Compose model before those values are set. The script recommends `rdev.<your-domain>`. The signed-in
-account gets a full shell as `developer` in a container that mounts the live
-project root; read the security and trust model in
-[`remote-dev/README.md`](remote-dev/README.md) before enabling it on a host
-that contains production secrets.
+values empty; `validate` checks the Compose model before those values are set.
+The script recommends `rdev.<your-domain>`. The signed-in account gets a full
+shell as `developer` in a container that mounts the live project root; read the
+security and trust model in [`remote-dev/README.md`](remote-dev/README.md)
+before enabling it on a host that contains production secrets.
 
 ---
 
