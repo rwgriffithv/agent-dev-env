@@ -422,21 +422,28 @@ the terminal degrades cleanly on unsupported browsers.
 - The filesystem is writable on purpose: this is a devcontainer (`apt`, `npm`
   installs, caches, shell history). A read-only rootfs would break it.
 - The app and shell share one UID and container. There is no privilege boundary
-  between them; keep secrets out of the app environment (the seed-job split
-  does this).
+  between them. The seed-job split keeps secrets out of the app's process
+  environment, but it is not a confidentiality boundary: the app can read the
+  mounted `.env.remote-dev` if it is compromised.
 - The live root is mounted read-write. The shell can read `.env*` (including
   this stack's secrets), `data/`, and uncommitted work. Do not deploy this on a
   host whose project root contains secrets you would not expose to a remote
   shell.
 - The remote-dev auth database is kept outside the project root as cheap
-  defense-in-depth. The primary `data/auth` remains visible under the live-root
-  model.
+  defense-in-depth. That protects the DB file from direct read, write, or
+  deletion and keeps it out of project backups; it does not protect the auth
+  service. The management token in `.env.remote-dev` lets the shell call the
+  auth API, and the signing secret lets it forge tokens. The primary `data/auth`
+  remains inside the live root and is exposed under the same trust model.
 - The app environment contains no password, management token, signing secret,
   or tunnel token. It receives only the domain, username, auth URL, and
-  terminal settings.
-- The tunnel token lives in `cloudflared`; the password lives only in the
-  one-shot `seed`; the management token lives in `auth` and `seed`; the signing
-  secret lives in `auth`.
+  terminal settings. The mounted env file still exposes those secrets to the
+  app process.
+- The tunnel token is in `.env.remote-dev` and `cloudflared`; the password is in
+  `.env.remote-dev` and the one-shot `seed`; the management token is in
+  `.env.remote-dev`, `auth`, and `seed`; the signing secret is in
+  `.env.remote-dev` and `auth`. A shell compromise is therefore equivalent to
+  compromise of the remote-dev auth service and tunnel.
 - `CF-Connecting-IP` is read only from a private peer (Caddy), validated as an
   IP literal, and asserted as `X-Client-IP` toward auth. Caddy strips
   client-supplied `X-Client-IP` and `X-Forwarded-For`; the app never reads

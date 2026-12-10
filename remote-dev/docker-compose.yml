@@ -120,8 +120,10 @@ services:
       - AUTH_API_TOKEN=${REMOTE_DEV_AUTH_API_TOKEN:?REMOTE_DEV_AUTH_API_TOKEN is required}
       - AUTH_SIGNING_SECRET=${REMOTE_DEV_AUTH_SIGNING_SECRET:?REMOTE_DEV_AUTH_SIGNING_SECRET is required}
     volumes:
-      # Kept outside the mounted workspace by remote-dev.sh. Own SQLite DB and
-      # signing secret; never joined to a non-internal network.
+      # Kept outside the mounted workspace by remote-dev.sh. Own SQLite DB;
+      # never joined to a non-internal network. The DB file is not mounted into
+      # remote-dev, but the management token in the env file still grants API
+      # control to the shell.
       - ${REMOTE_DEV_AUTH_DATA_DIR:?REMOTE_DEV_AUTH_DATA_DIR is required}:/app/data/auth
     networks:
       - backend
@@ -168,7 +170,9 @@ services:
       # loop. Keep this per-container and ephemeral; prompt history and TUI
       # state reset on container recreate.
     environment:
-      # No password, management token, signing secret, or tunnel token here.
+      # No password, management token, signing secret, or tunnel token in this
+      # process environment. The mounted .env.remote-dev is still readable by
+      # the app process; this is not a confidentiality boundary.
       - REMOTE_DEV_DOMAIN=${REMOTE_DEV_DOMAIN:?REMOTE_DEV_DOMAIN is required}
       - REMOTE_DEV_USERNAME=${REMOTE_DEV_USERNAME:?REMOTE_DEV_USERNAME is required}
       - REMOTE_DEV_PORT=${REMOTE_DEV_APP_PORT:-8080}
@@ -205,8 +209,9 @@ services:
       start_period: 20s
 
   # One-shot account reconciliation. The only service that receives the
-  # password; only auth and this job receive the management token. It exits
-  # before the long-running stack.
+  # password as an environment variable; only auth and this job receive the
+  # management token that way. The mounted .env.remote-dev is still readable by
+  # remote-dev. It exits before the long-running stack.
   seed:
     profiles: ["seed"]
     image: "${REMOTE_DEV_IMAGE_REGISTRY:-local}/${REMOTE_DEV_PROJECT_NAME:?}-remote-dev:latest"
