@@ -59,10 +59,10 @@ AGENT_REMOTE_DEV_DIR="$PROJECT_DIR/agent-dev-env/remote-dev"
 COMPOSE_FILE="$AGENT_REMOTE_DEV_DIR/docker-compose.yml"
 ENV_EXAMPLE="$AGENT_REMOTE_DEV_DIR/.env.remote-dev.example"
 
-ENV_FILE="${REMOTE_DEV_ENV_FILE:-$PROJECT_DIR/.env.remote-dev}"
-if [[ "$ENV_FILE" != /* ]]; then
-    ENV_FILE="$PWD/$ENV_FILE"
-fi
+# The env file path is fixed at the parent root. A shell-only override would
+# let init, up, and status target different files while the running stack keeps
+# the values from the one it was started with.
+ENV_FILE="$PROJECT_DIR/.env.remote-dev"
 
 ########################################
 # Path helpers
@@ -185,7 +185,6 @@ load_stack_env() {
     export REMOTE_DEV_LOG_LEVEL
     export REMOTE_DEV_TUNNEL_PROTOCOL
     export REMOTE_DEV_AUTH_DATA_DIR
-    export REMOTE_DEV_ENV_FILE="$ENV_FILE"
 }
 
 ########################################
@@ -193,7 +192,8 @@ load_stack_env() {
 ########################################
 
 require_env_file() {
-    [[ -f "$ENV_FILE" ]] || fail "No $ENV_FILE. Run ./remote-dev.sh init first."
+    [[ -f "$ENV_FILE" ]] ||
+        fail "No $ENV_FILE. Restore it, or run ./remote-dev.sh init only when creating a new stack."
 }
 
 require_compose_file() {
@@ -327,25 +327,12 @@ persist_project_name() {
 }
 
 ensure_gitignore() {
-    local gitignore="$PROJECT_DIR/.gitignore" entry resolved_project resolved_env
-    resolved_project="$(resolve_path "$PROJECT_DIR")"
-    resolved_env="$(resolve_path "$ENV_FILE")"
-    if [[ "$resolved_env" != "$resolved_project"/* ]]; then
-        warn "$ENV_FILE is outside the project; add it to the appropriate .gitignore yourself."
-        return
-    fi
-    # Ignore by project-relative path so a custom REMOTE_DEV_ENV_FILE name is
-    # covered, not only names that start with .env.
-    entry="${resolved_env#"$resolved_project"/}"
+    local gitignore="$PROJECT_DIR/.gitignore" entry=".env.remote-dev"
     touch "$gitignore"
     if grep -qxF "$entry" "$gitignore" || grep -qxF "/$entry" "$gitignore"; then
         return 0
     fi
-    if [[ "$entry" == ".env.remote-dev" ]]; then
-        printf '\n# Remote dev shell\n%s\n' "$entry" >> "$gitignore"
-    else
-        printf '%s\n' "$entry" >> "$gitignore"
-    fi
+    printf '\n# Remote dev shell\n%s\n' "$entry" >> "$gitignore"
     info "Added $entry to .gitignore."
 }
 
@@ -426,12 +413,11 @@ cmd_up() {
 
 cmd_down() {
     require_no_args "$@"
-    # A lost env file is recoverable when the operator still identifies the
-    # project through the shell. Without one of those inputs, the fallback name
-    # would target a project that never existed.
+    # A lost env file can still be stopped only when the shell already pins the
+    # project; otherwise require the file rather than targeting the fallback name.
     if [[ ! -f "$ENV_FILE" ]]; then
         [[ "$REMOTE_DEV_IDENTITY_FALLBACK" == false ]] ||
-            fail "No $ENV_FILE and no REMOTE_DEV_PROJECT_NAME or REMOTE_DEV_DOMAIN. Export REMOTE_DEV_PROJECT_NAME (from ./remote-dev.sh status or docker ps) to tear down."
+            fail "No $ENV_FILE. Restore it before stopping the stack."
     fi
     require_compose_file
     validate_workspace_name

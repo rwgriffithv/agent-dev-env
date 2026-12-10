@@ -79,9 +79,9 @@ the previous project.
 values. Compose still interpolates the whole model, so the script supplies inert
 placeholders for a cleared tunnel token, auth secret, domain, or username; the
 pinned project name keeps the command pointed at the right stack. `up` still
-rejects an incomplete configuration. If `.env.remote-dev` is lost, export
-`REMOTE_DEV_PROJECT_NAME` and `down` still targets the running project without
-an env file.
+rejects an incomplete configuration. If `.env.remote-dev` is lost, restore it
+before running lifecycle commands. Do not run `init` to recover a running
+stack; it creates a new env file and new generated secrets.
 
 `up` uses the shared `wait_for_services` helper from `web-deploy-env`, which
 polls `docker compose ps --all`; an exited or created service fails the wait
@@ -133,8 +133,9 @@ the file, like `web-deploy-env` bootstrap. An exported `REMOTE_DEV_AUTH_*` value
 is only a per-command override; it is not copied into the file and later
 lifecycle commands do not depend on it.
 
-`REMOTE_DEV_ENV_FILE` is a shell-only override for the env-file location. It
-cannot be set inside the file it selects.
+The env file path is fixed at the parent root: `<parent>/.env.remote-dev`.
+Lifecycle commands do not accept a path override, so `init`, `up`, `status`,
+and `down` always agree on the same file.
 
 Values are parsed by both the lifecycle script and Compose. Quote values that
 contain spaces, `#`, or `$` (single quotes keep them literal); an unquoted `#`
