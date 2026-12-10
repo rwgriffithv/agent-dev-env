@@ -333,11 +333,16 @@ persist_project_name() {
 }
 
 ensure_gitignore() {
-    local gitignore="$PROJECT_DIR/.gitignore" entry=".env.remote-dev"
-    # A broad pattern such as `.env.*` may already cover the file. Checking the
-    # effective ignore state avoids dirtying a tracked .gitignore on every init.
-    if git -C "$PROJECT_DIR" check-ignore -q -- "$entry" 2>/dev/null; then
-        return 0
+    local gitignore="$PROJECT_DIR/.gitignore" entry=".env.remote-dev" ignore_source
+    # A broad pattern such as `.env.*` may already cover the file. Trust only a
+    # project .gitignore rule: a global exclude or .git/info/exclude protects
+    # this checkout but does not travel with the repository.
+    if ignore_source="$(git -C "$PROJECT_DIR" check-ignore -v -- "$entry" 2>/dev/null)"; then
+        ignore_source="${ignore_source%%:*}"
+        case "$ignore_source" in
+            /*) ;; # absolute exclude path: not a repository .gitignore
+            .gitignore|*/\.gitignore) return 0 ;;
+        esac
     fi
     touch "$gitignore"
     if grep -qxF "$entry" "$gitignore" || grep -qxF "/$entry" "$gitignore"; then
