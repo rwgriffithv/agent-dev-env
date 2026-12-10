@@ -106,6 +106,10 @@ root `.env.remote-dev` is the runtime file. Compose reads it for interpolation
 only: it is never passed as `env_file`, but it lives inside the read-write
 live-root mount, so the remote shell can read it (see [Security](#security)).
 
+The shared configuration model and format-selection rules are in
+[`../rules/configuration-standards.md`](../rules/configuration-standards.md).
+This section covers only the remote-dev-specific values.
+
 Required:
 
 | Variable | Meaning |

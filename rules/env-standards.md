@@ -2,6 +2,9 @@
 
 These rules define how `.env` files are split, named, documented, and populated.
 
+Configuration layering and format selection are owned by
+`configuration-standards.md`; this file owns the env-file contract.
+
 Environment configuration is an interface. Keep it explicit, minimal, and
 consistent: split by ownership, consistently named, explicit about defaults,
 generated rather than hand-copied for secrets, empty-means-unset for
