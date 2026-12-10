@@ -17,38 +17,34 @@
 set -euo pipefail
 
 ########################################
-# Logging
-########################################
-
-GREEN="\033[0;32m"
-YELLOW="\033[1;33m"
-RED="\033[0;31m"
-BLUE="\033[0;34m"
-NC="\033[0m"
-
-info() { echo -e "${BLUE}==>${NC} $*"; }
-success() { echo -e "${GREEN}*${NC} $*"; }
-warn() { echo -e "${YELLOW}*${NC} $*" >&2; }
-fail() { echo -e "${RED}*${NC} $*" >&2; exit 1; }
-
-########################################
 # Pathing and shared libraries
 ########################################
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 SUBMODULE_DIR="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
-SHARED_LIB_DIR="${SUBMODULE_DIR}/../web-deploy-env/scripts/lib"
+# shellcheck source=lib/paths.sh
+# shellcheck disable=SC1091
+source "${SUBMODULE_DIR}/scripts/lib/paths.sh"
+SHARED_LIB_DIR="$(resolve_shared_lib_dir "$SUBMODULE_DIR" project-root env logging docker host-guard env-init deployment-name health)" || exit 1
 
-if [[ ! -f "${SHARED_LIB_DIR}/project-root.sh" ]] || [[ ! -f "${SHARED_LIB_DIR}/env.sh" ]] || [[ ! -f "${SHARED_LIB_DIR}/deployment-name.sh" ]] || [[ ! -f "${SHARED_LIB_DIR}/health.sh" ]]; then
-    fail "web-deploy-env/scripts/lib not found next to agent-dev-env. Check out web-deploy-env as a sibling submodule."
-fi
-
+# shellcheck source=../../web-deploy-env/scripts/lib/logging.sh
+# shellcheck disable=SC1091
+source "${SHARED_LIB_DIR}/logging.sh"
+# shellcheck source=../../web-deploy-env/scripts/lib/docker.sh
+# shellcheck disable=SC1091
+source "${SHARED_LIB_DIR}/docker.sh"
+# shellcheck source=../../web-deploy-env/scripts/lib/host-guard.sh
+# shellcheck disable=SC1091
+source "${SHARED_LIB_DIR}/host-guard.sh"
 # shellcheck source=../../web-deploy-env/scripts/lib/project-root.sh
 # shellcheck disable=SC1091
 source "${SHARED_LIB_DIR}/project-root.sh"
 # shellcheck source=../../web-deploy-env/scripts/lib/env.sh
 # shellcheck disable=SC1091
 source "${SHARED_LIB_DIR}/env.sh"
+# shellcheck source=../../web-deploy-env/scripts/lib/env-init.sh
+# shellcheck disable=SC1091
+source "${SHARED_LIB_DIR}/env-init.sh"
 # shellcheck source=../../web-deploy-env/scripts/lib/deployment-name.sh
 # shellcheck disable=SC1091
 source "${SHARED_LIB_DIR}/deployment-name.sh"
@@ -56,11 +52,8 @@ source "${SHARED_LIB_DIR}/deployment-name.sh"
 # shellcheck disable=SC1091
 source "${SHARED_LIB_DIR}/health.sh"
 
-PROJECT_DIR="$(project_root "${BASH_SOURCE[0]}")"
-if [[ "$PROJECT_DIR" == "$SUBMODULE_DIR" || "$PROJECT_DIR" == "$SUBMODULE_DIR"/* ]]; then
-    PROJECT_DIR="$(dirname -- "$SUBMODULE_DIR")"
-fi
-[[ -d "$PROJECT_DIR" ]] || fail "Cannot resolve the parent project from '$SUBMODULE_DIR'."
+PROJECT_DIR="$(resolve_parent_project "${BASH_SOURCE[0]}" "$SUBMODULE_DIR")" \
+    || fail "Cannot resolve the parent project from '$SUBMODULE_DIR'."
 
 AGENT_REMOTE_DEV_DIR="$PROJECT_DIR/agent-dev-env/remote-dev"
 COMPOSE_FILE="$AGENT_REMOTE_DEV_DIR/docker-compose.yml"
@@ -105,15 +98,19 @@ file_owner() {
 # shared health wait so it inspects the same project, file, and env file.
 set_project_name() {
     REMOTE_DEV_PROJECT_NAME="$1"
-    COMPOSE_PROJECT_NAME="$REMOTE_DEV_PROJECT_NAME"
-    export REMOTE_DEV_PROJECT_NAME COMPOSE_PROJECT_NAME
+    export REMOTE_DEV_PROJECT_NAME
     compose_cmd=(
         docker compose
         -p "$REMOTE_DEV_PROJECT_NAME"
         -f "$COMPOSE_FILE"
         --project-directory "$PROJECT_DIR"
-        --env-file "$ENV_FILE"
     )
+    # Teardown must still work when the env file was lost but the project name
+    # is exported. The name, file, and directory remain pinned; only the env
+    # file is conditional, matching down.sh.
+    if [[ -f "$ENV_FILE" ]]; then
+        compose_cmd+=(--env-file "$ENV_FILE")
+    fi
 }
 
 # `up` derives the name every run, like deploy.sh. The directory name and
@@ -170,11 +167,13 @@ load_stack_env() {
     # Commands other than `up` use the name written by the last `up` when it is
     # present, matching down.sh/direct Compose in web-deploy-env. `up` derives it
     # again unconditionally before writing the file.
+    REMOTE_DEV_IDENTITY_FALLBACK=false
     if [[ -z "${REMOTE_DEV_PROJECT_NAME:-}" ]]; then
         if [[ -n "${REMOTE_DEV_DOMAIN:-}" ]]; then
             derive_project_name
         else
             set_project_name "$(basename -- "$PROJECT_DIR")-remote-dev-unconfigured"
+            REMOTE_DEV_IDENTITY_FALLBACK=true
         fi
     else
         set_project_name "$REMOTE_DEV_PROJECT_NAME"
@@ -195,6 +194,11 @@ load_stack_env() {
 
 require_env_file() {
     [[ -f "$ENV_FILE" ]] || fail "No $ENV_FILE. Run ./remote-dev.sh init first."
+}
+
+require_compose_file() {
+    [[ -f "$COMPOSE_FILE" ]] ||
+        fail "Missing ${COMPOSE_FILE}. Re-check out agent-dev-env and rerun setup."
 }
 
 require_no_args() {
@@ -218,8 +222,19 @@ validate_required() {
     local protocol="${REMOTE_DEV_TUNNEL_PROTOCOL:-http2}"
 
     [[ -n "$domain" ]] || fail "REMOTE_DEV_DOMAIN is required in $ENV_FILE."
+    case "$domain" in
+        example.com|*.example.com)
+            fail "REMOTE_DEV_DOMAIN still has the example value '$domain'; set the real hostname in $ENV_FILE."
+            ;;
+    esac
     [[ -n "$token" ]] || fail "REMOTE_DEV_TUNNEL_TOKEN is required."
+    if [[ "$token" == "your_cloudflare_tunnel_token" || "$token" == "your_cloudflare_tunnel_token_here" ]]; then
+        fail "REMOTE_DEV_TUNNEL_TOKEN is still the example placeholder; set the real token in $ENV_FILE."
+    fi
     [[ -n "$username" ]] || fail "REMOTE_DEV_USERNAME is required."
+    if [[ "$username" == "you@example.com" ]]; then
+        fail "REMOTE_DEV_USERNAME is still the example placeholder; set the real account name in $ENV_FILE."
+    fi
     if [[ ! "$username" =~ ^[A-Za-z0-9._@+-]{3,254}$ ]]; then
         fail "REMOTE_DEV_USERNAME must be 3-254 characters of letters, digits, dot, underscore, at, plus, or hyphen."
     fi
@@ -251,16 +266,9 @@ validate_auth_data_dir() {
     fi
 }
 
-check_docker() {
-    command -v docker >/dev/null 2>&1 || fail "docker is not installed or not on PATH."
-    docker info >/dev/null 2>&1 || fail "The Docker daemon is not available. Start Docker and retry."
-    docker compose version >/dev/null 2>&1 || fail "Docker Compose v2 is required (docker compose)."
-}
-
 ensure_base_image() {
-    if ! docker image inspect "$REMOTE_DEV_BASE_IMAGE" >/dev/null 2>&1; then
-        fail "Base image $REMOTE_DEV_BASE_IMAGE not found. Run ./setup.sh or agent-dev-env/scripts/bootstrap.sh first."
-    fi
+    require_image "$REMOTE_DEV_BASE_IMAGE" \
+        "Run ./setup.sh or agent-dev-env/scripts/bootstrap.sh first."
 }
 
 warn_uid_mismatch() {
@@ -310,48 +318,11 @@ ensure_dirs() {
     mkdir -p "$PROJECT_DIR/.opencode-state" "$PROJECT_DIR/.opencode-state/state"
 }
 
-generate_secret() {
-    if command -v openssl >/dev/null 2>&1; then
-        openssl rand -hex 32
-    else
-        od -An -N32 -tx1 /dev/urandom | tr -d ' \n'
-    fi
-}
-
-# Persist a value in the owned env file. Durable configuration lives in the
-# file, not in shell exports that do not survive to the next lifecycle command.
-persist_env_value() {
-    local key="$1" value="$2" escaped
-    # Escape the sed replacement so a value containing \, &, or | cannot
-    # corrupt the line or inject syntax. Current callers pass hex secrets and a
-    # derived slug, but the helper should be safe for any value.
-    escaped="$(printf '%s' "$value" | sed -e 's/[\\&|]/\\&/g')"
-    if grep -qE "^[[:space:]]*(export )?${key}=" "$ENV_FILE"; then
-        sed -i -E "s|^[[:space:]]*(export )?${key}=.*|\1${key}=${escaped}|" "$ENV_FILE"
-    else
-        printf '%s=%s\n' "$key" "$value" >> "$ENV_FILE"
-    fi
-    chmod 600 "$ENV_FILE"
-}
-
-ensure_secret() {
-    local name="$1" value
-    value="$(env_value "$ENV_FILE" "$name" || true)"
-    if [[ -n "$value" ]]; then
-        return 0
-    fi
-    # File-owned secret, like web-deploy-env bootstrap. A shell export is only a
-    # per-invocation override; it is not copied into the file and later commands
-    # must not depend on it.
-    persist_env_value "$name" "$(generate_secret)"
-    info "Generated $name."
-}
-
 # `up` re-derives and writes the Compose project name every run, matching
 # deploy.sh. Run `./remote-dev.sh down` before changing the directory name or
 # REMOTE_DEV_DOMAIN; the new name does not tear down the previous project.
 persist_project_name() {
-    persist_env_value REMOTE_DEV_PROJECT_NAME "$REMOTE_DEV_PROJECT_NAME"
+    persist_env_value "$ENV_FILE" REMOTE_DEV_PROJECT_NAME "$REMOTE_DEV_PROJECT_NAME"
     info "Wrote REMOTE_DEV_PROJECT_NAME=$REMOTE_DEV_PROJECT_NAME to $(basename -- "$ENV_FILE")."
 }
 
@@ -405,16 +376,9 @@ allow_incomplete_env() {
 
 cmd_init() {
     require_no_args "$@"
-    [[ -f "$ENV_EXAMPLE" ]] || fail "Missing $ENV_EXAMPLE."
-    if [[ ! -f "$ENV_FILE" ]]; then
-        cp "$ENV_EXAMPLE" "$ENV_FILE"
-        info "Created $ENV_FILE from the example."
-    else
-        info "Using existing $ENV_FILE."
-    fi
-    chmod 600 "$ENV_FILE"
-    ensure_secret REMOTE_DEV_AUTH_SIGNING_SECRET
-    ensure_secret REMOTE_DEV_AUTH_API_TOKEN
+    init_env_file_from_example "$ENV_EXAMPLE" "$ENV_FILE"
+    ensure_env_secret "$ENV_FILE" REMOTE_DEV_AUTH_SIGNING_SECRET
+    ensure_env_secret "$ENV_FILE" REMOTE_DEV_AUTH_API_TOKEN
     validate_auth_data_dir
     ensure_dirs
     ensure_gitignore
@@ -426,10 +390,12 @@ cmd_init() {
 cmd_up() {
     require_no_args "$@"
     require_env_file
+    require_compose_file
     validate_required
     derive_project_name
     validate_auth_data_dir
-    check_docker
+    require_docker
+    require_compose
     ensure_base_image
     ensure_dirs
     warn_uid_mismatch
@@ -460,9 +426,17 @@ cmd_up() {
 
 cmd_down() {
     require_no_args "$@"
-    require_env_file
+    # A lost env file is recoverable when the operator still identifies the
+    # project through the shell. Without one of those inputs, the fallback name
+    # would target a project that never existed.
+    if [[ ! -f "$ENV_FILE" ]]; then
+        [[ "$REMOTE_DEV_IDENTITY_FALLBACK" == false ]] ||
+            fail "No $ENV_FILE and no REMOTE_DEV_PROJECT_NAME or REMOTE_DEV_DOMAIN. Export REMOTE_DEV_PROJECT_NAME (from ./remote-dev.sh status or docker ps) to tear down."
+    fi
+    require_compose_file
     validate_workspace_name
-    check_docker
+    require_docker
+    require_compose
     allow_incomplete_env
     compose down --remove-orphans
     success "Remote dev stopped. The workspace and auth data directory are untouched."
@@ -471,8 +445,10 @@ cmd_down() {
 cmd_logs() {
     (($# <= 1)) || fail "logs accepts at most one service."
     require_env_file
+    require_compose_file
     validate_workspace_name
-    check_docker
+    require_docker
+    require_compose
     allow_incomplete_env
     compose logs --tail="${REMOTE_DEV_LOG_TAIL:-200}" -f "$@"
 }
@@ -480,8 +456,10 @@ cmd_logs() {
 cmd_status() {
     require_no_args "$@"
     require_env_file
+    require_compose_file
     validate_workspace_name
-    check_docker
+    require_docker
+    require_compose
     local display_domain="${REMOTE_DEV_DOMAIN:-<unconfigured>}"
     allow_incomplete_env
     # Include stopped containers: a crashed service must stay visible, matching
@@ -493,11 +471,14 @@ cmd_status() {
 cmd_config() {
     require_no_args "$@"
     require_env_file
-    check_docker
+    require_compose_file
+    require_docker
+    require_compose
     # Validate the Compose model, not the operator's values: `up` and `config`
-    # interpolate the seed-only password non-fatally so this command works
-    # immediately after `init`, before the password is set.
+    # interpolate the seed-only password non-fatally, and inert placeholders
+    # satisfy the required-value guards, so this works immediately after `init`.
     validate_workspace_name
+    allow_incomplete_env
     compose --profile seed config -q
     success "Compose configuration is valid."
 }
@@ -505,14 +486,20 @@ cmd_config() {
 cmd_shell() {
     require_no_args "$@"
     require_env_file
+    require_compose_file
     validate_workspace_name
-    check_docker
+    require_docker
+    require_compose
+    # `exec` interpolates the whole model, like down/status/logs. Tolerate
+    # cleared secrets so a running stack remains reachable after cleanup.
+    allow_incomplete_env
     # Start in the project workspace so project-scoped commands (for example
     # `opencode session list`) see the same project as the tmux shell.
     compose exec --workdir "/workspaces/${REMOTE_DEV_WORKSPACE_NAME}" remote-dev bash -l
 }
 
 cmd_help() {
+    require_no_args "$@"
     cat <<'EOF'
 Usage: ./remote-dev.sh <command>
 
@@ -534,9 +521,7 @@ EOF
 # Guard and dispatch
 ########################################
 
-if [[ -n "${REMOTE_CONTAINERS:-}" ]] || [[ -n "${CODESPACES:-}" ]]; then
-    fail "This script is host-only; run it on the Docker host, not inside a devcontainer."
-fi
+require_host "Remote dev"
 
 load_stack_env
 
@@ -551,7 +536,7 @@ case "$command" in
     status) cmd_status "$@" ;;
     config) cmd_config "$@" ;;
     shell) cmd_shell "$@" ;;
-    help|--help|-h) cmd_help ;;
+    help|--help|-h) cmd_help "$@" ;;
     *)
         cmd_help
         fail "Unknown command: $command"

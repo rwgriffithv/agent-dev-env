@@ -1,7 +1,8 @@
 # remote-dev stack (opt-in).
 #
 # This file is NOT the primary deployment compose file. remote-dev.sh always
-# passes -p, -f, --project-directory, and --env-file, so Compose cannot merge
+# remote-dev.sh passes -p, -f, and --project-directory (plus --env-file when it
+# exists), so Compose cannot merge
 # it into the primary stack or rely on directory auto-detection.
 #
 # All paths are relative to the parent project root because remote-dev.sh uses

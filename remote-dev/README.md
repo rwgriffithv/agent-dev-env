@@ -25,14 +25,15 @@ Runs on the Docker **host**, not inside a devcontainer.
 ./setup.sh
 
 # 2. Create the env file, generated secrets, and state directories.
+#    The file is copied from .env.remote-dev.example; required values start empty.
 ./remote-dev.sh init
 
 # 3. Edit the env file (it is mode 600 and gitignored).
 $EDITOR .env.remote-dev
-#    REMOTE_DEV_DOMAIN=rdev.example.com
-#    REMOTE_DEV_TUNNEL_TOKEN=...
-#    REMOTE_DEV_USERNAME=you@example.com
-#    REMOTE_DEV_PASSWORD=          # required; set a long, unique value
+#    REMOTE_DEV_DOMAIN=          # bare public hostname
+#    REMOTE_DEV_TUNNEL_TOKEN=    # Cloudflare Tunnel token
+#    REMOTE_DEV_USERNAME=        # single account name or email
+#    REMOTE_DEV_PASSWORD=        # required; set a long, unique value
 
 # 4. Build, seed the one account, and start the stack.
 ./remote-dev.sh up
@@ -56,16 +57,17 @@ the perimeter.
 
 | Command | Effect |
 |---|---|
-| `./remote-dev.sh init` | Create `.env.remote-dev`, generate missing auth secrets, create the auth data dir and `.opencode-state`, add the env file to `.gitignore`. Idempotent. |
+| `./remote-dev.sh init` | Create `.env.remote-dev` from the example when absent (required values blank), generate missing auth secrets, create the auth data dir and `.opencode-state`, add the env file to `.gitignore`. Idempotent; an existing file is never overwritten or blanked. |
 | `./remote-dev.sh up` | Validate the env, build images, start auth, run the seed job, start the stack, wait for health, print the URL. |
 | `./remote-dev.sh down` | Stop only this Compose project. Keeps the workspace and auth data. |
 | `./remote-dev.sh logs [service]` | Follow logs (`tunnel`, `caddy`, `auth`, `remote-dev`, `seed`). |
 | `./remote-dev.sh status` | Show container status (including stopped services) and the URL. |
-| `./remote-dev.sh config` | Validate the Compose file without printing secrets. |
+| `./remote-dev.sh config` | Validate the Compose model without printing secrets; works immediately after `init`, before required values are set. |
 | `./remote-dev.sh shell` | Open a shell in the project workspace inside the `remote-dev` container. |
 
-The script always passes `-p`, `-f`, `--project-directory`, and `--env-file`.
-It never reads the primary `.env`. The Compose project name is
+The script always passes `-p`, `-f`, and `--project-directory`, and passes
+`--env-file` when the file exists. It never reads the primary `.env`. The
+Compose project name is
 `<directory>-remote-dev-<domain-slug>-<hash8>`, so it cannot collide with the
 primary deployment. `up` derives it every run and writes
 `REMOTE_DEV_PROJECT_NAME` to the env file for the other commands and direct
@@ -73,11 +75,13 @@ Compose use, matching `deploy.sh`. **Run `./remote-dev.sh down` before changing
 `REMOTE_DEV_DOMAIN` or renaming the directory**; the new name does not tear down
 the previous project.
 
-`down`, `status`, and `logs` do not require the secret values. Compose still
-interpolates the whole model, so the script supplies inert placeholders for a
-cleared tunnel token, auth secret, domain, or username; the pinned project name
-keeps the command pointed at the right stack. `up` still rejects an incomplete
-configuration.
+`config`, `down`, `status`, `logs`, and `shell` do not require the secret
+values. Compose still interpolates the whole model, so the script supplies inert
+placeholders for a cleared tunnel token, auth secret, domain, or username; the
+pinned project name keeps the command pointed at the right stack. `up` still
+rejects an incomplete configuration. If `.env.remote-dev` is lost, export
+`REMOTE_DEV_PROJECT_NAME` and `down` still targets the running project without
+an env file.
 
 `up` uses the shared `wait_for_services` helper from `web-deploy-env`, which
 polls `docker compose ps --all`; an exited or created service fails the wait
@@ -90,16 +94,19 @@ gone before the long-running stack is checked.
 ## Configuration
 
 The committed template is [`.env.remote-dev.example`](.env.remote-dev.example).
-It documents every value; the parent root `.env.remote-dev` is the runtime
-file. Compose reads it for interpolation only: it is never passed as
-`env_file`, but it lives inside the read-write live-root mount, so the remote
-shell can read it (see [Security](#security)).
+`./remote-dev.sh init` is the supported way to create the parent root
+`.env.remote-dev`; required values start empty in the real file, so there are no
+placeholders to blank. Existing files are never
+overwritten, blanked, merged, or migrated. It documents every value; the parent
+root `.env.remote-dev` is the runtime file. Compose reads it for interpolation
+only: it is never passed as `env_file`, but it lives inside the read-write
+live-root mount, so the remote shell can read it (see [Security](#security)).
 
 Required:
 
 | Variable | Meaning |
 |---|---|
-| `REMOTE_DEV_DOMAIN` | Public hostname, for example `rdev.example.com`. Bare hostname only. |
+| `REMOTE_DEV_DOMAIN` | Public hostname, bare hostname only (no scheme or port). |
 | `REMOTE_DEV_TUNNEL_TOKEN` | Cloudflare Tunnel token. Secret. |
 | `REMOTE_DEV_USERNAME` | The single account's username. |
 | `REMOTE_DEV_PASSWORD` | The account password. Long and unique. |
@@ -121,9 +128,10 @@ OpenCode sessions can be resumed in either container. If the directory name is
 not a safe path segment, it falls back to `/workspaces/project`. Set
 `REMOTE_DEV_WORKSPACE_NAME` to override.
 
-`init` generates missing secrets in the file, like `web-deploy-env` bootstrap.
-An exported `REMOTE_DEV_AUTH_*` value is only a per-command override; it is not
-copied into the file and later lifecycle commands do not depend on it.
+`init` creates missing files from the example and generates missing secrets in
+the file, like `web-deploy-env` bootstrap. An exported `REMOTE_DEV_AUTH_*` value
+is only a per-command override; it is not copied into the file and later
+lifecycle commands do not depend on it.
 
 `REMOTE_DEV_ENV_FILE` is a shell-only override for the env-file location. It
 cannot be set inside the file it selects.
@@ -445,7 +453,8 @@ appears in the local container's `/sessions` list (aliases `/resume` and
 or import. Both containers must expose the project at the same path,
 `/workspaces/<project-directory-name>`; `remote-dev.sh` derives that name from
 the project directory. Multiple OpenCode sessions inside one container are
-normal.
+normal. Never delete `.opencode-state` or the container's data directory as
+cleanup: it is the host's session database, not a disposable cache.
 
 OpenCode's runtime state directory (`~/.local/state/opencode`, which holds the
 managed-service registration in `service.json`, locks, and PTY files) is
@@ -613,6 +622,8 @@ In **Chrome on Android** (not only desktop emulation), verify:
 | Playwright browsers are missing | The entrypoint sets `REMOTE_DEV_NO_PLAYWRIGHT=1` to avoid re-downloading on every recreate. Run `npx playwright install chromium` inside the shell when needed. |
 | OpenCode repeatedly says "Restarting service…" | Another container is sharing `~/.local/state/opencode` (the managed-service registration in `service.json`). Keep runtime state per-container; only `.opencode-state` data may be shared. |
 | A session from the other container is missing | Confirm both containers mount the same `.opencode-state` and use `/workspaces/<project-directory-name>`; compare `opencode debug paths db` and `opencode session list` in each. |
+| Sessions disappeared after a cleanup or rebuild | Check that the host `.opencode-state/opencode.db` still exists. Never delete `.opencode-state` or `~/.local/share/opencode` as cleanup; they are the same bind-mounted database. The local devcontainer's `configure.sh` now fails instead of silently running with ephemeral state. A stopped older container may still hold the previous database; copy it out with `docker cp` before removing the container. |
+| All local sessions are missing after a devcontainer rebuild | The session database was deleted or the container started without the `.opencode-state` bind mounts. `configure.sh` now fails instead of silently using the container layer. Never run `rm -rf .opencode-state` or clean it as a test fixture; use `/tmp/opencode/` for disposable state. |
 | `opencode session list` is empty | Sessions are project-scoped. Run it from `/workspaces/<project-directory-name>`; `./remote-dev.sh shell` starts there. |
 | Phone drag scrolls the page, not the TUI | The touch-to-wheel bridge is in `static/mobile.js`; reload once so the page gets the current content-hashed asset URLs, and confirm `#terminal` has `touch-action: none`. Use the key bar PgUp/PgDn as a fallback. |
 | Scrolling still runs old code after a rebuild | Static assets are cached for a year but URLs carry a content hash (`?v=`). The HTML is `no-store`, so one reload picks up the new URLs; a hard refresh is only needed if a proxy cached the page. |
