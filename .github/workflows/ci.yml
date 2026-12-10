@@ -9,6 +9,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Verify stage script contract
+        run: |
+          test -x scripts/setup-host.sh
+          test -x scripts/bootstrap.sh
+      - name: Verify persistent OpenCode state mounts
+        run: |
+          devcontainer=.devcontainer/base/devcontainer.json
+          grep -Fq 'source=${localWorkspaceFolder}/.opencode-state,target=/home/developer/.local/share/opencode,type=bind' "$devcontainer"
+          grep -Fq 'source=${localWorkspaceFolder}/.opencode-state/state,target=/home/developer/.local/state/opencode,type=bind' "$devcontainer"
+          grep -Fq 'initializeCommand' "$devcontainer"
+          grep -Fq 'check_state_mount' .devcontainer/base/configure.sh
+          # Remote-dev intentionally keeps its runtime state per-container; the
+          # local devcontainer still requires both XDG mounts.
+          grep -Fq 'REMOTE_DEV_WORKDIR' .devcontainer/base/configure.sh
       - name: ShellCheck
         uses: ludeeus/action-shellcheck@2.0.0
 
