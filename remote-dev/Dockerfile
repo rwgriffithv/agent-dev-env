@@ -7,7 +7,7 @@
 # The runtime user stays `developer`. Only the build copies run as root, and the
 # installed binary/entrypoint are root-owned so the shell cannot replace them.
 
-ARG GO_VERSION=1.27.4
+ARG GO_VERSION=1.27.5
 ARG GO_IMAGE=golang:${GO_VERSION}-bookworm
 ARG REMOTE_DEV_BASE_IMAGE=local/agent-dev-env:latest
 
