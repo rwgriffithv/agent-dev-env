@@ -146,12 +146,13 @@ func tmuxEnv() []string {
 }
 
 // diagnosticCommand runs a tmux query or control command with English
-// diagnostics. LC_ALL is scoped to this client process; commands that start
-// the server or create panes must use command instead so the interactive shell
-// keeps the UTF-8 locale.
+// diagnostics in a UTF-8 locale. LC_ALL must not be C: outside a tmux client
+// session, tmux sanitizes format output under the C locale, replacing tab
+// separators and non-ASCII window names with underscores. C.UTF-8 keeps the
+// diagnostics deterministic without corrupting list-windows output.
 func (b *Backend) diagnosticCommand(ctx context.Context, args ...string) *exec.Cmd {
 	cmd := b.command(ctx, args...)
-	cmd.Env = append(cmd.Env, "LC_ALL=C")
+	cmd.Env = append(cmd.Env, "LC_ALL=C.UTF-8")
 	return cmd
 }
 

@@ -77,6 +77,32 @@ func envContains(env []string, want string) bool {
 	return false
 }
 
+// isolateTmuxRuntime puts the test in the same environment as the service:
+// no inherited TMUX/TMUX_PANE, and a private socket directory. Running tests
+// from inside tmux otherwise changes tmux's output behavior and can mask real
+// locale and formatting bugs.
+func isolateTmuxRuntime(t *testing.T) {
+	t.Helper()
+	unsetEnvForTest(t, "TMUX")
+	unsetEnvForTest(t, "TMUX_PANE")
+	t.Setenv("TMUX_TMPDIR", t.TempDir())
+}
+
+func unsetEnvForTest(t *testing.T, key string) {
+	t.Helper()
+	value, ok := os.LookupEnv(key)
+	if err := os.Unsetenv(key); err != nil {
+		t.Fatalf("unset %s: %v", key, err)
+	}
+	t.Cleanup(func() {
+		if ok {
+			_ = os.Setenv(key, value)
+			return
+		}
+		_ = os.Unsetenv(key)
+	})
+}
+
 func TestCommandLocaleScope(t *testing.T) {
 	t.Setenv("LANG", "de_DE.UTF-8")
 	t.Setenv("LC_ALL", "de_DE.UTF-8")
@@ -95,8 +121,11 @@ func TestCommandLocaleScope(t *testing.T) {
 	}
 
 	diagnostic := backend.diagnosticCommand(context.Background(), "list-windows")
-	if !envContains(diagnostic.Env, "LC_ALL=C") {
-		t.Fatalf("diagnostic command must pin English messages; env: %#v", diagnostic.Env)
+	if !envContains(diagnostic.Env, "LC_ALL=C.UTF-8") {
+		t.Fatalf("diagnostic command must pin a UTF-8 English locale; env: %#v", diagnostic.Env)
+	}
+	if envContains(diagnostic.Env, "LC_ALL=C") {
+		t.Fatalf("diagnostic command must not use the C locale; env: %#v", diagnostic.Env)
 	}
 	if !envContains(diagnostic.Env, "LANG=C.UTF-8") {
 		t.Fatalf("diagnostic command LANG missing; env: %#v", diagnostic.Env)
@@ -363,9 +392,9 @@ func TestShellSessionWithRealTmux(t *testing.T) {
 	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Skip("tmux is not installed in this environment")
 	}
-	// Isolate the server so an ambient tmux server cannot leak its environment
-	// or locale into the pane under test.
-	t.Setenv("TMUX_TMPDIR", t.TempDir())
+	// Isolate the server and clear the ambient tmux client variables so this
+	// test exercises the same environment as the service.
+	isolateTmuxRuntime(t)
 	workdir := t.TempDir()
 	sessionName := "rd-test-" + time.Now().Format("150405")
 	backend := NewBackend(workdir, sessionName)
@@ -423,6 +452,7 @@ func TestTabsWithRealTmux(t *testing.T) {
 	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Skip("tmux is not installed in this environment")
 	}
+	isolateTmuxRuntime(t)
 	backend := NewBackend(t.TempDir(), fmt.Sprintf("rd-tabs-%d", time.Now().UnixNano()))
 	t.Cleanup(func() {
 		_ = backend.KillSession(context.Background())
@@ -448,6 +478,23 @@ func TestTabsWithRealTmux(t *testing.T) {
 	}
 	if len(windows) != 1 || !windows[0].Active {
 		t.Fatalf("windows after create = %#v, want one active window", windows)
+	}
+
+	// Window names must survive the diagnostic locale; the C locale rewrites
+	// non-ASCII bytes in list-windows output.
+	const utf8Name = "café-日本"
+	rename := backend.command(ctx, "rename-window", "-t", windows[0].ID, utf8Name)
+	var renameStderr bytes.Buffer
+	rename.Stderr = &renameStderr
+	if err := rename.Run(); err != nil {
+		t.Fatalf("rename window: %v: %s", err, strings.TrimSpace(renameStderr.String()))
+	}
+	windows, err = backend.ListWindows(ctx)
+	if err != nil {
+		t.Fatalf("ListWindows after rename: %v", err)
+	}
+	if len(windows) != 1 || windows[0].Name != utf8Name {
+		t.Fatalf("windows after rename = %#v, want name %q", windows, utf8Name)
 	}
 
 	if err := backend.NewWindow(ctx); err != nil {
