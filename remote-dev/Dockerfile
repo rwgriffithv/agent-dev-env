@@ -7,7 +7,8 @@
 # The runtime user stays `developer`. Only the build copies run as root, and the
 # installed binary/entrypoint are root-owned so the shell cannot replace them.
 
-ARG GO_IMAGE=golang:1.27.4-bookworm
+ARG GO_VERSION=1.27.4
+ARG GO_IMAGE=golang:${GO_VERSION}-bookworm
 ARG REMOTE_DEV_BASE_IMAGE=local/agent-dev-env:latest
 
 FROM ${GO_IMAGE} AS build
@@ -25,6 +26,11 @@ USER root
 # COPY --chmod sets the mode without a second layer that duplicates the files.
 COPY --chmod=0755 --from=build /out/remote-dev /usr/local/bin/remote-dev
 COPY --chmod=0755 entrypoint.sh /usr/local/bin/remote-dev-entrypoint
+
+# The runtime intentionally inherits the agent image, so verify the shared
+# toolchain and editor/agent Go tools are present in the image that serves the
+# shell. This catches a stale or mismatched base image at build time.
+RUN bash -lc 'go version && command -v gofmt gopls staticcheck golangci-lint govulncheck dlv air'
 
 USER developer
 

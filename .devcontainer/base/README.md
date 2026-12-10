@@ -92,6 +92,8 @@ The base dev container is responsible for providing the shared runtime used by e
 
 * a reproducible development container
 * the OpenCode CLI
+* the Go toolchain and editor/agent Go tools inherited from the shared
+  development base, available in login and non-login shells
 * ShellCheck for static analysis of shell scripts
 * Google Chrome (stable) for the Playwright MCP
 * Playwright browser sync from each project's `@playwright/test` (run by `configure.sh`)

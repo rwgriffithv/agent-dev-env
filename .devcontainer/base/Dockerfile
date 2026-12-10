@@ -79,6 +79,10 @@ RUN GOBIN=/usr/local/bin go install golang.org/x/tools/gopls@v0.24.0 \
     && rm -rf "$(go env GOCACHE)" "$(go env GOMODCACHE)" \
     && chown -R developer:developer "$(go env GOPATH)"
 
+# Verify the login-shell PATH too: /etc/profile resets PATH before profile.d,
+# so this catches a missing dev-base profile entry before publishing the image.
+RUN bash -lc 'go version && command -v gofmt gopls staticcheck golangci-lint govulncheck dlv air'
+
 RUN install -m 0755 -d /etc/apt/keyrings \
     && curl -fsSL https://dl.google.com/linux/linux_signing_key.pub -o /etc/apt/keyrings/google-chrome.asc \
     && chmod a+r /etc/apt/keyrings/google-chrome.asc \

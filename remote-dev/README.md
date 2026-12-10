@@ -264,6 +264,13 @@ web-deploy-dev-base
 The app binary and entrypoint are root-owned `0755`; the runtime user is
 `developer`.
 
+The image chain is also the toolchain contract: `web-deploy-dev-base` owns the
+Go toolchain, and the agent image adds `gofmt`, `gopls`, `staticcheck`,
+`golangci-lint`, `govulncheck`, `dlv`, and `air`. The dev base installs
+`/etc/profile.d/go.sh`, so the `bash -l` tmux shell keeps the Go paths after
+Debian `/etc/profile` resets `PATH`. `configure.sh` prints the detected Go
+toolset, and the remote-dev image build verifies the same tools are present.
+
 ---
 
 ## Terminal behavior

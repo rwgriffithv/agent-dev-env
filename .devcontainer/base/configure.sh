@@ -85,6 +85,35 @@ if ! command -v opencode >/dev/null; then
 fi
 
 ########################################
+# Verify Go tooling
+########################################
+
+# Login shells restore the Go paths from /etc/profile.d/go.sh. Source the same
+# snippet here so an invocation from a non-login shell (for example, an agent
+# tool process) reports the installed toolset instead of a false negative.
+if ! command -v go >/dev/null && [[ -r /etc/profile.d/go.sh ]]; then
+    # shellcheck source=/dev/null
+    . /etc/profile.d/go.sh
+fi
+
+GO_STATUS="⚠ Missing (rebuild the dev base)"
+if command -v go >/dev/null && command -v gofmt >/dev/null; then
+    GO_VERSION="$(go version | awk '{print $3}')"
+    MISSING_GO_TOOLS=""
+    for tool in gopls staticcheck golangci-lint govulncheck dlv air; do
+        command -v "$tool" >/dev/null || MISSING_GO_TOOLS="${MISSING_GO_TOOLS} ${tool}"
+    done
+    if [[ -n "$MISSING_GO_TOOLS" ]]; then
+        GO_STATUS="${GO_VERSION} (missing:${MISSING_GO_TOOLS})"
+        warn "Go tools missing:${MISSING_GO_TOOLS}. Rebuild the devcontainer image."
+    else
+        GO_STATUS="${GO_VERSION} (full toolset)"
+    fi
+else
+    warn "Go toolchain or gofmt is not on PATH. Login shells source /etc/profile.d/go.sh; rebuild the dev base if it is missing."
+fi
+
+########################################
 # Install Configuration
 ########################################
 
@@ -175,6 +204,7 @@ echo -e "\n----------------------------------------"
 success "Configuration complete."
 printf "  %-18s %s\n" "OpenCode:" "✓ Installed"
 printf "  %-18s %s\n" "Configuration:" "✓ Installed"
+printf "  %-18s %s\n" "Go:" "$GO_STATUS"
 printf "  %-18s %s\n" "Ollama:" "$OLLAMA_STATUS"
 printf "  %-18s %s\n" "Project Rules:" "$PROJECT_RULE_COUNT loaded"
 printf "  %-18s %s\n" "Base Env Rules:" "$ENV_RULE_COUNT loaded"
