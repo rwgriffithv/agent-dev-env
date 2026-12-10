@@ -117,8 +117,8 @@ PRAGMA busy_timeout = 5000;     -- wait for locks instead of failing immediately
 Services own initialization of their own data; deployment tooling provisions
 empty directories only and never writes database content. Service code is the
 only thing allowed to initialize its own database, and only at initialization:
-the application owns its structure and must never operate on a missing or empty
-database. The schema/settings bootstrap pattern is:
+the application owns its structure and must self-initialize when the database
+is missing or empty. The schema/settings bootstrap pattern is:
 
 - **Provision (tooling):** bootstrap/deployment tooling creates empty,
   correctly-owned data directories and secret files. It never creates or
