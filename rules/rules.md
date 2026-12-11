@@ -106,6 +106,6 @@ The shared rules directory contains:
 | `migration-standards.md` | Migrations as temporary tooling outside the application lifecycle: never in app code, scripts, or containers; the parent project owns migration tooling |
 | `scripting-standards.md` | Shell scripts: strict mode, ShellCheck, idempotency, safety guards |
 | `seeding-standards.md` | General service initialization: schema/settings self-init, initial content/accounts, idempotency, one-shot jobs, credentials, failure semantics, no migration, storage, testing |
-| `typescript-standards.md` | TypeScript web applications: strict compiler settings, runtime validation at boundaries, discriminated unions, thin handlers with pure domain logic, testability |
+| `typescript-standards.md` | TypeScript web applications: strict compiler settings, runtime validation at boundaries, bounded external calls, discriminated unions, thin handlers with pure domain logic, testability |
 
 Project rules live in the project's own `rules/` directory; its `AGENTS.md` is the index.

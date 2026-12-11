@@ -66,3 +66,21 @@ inside getters, type assertions, or module-level code.
 - Cover request/response paths with integration tests.
 - Test the edge cases the types cannot express at runtime: missing fields,
   wrong shapes, boundary values, and malformed input.
+
+---
+
+# 6. Bounded External Calls
+
+- Give every call to an external service a finite time budget appropriate to
+  the operation. A hung dependency must fail; it must not block the request or
+  page indefinitely.
+- Implement the budget in the service client or transport layer, not in the
+  page or component that consumes it. Use the runtime's cancellation primitive
+  (for example `AbortSignal.timeout` in web runtimes) so the request is
+  cancelled, not just ignored.
+- `Promise.race` and `Promise.allSettled` aggregate outcomes; they do not
+  cancel the underlying work. Do not use them as a substitute for a timeout.
+- Use per-call budgets: interactive reads should fail fast; uploads, streaming,
+  and long-running jobs need their own larger budgets.
+- Catch the failure at the boundary, log it with context, and return a typed
+  result. Do not silently discard a timeout.
