@@ -27,6 +27,7 @@ type fakeAuth struct {
 	loginClientID string
 	// client is the last registered first-party client.
 	client      *ClientInput
+	clientID    string
 	clientCalls int
 	// revokeCalls counts successful revoke-all calls by sub.
 	revokeCalls map[string]int
@@ -165,12 +166,29 @@ func (f *fakeAuth) handler() http.Handler {
 		_ = json.NewDecoder(r.Body).Decode(&input)
 		f.mu.Lock()
 		f.client = &input
+		f.clientID = r.PathValue("clientID")
 		f.clientCalls++
 		f.mu.Unlock()
 		writeJSON(w, http.StatusOK, map[string]any{
 			"clientId": r.PathValue("clientID"), "name": input.Name, "kind": input.Kind,
 			"enabled": input.Enabled, "canIntrospect": false, "createdAt": "", "updatedAt": "",
 			"audiences": input.Audiences, "scopes": input.Scopes,
+		})
+	})
+	mux.HandleFunc("GET /auth/api/v1/admin/clients/{clientID}", func(w http.ResponseWriter, r *http.Request) {
+		if !f.requireManagement(w, r) {
+			return
+		}
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if f.client == nil || f.clientID != r.PathValue("clientID") {
+			writeError(w, http.StatusNotFound, "not_found")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"clientId": f.clientID, "name": f.client.Name, "kind": f.client.Kind,
+			"enabled": f.client.Enabled, "canIntrospect": false, "createdAt": "", "updatedAt": "",
+			"audiences": f.client.Audiences, "scopes": f.client.Scopes,
 		})
 	})
 	mux.HandleFunc("GET /auth/api/v1/admin/users", func(w http.ResponseWriter, r *http.Request) {

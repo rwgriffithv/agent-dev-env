@@ -132,13 +132,18 @@ func validateClientID(value string) error {
 		return fmt.Errorf("REMOTE_DEV_AUTH_CLIENT_ID must be 1-128 characters")
 	}
 	for _, char := range value {
-		if !(char == '-' || char == '_' || char == '.' ||
-			(char >= 'a' && char <= 'z') || (char >= 'A' && char <= 'Z') ||
-			(char >= '0' && char <= '9')) {
+		if !validClientIDChar(char) {
 			return fmt.Errorf("REMOTE_DEV_AUTH_CLIENT_ID may contain only letters, digits, dot, underscore, or hyphen")
 		}
 	}
 	return nil
+}
+
+func validClientIDChar(char rune) bool {
+	return char == '-' || char == '_' || char == '.' ||
+		(char >= 'a' && char <= 'z') ||
+		(char >= 'A' && char <= 'Z') ||
+		(char >= '0' && char <= '9')
 }
 
 func clientID(getenv Getenv) (string, error) {

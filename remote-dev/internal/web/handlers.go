@@ -291,8 +291,8 @@ type apiResult struct {
 // sessionStatus is the lightweight session probe used by the terminal client
 // before it navigates to /login. A GET has no CSRF requirement: it changes no
 // state and returns no session data. Resolve performs the normal server-side
-// refresh, so a successful probe gives the retried WebSocket upgrade a fresh
-// cookie pair instead of forcing a page reload.
+// touch, so a successful probe slides the idle window for the retried
+// WebSocket upgrade instead of forcing a page reload.
 func (s *Server) sessionStatus(w http.ResponseWriter, r *http.Request) {
 	_, outcome, err := s.resolveSession(w, r, 10*time.Second)
 	switch outcome {

@@ -615,9 +615,9 @@
   }
 
   // Ask the server whether the session is still valid. Resolve performs the
-  // normal refresh, so a 200 also gives the retried upgrade a fresh cookie
-  // pair. Only a real 401/403 sends the browser to /login; a 5xx or a network
-  // error keeps retrying with backoff.
+  // normal server-side touch, so a 200 also slides the idle window for the
+  // retried upgrade. Only a real 401/403 sends the browser to /login; a 5xx or
+  // a network error keeps retrying with backoff.
   function probeSession(retry) {
     if (probing) {
       return;

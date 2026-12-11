@@ -16,6 +16,26 @@ type SeedConfig struct {
 	ClientID string
 }
 
+func clientDrift(existing ClientRecord, name, audience string) []string {
+	drift := []string{}
+	if existing.Name != name {
+		drift = append(drift, fmt.Sprintf("name is %q", existing.Name))
+	}
+	if existing.Kind != "first_party" {
+		drift = append(drift, fmt.Sprintf("kind is %q", existing.Kind))
+	}
+	if !existing.Enabled {
+		drift = append(drift, "client is disabled")
+	}
+	if len(existing.Audiences) != 1 || existing.Audiences[0] != audience {
+		drift = append(drift, fmt.Sprintf("audiences are %v", existing.Audiences))
+	}
+	if len(existing.Scopes) > 0 {
+		drift = append(drift, "scopes are configured")
+	}
+	return drift
+}
+
 // SeedReconcile registers the first-party client and creates or reconciles the
 // single remote-dev account. It is deliberately not a general account manager:
 // it refuses to launder a deliberate ban or soft-delete, and it only touches
@@ -26,17 +46,27 @@ func SeedReconcile(ctx context.Context, client *Client, cfg SeedConfig, logger *
 		clientID = "remote-dev"
 	}
 	// Login rejects an unregistered client, so a fresh auth database needs
-	// this before the account can sign in. The upsert is idempotent.
-	if err := client.UpsertClient(ctx, clientID, ClientInput{
-		Name:      cfg.Name,
-		Kind:      "first_party",
-		Enabled:   true,
-		Audiences: []string{clientID},
-		Scopes:    map[string][]string{},
-	}); err != nil {
-		return fmt.Errorf("register first-party client %q: %w", clientID, err)
+	// this before the account can sign in. If the client already exists, the
+	// operator owns it: do not re-enable it or rewrite audiences/scopes.
+	existing, err := client.GetClient(ctx, clientID)
+	if err != nil {
+		return fmt.Errorf("read first-party client %q: %w", clientID, err)
 	}
-	logger.Info("registered remote-dev auth client", "client", clientID)
+	if existing == nil {
+		if err := client.UpsertClient(ctx, clientID, ClientInput{
+			Name:      cfg.Name,
+			Kind:      "first_party",
+			Enabled:   true,
+			Audiences: []string{clientID},
+			Scopes:    map[string][]string{},
+		}); err != nil {
+			return fmt.Errorf("register first-party client %q: %w", clientID, err)
+		}
+		logger.Info("registered remote-dev auth client", "client", clientID)
+	} else if drift := clientDrift(*existing, cfg.Name, clientID); len(drift) > 0 {
+		logger.Warn("leaving operator-managed auth client unchanged",
+			"client", clientID, "differences", strings.Join(drift, "; "))
+	}
 
 	active, _, err := client.ListUsers(ctx, cfg.Username, false)
 	if err != nil {

@@ -65,8 +65,18 @@ type AuthConfig struct {
 	JWKSURL                   string `json:"jwksUrl"`
 }
 
-// ClientInput is the idempotent first-party client registration body.
+// ClientInput is the first-party client registration body.
 type ClientInput struct {
+	Name      string              `json:"name"`
+	Kind      string              `json:"kind"`
+	Enabled   bool                `json:"enabled"`
+	Audiences []string            `json:"audiences"`
+	Scopes    map[string][]string `json:"scopes"`
+}
+
+// ClientRecord is the management API's client shape.
+type ClientRecord struct {
+	ClientID  string              `json:"clientId"`
 	Name      string              `json:"name"`
 	Kind      string              `json:"kind"`
 	Enabled   bool                `json:"enabled"`
@@ -279,13 +289,30 @@ func (c *Client) ListUsers(ctx context.Context, username string, deleted bool) (
 
 // UpsertClient registers or updates this deployment's first-party client.
 // Login rejects unknown clients, so a fresh auth database needs this before
-// the account can sign in. The endpoint is idempotent.
+// the account can sign in.
 func (c *Client) UpsertClient(ctx context.Context, clientID string, input ClientInput) error {
 	resp, err := c.management(ctx, http.MethodPut, "/auth/api/v1/admin/clients/"+url.PathEscape(clientID), input)
 	if err != nil {
 		return err
 	}
 	return c.decode(resp, nil)
+}
+
+// GetClient returns nil when the client does not exist.
+func (c *Client) GetClient(ctx context.Context, clientID string) (*ClientRecord, error) {
+	resp, err := c.management(ctx, http.MethodGet, "/auth/api/v1/admin/clients/"+url.PathEscape(clientID), nil)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode == http.StatusNotFound {
+		_ = resp.Body.Close()
+		return nil, nil
+	}
+	var record ClientRecord
+	if err := c.decode(resp, &record); err != nil {
+		return nil, err
+	}
+	return &record, nil
 }
 
 // CreateUser creates the seeded account.

@@ -87,11 +87,45 @@ func TestSeedIsIdempotent(t *testing.T) {
 	}
 	fake.mu.Lock()
 	defer fake.mu.Unlock()
-	if fake.clientCalls != 2 {
-		t.Errorf("client upserts = %d, want 2", fake.clientCalls)
+	if fake.clientCalls != 1 {
+		t.Errorf("client upserts = %d, want 1", fake.clientCalls)
 	}
 	if len(fake.users) != 1 {
 		t.Errorf("users = %d, want 1", len(fake.users))
+	}
+}
+
+func TestSeedLeavesAnExistingClientUntouched(t *testing.T) {
+	fake, server := newFakeAuthServer(t)
+	fake.mu.Lock()
+	fake.client = &ClientInput{
+		Name:      "Operator remote dev",
+		Kind:      "first_party",
+		Enabled:   false,
+		Audiences: []string{"remote-dev", "extra"},
+		Scopes:    map[string][]string{"remote-dev": {"profile:read"}},
+	}
+	fake.clientID = "remote-dev"
+	fake.mu.Unlock()
+
+	err := SeedReconcile(context.Background(), seedClient(server.URL), SeedConfig{
+		Username: "dev@example.com",
+		Password: "a-long-unique-password",
+		Name:     "Remote Dev",
+	}, testLogger())
+	if err != nil {
+		t.Fatalf("SeedReconcile: %v", err)
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if fake.clientCalls != 0 {
+		t.Errorf("client upserts = %d, want 0", fake.clientCalls)
+	}
+	if fake.client == nil || fake.client.Enabled || fake.client.Name != "Operator remote dev" {
+		t.Errorf("client was modified: %+v", fake.client)
+	}
+	if len(fake.client.Audiences) != 2 || len(fake.client.Scopes) != 1 {
+		t.Errorf("operator audiences/scopes were modified: %+v", fake.client)
 	}
 }
 
