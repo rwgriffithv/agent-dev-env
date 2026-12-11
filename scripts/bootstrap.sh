@@ -114,17 +114,10 @@ AGENT_DEV_BASE_REF="${IMAGE_REGISTRY}/${AGENT_DEV_BASE_IMAGE}"
 
 require_image "$AGENT_DEV_BASE_REF" "Run web-deploy-env/scripts/bootstrap.sh first, or set AGENT_DEV_BASE_IMAGE to an image you already built."
 
-if [[ "$FORCE_OVERWRITE" == true ]] || ! image_exists "$AGENT_IMAGE"; then
-    info "Building agent-dev-env image: ${AGENT_IMAGE}..."
-    docker build -t "${AGENT_IMAGE}" \
-      --build-arg IMAGE_REGISTRY="${IMAGE_REGISTRY}" \
-      --build-arg AGENT_DEV_BASE_IMAGE="${AGENT_DEV_BASE_IMAGE}" \
-      -f "${SUBMODULE_DIR}/.devcontainer/base/Dockerfile" \
-      "${SUBMODULE_DIR}"
-    success "Built agent-dev-env image."
-else
-    success "Agent image ${AGENT_IMAGE} already exists (use --force to rebuild after Dockerfile changes)."
-fi
+build_image_if_needed "agent-dev-env image" "${AGENT_IMAGE}" \
+    "${SUBMODULE_DIR}/.devcontainer/base/Dockerfile" "${SUBMODULE_DIR}" \
+    --build-arg IMAGE_REGISTRY="${IMAGE_REGISTRY}" \
+    --build-arg AGENT_DEV_BASE_IMAGE="${AGENT_DEV_BASE_IMAGE}"
 
 ########################################
 # Install Devcontainers
