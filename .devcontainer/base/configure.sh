@@ -54,25 +54,53 @@ check_state_mount() {
     fi
 }
 
-# The remote-dev entrypoint runs this check before starting the shell and must
-# fail closed: continuing would silently write sessions to the container layer.
-STATE_CHECK_ONLY=false
-if [[ "${1:-}" == "--check-state" ]]; then
-    STATE_CHECK_ONLY=true
-fi
+# The remote-dev entrypoint runs one preflight at a time and must fail closed:
+# continuing with either a missing state mount or the wrong Node runtime would
+# diverge silently from the workspace contract.
+CHECK_MODE=""
+case "${1:-}" in
+    --check-state) CHECK_MODE="state" ;;
+    --check-runtime) CHECK_MODE="runtime" ;;
+esac
 
 STATE_SOURCE="./.opencode-state"
-check_state_mount "$HOME/.local/share/opencode" "$STATE_SOURCE"
-
-# The remote-dev container intentionally keeps ~/.local/state/opencode in its
-# own writable layer. Sharing service.json between containers makes each TUI
-# conclude its server was replaced and restart in a loop, so only the local
-# devcontainer mounts the runtime state directory.
-if [[ -z "${REMOTE_DEV_WORKDIR:-}" ]]; then
-    check_state_mount "$HOME/.local/state/opencode" "$STATE_SOURCE/state"
+if [[ "$CHECK_MODE" != "runtime" ]]; then
+    # The remote-dev container intentionally keeps ~/.local/state/opencode in
+    # its own writable layer. Sharing service.json between containers makes each
+    # TUI conclude its server was replaced and restart in a loop, so only the
+    # local devcontainer mounts the runtime state directory.
+    check_state_mount "$HOME/.local/share/opencode" "$STATE_SOURCE"
+    if [[ -z "${REMOTE_DEV_WORKDIR:-}" ]]; then
+        check_state_mount "$HOME/.local/state/opencode" "$STATE_SOURCE/state"
+    fi
 fi
 
-if [[ "$STATE_CHECK_ONLY" == true ]]; then
+########################################
+# Verify Node runtime
+########################################
+
+# The shared web-deploy-env base owns the Node pin. A stale container that
+# still runs the previous runtime fails closed instead of diverging from the
+# image and CI.
+NODE_PIN_FILE="./web-deploy-env/Dockerfile.ts-base"
+NODE_STATUS=""
+check_node_runtime() {
+    local expected actual
+    expected="$(sed -nE 's/^ARG NODE_VERSION=([^[:space:]]+).*$/\1/p' "$NODE_PIN_FILE" 2>/dev/null | head -n 1)"
+    actual="$(node --version 2>/dev/null || true)"
+    if [[ -z "$expected" ]]; then
+        warn "Cannot read the expected Node version from ${NODE_PIN_FILE#./}; reporting the running runtime."
+        NODE_STATUS="${actual:-missing} (pin unavailable)"
+        return 0
+    fi
+    if [[ "$actual" != "v${expected}" ]]; then
+        fail "Node runtime mismatch: expected v${expected} from ${NODE_PIN_FILE#./}, found ${actual:-missing}. Rebuild the devcontainer image."
+    fi
+    NODE_STATUS="${actual} (matches ${NODE_PIN_FILE#./})"
+}
+check_node_runtime
+
+if [[ -n "$CHECK_MODE" ]]; then
     exit 0
 fi
 
@@ -205,6 +233,7 @@ success "Configuration complete."
 printf "  %-18s %s\n" "OpenCode:" "✓ Installed"
 printf "  %-18s %s\n" "Configuration:" "✓ Installed"
 printf "  %-18s %s\n" "Go:" "$GO_STATUS"
+printf "  %-18s %s\n" "Node:" "$NODE_STATUS"
 printf "  %-18s %s\n" "Ollama:" "$OLLAMA_STATUS"
 printf "  %-18s %s\n" "Project Rules:" "$PROJECT_RULE_COUNT loaded"
 printf "  %-18s %s\n" "Base Env Rules:" "$ENV_RULE_COUNT loaded"

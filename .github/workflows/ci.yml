@@ -27,6 +27,8 @@ jobs:
           # The remote-dev entrypoint must run the state check and fail closed.
           grep -Fq -- '--check-state' .devcontainer/base/configure.sh
           grep -Fq -- '--check-state' remote-dev/entrypoint.sh
+          grep -Fq -- '--check-runtime' .devcontainer/base/configure.sh
+          grep -Fq -- '--check-runtime' remote-dev/entrypoint.sh
           # Remote-dev intentionally keeps its runtime state per-container; the
           # local devcontainer still requires both XDG mounts.
           grep -Fq 'REMOTE_DEV_WORKDIR' .devcontainer/base/configure.sh
@@ -49,7 +51,7 @@ jobs:
           cache-dependency-path: remote-dev/go.sum
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 26.15.0
       - name: Format
         run: test -z "$(gofmt -l .)"
       - name: Vet

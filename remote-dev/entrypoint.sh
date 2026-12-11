@@ -24,6 +24,11 @@ if [[ "$command" == "serve" ]]; then
     echo "remote-dev: persistent OpenCode state is not mounted; refusing to start" >&2
     exit 1
   fi
+  # The shared base owns the Node pin; a stale image must not serve the shell.
+  if ! ( cd "$workdir" && "$configure" --check-runtime ); then
+    echo "remote-dev: Node runtime does not match the workspace pin; refusing to start" >&2
+    exit 1
+  fi
   if [[ ! -f "$config" ]]; then
     echo "remote-dev: configuring ephemeral home..." >&2
     # Run in a child shell: exports inside configure.sh (including .env) must
