@@ -9,29 +9,20 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 )
 
 const (
-	// AccessCookie and RefreshCookie are host-only (the __Host- prefix forbids
-	// Domain and requires Path=/ and Secure). HttpOnly keeps them away from
+	// SessionCookie is the single opaque session credential. The __Host- prefix
+	// forbids Domain and requires Path=/ and Secure; HttpOnly keeps it away from
 	// application JavaScript.
-	AccessCookie  = "__Host-rd_access"
-	RefreshCookie = "__Host-rd_refresh"
+	SessionCookie = "__Host-rd_session"
 	// CSRFCookie is the double-submit value. It is intentionally readable by
 	// same-origin scripts so the terminal page can add the header.
 	CSRFCookie = "__Host-rd_csrf"
 
 	csrfTokenBytes = 32
 	csrfMaxAge     = 30 * 24 * 60 * 60
-
-	// refreshCacheTTL bounds how long a rotated token pair is reused for a
-	// concurrent caller that presents the same old refresh token. The window is
-	// deliberately short: the auth service treats a replayed rotated token as
-	// theft, so the cache only absorbs the in-process race at token expiry.
-	refreshCacheTTL = 5 * time.Second
-	refreshCacheMax = 8
 )
 
 // ErrUnauthenticated means there is no usable session.
@@ -40,53 +31,18 @@ var ErrUnauthenticated = errors.New("unauthenticated")
 // ErrWrongAccount means the auth identity is not the configured account.
 var ErrWrongAccount = errors.New("wrong account")
 
-// CookieOptions carries the auth service's token lifetimes.
-type CookieOptions struct {
-	AccessTTLSeconds  int
-	RefreshTTLSeconds int
-}
-
-// DefaultCookieOptions is the fallback when auth /config is unavailable at
-// startup. The values match the auth service defaults.
-func DefaultCookieOptions() CookieOptions {
-	return CookieOptions{AccessTTLSeconds: 8 * 60 * 60, RefreshTTLSeconds: 30 * 24 * 60 * 60}
-}
-
 // Session is a resolved authenticated browser session.
 type Session struct {
-	User             User
-	AccessToken      string
-	RefreshToken     string
-	AccessExpiresAt  int64
-	RefreshExpiresAt int64
+	User      User
+	Token     string
+	ExpiresAt int64
 }
 
-// SessionManager resolves cookies through the auth service and keeps the
-// single-account rule in one place.
+// SessionManager resolves the session cookie through the auth service and
+// keeps the single-account rule in one place.
 type SessionManager struct {
 	Client   *Client
 	Username string
-	Cookies  CookieOptions
-
-	refreshMu    sync.Mutex
-	refreshCache map[string]refreshEntry
-	refreshCalls map[string]*refreshCall
-	refreshStale map[string]struct{}
-	// refreshTTL overrides refreshCacheTTL in tests; zero uses the default.
-	refreshTTL time.Duration
-}
-
-type refreshEntry struct {
-	tokens    *Tokens
-	expiresAt time.Time
-}
-
-// refreshCall is one in-flight refresh shared by concurrent callers that hold
-// the same old token. done closes after tokens and err are set.
-type refreshCall struct {
-	done   chan struct{}
-	tokens *Tokens
-	err    error
 }
 
 func setCookie(w http.ResponseWriter, name, value string, maxAge int, httpOnly bool) {
@@ -101,43 +57,18 @@ func setCookie(w http.ResponseWriter, name, value string, maxAge int, httpOnly b
 	})
 }
 
-// Establish writes the session cookies after a successful login or refresh.
-func (m *SessionManager) Establish(w http.ResponseWriter, tokens *Tokens) {
-	accessTTL := m.Cookies.AccessTTLSeconds
-	refreshTTL := m.Cookies.RefreshTTLSeconds
-	if accessTTL <= 0 {
-		accessTTL = DefaultCookieOptions().AccessTTLSeconds
+// Establish writes the single session cookie after a successful login.
+func (m *SessionManager) Establish(w http.ResponseWriter, result *LoginResult) {
+	maxAge := int(result.Session.AbsoluteExpiresAt - time.Now().Unix())
+	if maxAge < 0 {
+		maxAge = 0
 	}
-	if refreshTTL <= 0 {
-		refreshTTL = DefaultCookieOptions().RefreshTTLSeconds
-	}
-	setCookie(w, AccessCookie, tokens.AccessToken, accessTTL, true)
-	setCookie(w, RefreshCookie, tokens.RefreshToken, refreshTTL, true)
+	setCookie(w, SessionCookie, result.SessionToken, maxAge, true)
 }
 
-// Clear removes both session cookies.
+// Clear removes the session cookie.
 func (m *SessionManager) Clear(w http.ResponseWriter) {
-	setCookie(w, AccessCookie, "", -1, true)
-	setCookie(w, RefreshCookie, "", -1, true)
-}
-
-// Forget drops a cached rotation for a refresh token that has been revoked.
-// Logout calls it so a late request cannot resurrect a cleared session from the
-// short-lived single-flight cache. If a refresh is in flight, mark it stale so
-// the completing call does not re-cache the rotated pair.
-func (m *SessionManager) Forget(refreshToken string) {
-	if refreshToken == "" {
-		return
-	}
-	m.refreshMu.Lock()
-	delete(m.refreshCache, refreshToken)
-	if _, inflight := m.refreshCalls[refreshToken]; inflight {
-		if m.refreshStale == nil {
-			m.refreshStale = make(map[string]struct{})
-		}
-		m.refreshStale[refreshToken] = struct{}{}
-	}
-	m.refreshMu.Unlock()
+	setCookie(w, SessionCookie, "", -1, true)
 }
 
 // Allowed compares the auth username to the configured account
@@ -146,150 +77,39 @@ func (m *SessionManager) Allowed(user User) bool {
 	return strings.EqualFold(strings.TrimSpace(user.Username), strings.TrimSpace(m.Username))
 }
 
-// Resolve returns a session for the request, refreshing server-side when the
-// access token has expired. It writes refreshed or cleared cookies as needed.
+// Resolve returns a session for the request by validating the opaque session
+// token against the auth service. Expired/revoked tokens clear the cookie.
 func (m *SessionManager) Resolve(ctx context.Context, w http.ResponseWriter, r *http.Request, clientIP string) (*Session, error) {
-	access, _ := r.Cookie(AccessCookie)
-	refresh, _ := r.Cookie(RefreshCookie)
-
-	if access != nil && access.Value != "" {
-		user, err := m.Client.Me(ctx, access.Value, clientIP)
-		if err == nil {
-			if !m.Allowed(*user) {
-				m.Clear(w)
-				return nil, ErrWrongAccount
-			}
-			session := &Session{User: *user, AccessToken: access.Value}
-			if refresh != nil {
-				session.RefreshToken = refresh.Value
-			}
-			return session, nil
-		}
-		if !IsUnauthorized(err) {
-			return nil, fmt.Errorf("resolve access token: %w", err)
-		}
-	}
-
-	if refresh == nil || refresh.Value == "" {
+	cookie, err := r.Cookie(SessionCookie)
+	if err != nil || cookie.Value == "" {
 		m.Clear(w)
 		return nil, ErrUnauthenticated
 	}
-
-	tokens, err := m.refresh(ctx, refresh.Value, clientIP)
+	result, err := m.Client.CurrentSession(ctx, cookie.Value, clientIP)
 	if err != nil {
-		if IsUnauthorized(err) || errors.Is(err, ErrUnauthenticated) {
+		if IsUnauthorized(err) {
 			m.Clear(w)
 			return nil, ErrUnauthenticated
 		}
-		return nil, fmt.Errorf("refresh session: %w", err)
+		return nil, fmt.Errorf("resolve session: %w", err)
 	}
-	if !m.Allowed(tokens.User) {
+	if !m.Allowed(result.User) {
 		m.Clear(w)
 		return nil, ErrWrongAccount
 	}
-	m.Establish(w, tokens)
-	return &Session{
-		User:             tokens.User,
-		AccessToken:      tokens.AccessToken,
-		RefreshToken:     tokens.RefreshToken,
-		AccessExpiresAt:  tokens.AccessExpiresAt,
-		RefreshExpiresAt: tokens.RefreshExpiresAt,
-	}, nil
+	return &Session{User: result.User, Token: cookie.Value, ExpiresAt: result.Session.AbsoluteExpiresAt}, nil
 }
 
-// refresh performs refresh rotation once per old token and shares the rotated
-// pair with concurrent callers that present the same token. Without this, two
-// requests at token expiry would both call auth; the second would replay the
-// rotated-away token and auth would revoke the whole family. The lock guards
-// only the maps: the auth call runs unlocked so a slow response does not stall
-// unrelated refreshes.
-func (m *SessionManager) refresh(ctx context.Context, refreshToken, clientIP string) (*Tokens, error) {
-	m.refreshMu.Lock()
-	if entry, ok := m.refreshCache[refreshToken]; ok {
-		if time.Now().Before(entry.expiresAt) {
-			m.refreshMu.Unlock()
-			return entry.tokens, nil
-		}
-		delete(m.refreshCache, refreshToken)
-	}
-	if call, ok := m.refreshCalls[refreshToken]; ok {
-		m.refreshMu.Unlock()
-		select {
-		case <-call.done:
-			return call.tokens, call.err
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
-	}
-	call := &refreshCall{done: make(chan struct{})}
-	if m.refreshCalls == nil {
-		m.refreshCalls = make(map[string]*refreshCall)
-	}
-	m.refreshCalls[refreshToken] = call
-	m.refreshMu.Unlock()
-
-	tokens, err := m.Client.Refresh(ctx, refreshToken, clientIP)
-
-	m.refreshMu.Lock()
-	delete(m.refreshCalls, refreshToken)
-	if _, stale := m.refreshStale[refreshToken]; stale {
-		// Logout revoked this token while the call was in flight. Discard the
-		// result instead of re-caching a session the browser already dropped.
-		delete(m.refreshStale, refreshToken)
-		tokens, err = nil, ErrUnauthenticated
-	} else if err == nil {
-		if m.refreshCache == nil {
-			m.refreshCache = make(map[string]refreshEntry)
-		}
-		now := time.Now()
-		for key, entry := range m.refreshCache {
-			if !now.Before(entry.expiresAt) {
-				delete(m.refreshCache, key)
-			}
-		}
-		if len(m.refreshCache) >= refreshCacheMax {
-			// A single-account deployment has at most a handful of live tokens;
-			// clearing is simpler than tracking insertion order.
-			m.refreshCache = make(map[string]refreshEntry)
-		}
-		ttl := m.refreshTTL
-		if ttl <= 0 {
-			ttl = refreshCacheTTL
-		}
-		// Stamp from completion, not from the pre-call timestamp: a slow auth
-		// call longer than the TTL would otherwise store an already-expired
-		// entry and let the next caller replay the old token.
-		m.refreshCache[refreshToken] = refreshEntry{tokens: tokens, expiresAt: time.Now().Add(ttl)}
-	}
-	m.refreshMu.Unlock()
-
-	call.tokens, call.err = tokens, err
-	close(call.done)
-	return tokens, err
-}
-
-// Revalidate rechecks a live session against auth without refreshing. A
-// refresh would rotate the token that the browser still holds, so the next
-// HTTP request would replay the old token and revoke the family. Callers that
-// see ErrUnauthenticated should close the connection and let the browser
-// reconnect, which performs the refresh exactly once through Resolve.
+// Revalidate rechecks a live session against auth without rotating anything.
 func (m *SessionManager) Revalidate(ctx context.Context, session *Session, clientIP string) error {
-	user, err := m.Client.Me(ctx, session.AccessToken, clientIP)
+	result, err := m.Client.CurrentSession(ctx, session.Token, clientIP)
 	if err != nil {
 		return err
 	}
-	if !m.Allowed(*user) {
+	if !m.Allowed(result.User) {
 		return ErrWrongAccount
 	}
 	return nil
-}
-
-// RefreshToken returns the refresh cookie value, if any.
-func RefreshToken(r *http.Request) string {
-	if cookie, err := r.Cookie(RefreshCookie); err == nil {
-		return cookie.Value
-	}
-	return ""
 }
 
 // CSRF implements the double-submit cookie pattern plus a server-generated

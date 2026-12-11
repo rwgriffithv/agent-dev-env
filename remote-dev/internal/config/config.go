@@ -14,6 +14,7 @@ import (
 
 const (
 	DefaultAuthURL     = "http://auth:8082"
+	DefaultClientID    = "remote-dev"
 	DefaultPort        = 8080
 	DefaultWorkdir     = "/workspaces/project"
 	DefaultTmuxSession = "remote-dev"
@@ -39,6 +40,7 @@ type Config struct {
 	SeedName     string
 	AuthURL      string
 	AuthAPIToken string
+	ClientID     string
 	Port         int
 	Workdir      string
 	TmuxSession  string
@@ -123,6 +125,30 @@ func validateAuthURL(raw string) error {
 	return nil
 }
 
+// validateClientID mirrors the auth service's client-id rule so a typo fails
+// before the seed registers an unusable client.
+func validateClientID(value string) error {
+	if value == "" || len(value) > 128 {
+		return fmt.Errorf("REMOTE_DEV_AUTH_CLIENT_ID must be 1-128 characters")
+	}
+	for _, char := range value {
+		if !(char == '-' || char == '_' || char == '.' ||
+			(char >= 'a' && char <= 'z') || (char >= 'A' && char <= 'Z') ||
+			(char >= '0' && char <= '9')) {
+			return fmt.Errorf("REMOTE_DEV_AUTH_CLIENT_ID may contain only letters, digits, dot, underscore, or hyphen")
+		}
+	}
+	return nil
+}
+
+func clientID(getenv Getenv) (string, error) {
+	value := strings.TrimSpace(stringEnv(getenv, "REMOTE_DEV_AUTH_CLIENT_ID", DefaultClientID))
+	if err := validateClientID(value); err != nil {
+		return "", err
+	}
+	return value, nil
+}
+
 func validateWorkdir(raw string) error {
 	if !strings.HasPrefix(raw, "/") {
 		return fmt.Errorf("REMOTE_DEV_WORKDIR must be an absolute path")
@@ -184,6 +210,10 @@ func LoadServe(getenv Getenv) (Config, error) {
 	if err := ValidateUsername(cfg.Username); err != nil {
 		return Config{}, err
 	}
+	cfg.ClientID, err = clientID(getenv)
+	if err != nil {
+		return Config{}, err
+	}
 	return cfg, nil
 }
 
@@ -195,6 +225,10 @@ func LoadSeed(getenv Getenv) (Config, error) {
 	}
 	cfg.Username = strings.TrimSpace(stringEnv(getenv, "REMOTE_DEV_USERNAME", ""))
 	if err := ValidateUsername(cfg.Username); err != nil {
+		return Config{}, err
+	}
+	cfg.ClientID, err = clientID(getenv)
+	if err != nil {
 		return Config{}, err
 	}
 	cfg.Password = getenv("REMOTE_DEV_PASSWORD")

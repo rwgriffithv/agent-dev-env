@@ -99,7 +99,7 @@ func openVoiceStream(t *testing.T, serverURL string, authenticated bool) (*http.
 		t.Fatalf("new request: %v", err)
 	}
 	if authenticated {
-		request.AddCookie(&http.Cookie{Name: identity.AccessCookie, Value: "access-1"})
+		request.AddCookie(&http.Cookie{Name: identity.SessionCookie, Value: "session-1"})
 	}
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {
@@ -305,20 +305,24 @@ func TestVoiceStreamReconnectsWhenUpstreamUnavailable(t *testing.T) {
 func TestVoiceStreamClosesWhenSessionRevoked(t *testing.T) {
 	var revoked atomic.Bool
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /auth/api/v1/config", func(w http.ResponseWriter, _ *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]int{
-			"passwordMinLength": 8, "accessTtlSeconds": 3600, "refreshTtlSeconds": 7200,
-		})
-	})
-	mux.HandleFunc("GET /auth/api/v1/me", func(w http.ResponseWriter, r *http.Request) {
-		if revoked.Load() || r.Header.Get("Authorization") != "Bearer access-1" {
+	mux.HandleFunc("GET /auth/api/v1/sessions/current", func(w http.ResponseWriter, r *http.Request) {
+		if revoked.Load() || r.Header.Get("Authorization") != "Bearer session-1" {
 			w.WriteHeader(http.StatusUnauthorized)
-			_ = json.NewEncoder(w).Encode(map[string]string{"error": "invalid_access_token"})
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "invalid_session"})
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"user": map[string]any{
-			"sub": "sub-1", "username": "dev@example.com", "name": "Remote Dev", "isActive": true,
-		}})
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"session": map[string]any{
+				"id": "sid-1", "createdAt": "2026-12-11T00:00:00Z",
+				"lastSeenAt":        "2026-12-11T00:00:00Z",
+				"idleExpiresAt":     time.Now().Unix() + 1800,
+				"absoluteExpiresAt": time.Now().Unix() + 43200,
+				"clientId":          "remote-dev", "userAgent": nil, "clientIp": nil,
+			},
+			"user": map[string]any{
+				"sub": "sub-1", "username": "dev@example.com", "name": "Remote Dev", "isActive": true,
+			},
+		})
 	})
 	authServer := httptest.NewServer(mux)
 	t.Cleanup(authServer.Close)

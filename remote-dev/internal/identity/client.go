@@ -33,21 +33,45 @@ type User struct {
 	DeletedAt   *string `json:"deletedAt,omitempty"`
 }
 
-// Tokens is the auth token-pair response.
-type Tokens struct {
-	AccessToken      string `json:"accessToken"`
-	AccessExpiresAt  int64  `json:"accessExpiresAt"`
-	RefreshToken     string `json:"refreshToken"`
-	RefreshExpiresAt int64  `json:"refreshExpiresAt"`
-	User             User   `json:"user"`
+// Session is the auth service's session metadata. Expiry instants are epoch
+// seconds; human-facing instants are ISO-8601 strings.
+type SessionInfo struct {
+	ID                string  `json:"id"`
+	CreatedAt         string  `json:"createdAt"`
+	LastSeenAt        string  `json:"lastSeenAt"`
+	IdleExpiresAt     int64   `json:"idleExpiresAt"`
+	AbsoluteExpiresAt int64   `json:"absoluteExpiresAt"`
+	ClientID          string  `json:"clientId"`
+	UserAgent         *string `json:"userAgent"`
+	ClientIP          *string `json:"clientIp"`
+}
+
+// LoginResult is the auth login response. Current-session reads return the
+// same session and user fields without a new token.
+type LoginResult struct {
+	SessionToken string      `json:"sessionToken,omitempty"`
+	Session      SessionInfo `json:"session"`
+	User         User        `json:"user"`
 }
 
 // AuthConfig is the non-secret runtime policy published by auth /config.
 type AuthConfig struct {
-	PasswordMinLength int `json:"passwordMinLength"`
-	AccessTTLSeconds  int `json:"accessTtlSeconds"`
-	RefreshTTLSeconds int `json:"refreshTtlSeconds"`
-	TokenTTLSeconds   int `json:"tokenTtlSeconds"`
+	PasswordMinLength         int    `json:"passwordMinLength"`
+	SessionIdleTTLSeconds     int    `json:"sessionIdleTtlSeconds"`
+	SessionAbsoluteTTLSeconds int    `json:"sessionAbsoluteTtlSeconds"`
+	AccessTTLSeconds          int    `json:"accessTtlSeconds"`
+	TokenTTLSeconds           int    `json:"tokenTtlSeconds"`
+	Issuer                    string `json:"issuer"`
+	JWKSURL                   string `json:"jwksUrl"`
+}
+
+// ClientInput is the idempotent first-party client registration body.
+type ClientInput struct {
+	Name      string              `json:"name"`
+	Kind      string              `json:"kind"`
+	Enabled   bool                `json:"enabled"`
+	Audiences []string            `json:"audiences"`
+	Scopes    map[string][]string `json:"scopes"`
 }
 
 // APIError is a structured error returned by the auth service.
@@ -151,72 +175,60 @@ func ipHeader(clientIP string) map[string]string {
 	return map[string]string{"X-Client-IP": clientIP}
 }
 
-// Login authenticates the configured account.
-func (c *Client) Login(ctx context.Context, identifier, password, clientIP string) (*Tokens, error) {
-	resp, err := c.do(ctx, http.MethodPost, "/auth/api/v1/login", map[string]string{
+// Login authenticates the configured account against its registered
+// first-party client.
+func (c *Client) Login(ctx context.Context, identifier, password, clientID, clientIP string) (*LoginResult, error) {
+	resp, err := c.do(ctx, http.MethodPost, "/auth/api/v1/sessions", map[string]string{
 		"identifier": identifier,
 		"password":   password,
+		"clientId":   clientID,
 	}, ipHeader(clientIP))
 	if err != nil {
 		return nil, err
 	}
-	var tokens Tokens
-	if err := c.decode(resp, &tokens); err != nil {
+	var result LoginResult
+	if err := c.decode(resp, &result); err != nil {
 		return nil, err
 	}
-	return &tokens, nil
+	return &result, nil
 }
 
-// Refresh rotates a refresh token. The auth service revokes the family when a
-// rotated-away token is replayed.
-func (c *Client) Refresh(ctx context.Context, refreshToken, clientIP string) (*Tokens, error) {
-	resp, err := c.do(ctx, http.MethodPost, "/auth/api/v1/refresh", map[string]string{
-		"refreshToken": refreshToken,
-	}, ipHeader(clientIP))
+// CurrentSession validates/touches the opaque session token and returns the
+// identity. A 401 means the session is expired or revoked.
+func (c *Client) CurrentSession(ctx context.Context, sessionToken, clientIP string) (*LoginResult, error) {
+	headers := ipHeader(clientIP)
+	if headers == nil {
+		headers = map[string]string{}
+	}
+	headers["Authorization"] = "Bearer " + sessionToken
+	resp, err := c.do(ctx, http.MethodGet, "/auth/api/v1/sessions/current", nil, headers)
 	if err != nil {
 		return nil, err
 	}
-	var tokens Tokens
-	if err := c.decode(resp, &tokens); err != nil {
+	var result LoginResult
+	if err := c.decode(resp, &result); err != nil {
 		return nil, err
 	}
-	return &tokens, nil
+	return &result, nil
 }
 
-// Logout revokes the refresh-token family.
-func (c *Client) Logout(ctx context.Context, refreshToken, clientIP string) error {
-	resp, err := c.do(ctx, http.MethodPost, "/auth/api/v1/logout", map[string]string{
-		"refreshToken": refreshToken,
-	}, ipHeader(clientIP))
+// Logout revokes the current session. It is idempotent server-side.
+func (c *Client) Logout(ctx context.Context, sessionToken, clientIP string) error {
+	headers := ipHeader(clientIP)
+	if headers == nil {
+		headers = map[string]string{}
+	}
+	headers["Authorization"] = "Bearer " + sessionToken
+	resp, err := c.do(ctx, http.MethodDelete, "/auth/api/v1/sessions/current", nil, headers)
 	if err != nil {
 		return err
 	}
 	return c.decode(resp, nil)
 }
 
-// Me resolves an access token to the current identity.
-func (c *Client) Me(ctx context.Context, accessToken, clientIP string) (*User, error) {
-	headers := ipHeader(clientIP)
-	if headers == nil {
-		headers = map[string]string{}
-	}
-	headers["Authorization"] = "Bearer " + accessToken
-	resp, err := c.do(ctx, http.MethodGet, "/auth/api/v1/me", nil, headers)
-	if err != nil {
-		return nil, err
-	}
-	var payload struct {
-		User User `json:"user"`
-	}
-	if err := c.decode(resp, &payload); err != nil {
-		return nil, err
-	}
-	return &payload.User, nil
-}
-
-// Config reads the public auth policy (TTLs and password minimum).
+// Config reads the public auth policy (session/token TTLs and password minimum).
 func (c *Client) Config(ctx context.Context) (*AuthConfig, error) {
-	resp, err := c.do(ctx, http.MethodGet, "/auth/api/v1/config", nil, nil)
+	resp, err := c.do(ctx, http.MethodGet, "/config", nil, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -247,7 +259,7 @@ func (c *Client) management(ctx context.Context, method, path string, body any) 
 // tombstones. The returned total is the full match count, which can exceed the
 // page size; callers that need an exact count must use it instead of len(items).
 func (c *Client) ListUsers(ctx context.Context, username string, deleted bool) ([]User, int, error) {
-	path := "/auth/api/v1/users?username=" + url.QueryEscape(username) + "&limit=10"
+	path := "/auth/api/v1/admin/users?username=" + url.QueryEscape(username) + "&limit=10"
 	if deleted {
 		path += "&deleted=true"
 	}
@@ -265,9 +277,20 @@ func (c *Client) ListUsers(ctx context.Context, username string, deleted bool) (
 	return payload.Items, payload.Total, nil
 }
 
+// UpsertClient registers or updates this deployment's first-party client.
+// Login rejects unknown clients, so a fresh auth database needs this before
+// the account can sign in. The endpoint is idempotent.
+func (c *Client) UpsertClient(ctx context.Context, clientID string, input ClientInput) error {
+	resp, err := c.management(ctx, http.MethodPut, "/auth/api/v1/admin/clients/"+url.PathEscape(clientID), input)
+	if err != nil {
+		return err
+	}
+	return c.decode(resp, nil)
+}
+
 // CreateUser creates the seeded account.
 func (c *Client) CreateUser(ctx context.Context, username, name, password string) (*User, error) {
-	resp, err := c.management(ctx, http.MethodPost, "/auth/api/v1/users", map[string]string{
+	resp, err := c.management(ctx, http.MethodPost, "/auth/api/v1/admin/users", map[string]string{
 		"username": username,
 		"name":     name,
 		"password": password,
@@ -285,7 +308,7 @@ func (c *Client) CreateUser(ctx context.Context, username, name, password string
 // RenameUser changes the account username while keeping its sub (and any role
 // assignments keyed by sub in downstream applications).
 func (c *Client) RenameUser(ctx context.Context, sub, username string) (*User, error) {
-	resp, err := c.management(ctx, http.MethodPatch, "/auth/api/v1/users/"+url.PathEscape(sub), map[string]string{
+	resp, err := c.management(ctx, http.MethodPatch, "/auth/api/v1/admin/users/"+url.PathEscape(sub), map[string]string{
 		"username": username,
 	})
 	if err != nil {
@@ -298,20 +321,20 @@ func (c *Client) RenameUser(ctx context.Context, sub, username string) (*User, e
 	return &user, nil
 }
 
-// RevokeTokens bumps the account's token version and revokes its refresh-token
-// families, ending every existing session. It is used after a rename so a
-// still-valid browser cookie cannot continue the old session.
-func (c *Client) RevokeTokens(ctx context.Context, sub string) error {
-	resp, err := c.management(ctx, http.MethodPost, "/auth/api/v1/users/"+url.PathEscape(sub)+"/revoke-tokens", nil)
+// RevokeSessions ends every session for the account. Used before a rename so
+// an old browser cookie cannot continue under the new username.
+func (c *Client) RevokeSessions(ctx context.Context, sub string) error {
+	resp, err := c.management(ctx, http.MethodPost, "/auth/api/v1/admin/users/"+url.PathEscape(sub)+"/sessions/revoke-all", nil)
 	if err != nil {
 		return err
 	}
 	return c.decode(resp, nil)
 }
 
-// SetUserActive reconciles the account's active flag.
+// SetUserActive reconciles the account's active flag. Deactivation also
+// revokes every session server-side; reactivation does not restore them.
 func (c *Client) SetUserActive(ctx context.Context, sub string, active bool) error {
-	resp, err := c.management(ctx, http.MethodPatch, "/auth/api/v1/users/"+url.PathEscape(sub), map[string]bool{
+	resp, err := c.management(ctx, http.MethodPatch, "/auth/api/v1/admin/users/"+url.PathEscape(sub), map[string]bool{
 		"isActive": active,
 	})
 	if err != nil {
@@ -320,10 +343,10 @@ func (c *Client) SetUserActive(ctx context.Context, sub string, active bool) err
 	return c.decode(resp, nil)
 }
 
-// ResetPassword sets the account password. The auth service is idempotent and
-// reports whether the value actually changed.
+// ResetPassword sets the account password. The auth service is idempotent,
+// reports whether the value actually changed, and revokes sessions on change.
 func (c *Client) ResetPassword(ctx context.Context, sub, password string) (bool, error) {
-	resp, err := c.management(ctx, http.MethodPost, "/auth/api/v1/users/"+url.PathEscape(sub)+"/password", map[string]string{
+	resp, err := c.management(ctx, http.MethodPost, "/auth/api/v1/admin/users/"+url.PathEscape(sub)+"/password", map[string]string{
 		"password": password,
 	})
 	if err != nil {

@@ -23,6 +23,9 @@ func TestLoadServeDefaults(t *testing.T) {
 	if cfg.AuthURL != DefaultAuthURL {
 		t.Errorf("AuthURL = %q, want %q", cfg.AuthURL, DefaultAuthURL)
 	}
+	if cfg.ClientID != DefaultClientID {
+		t.Errorf("ClientID = %q, want %q", cfg.ClientID, DefaultClientID)
+	}
 	if cfg.Workdir != DefaultWorkdir {
 		t.Errorf("Workdir = %q, want %q", cfg.Workdir, DefaultWorkdir)
 	}
@@ -49,6 +52,7 @@ func TestLoadServeRejectsBadInput(t *testing.T) {
 		{"missing username", func(m map[string]string) { delete(m, "REMOTE_DEV_USERNAME") }},
 		{"short username", func(m map[string]string) { m["REMOTE_DEV_USERNAME"] = "ab" }},
 		{"bad auth url", func(m map[string]string) { m["AUTH_URL"] = "auth:8082" }},
+		{"bad client id", func(m map[string]string) { m["REMOTE_DEV_AUTH_CLIENT_ID"] = "bad client" }},
 		{"bad port", func(m map[string]string) { m["REMOTE_DEV_PORT"] = "70000" }},
 		{"bad idle", func(m map[string]string) { m["REMOTE_DEV_IDLE_TIMEOUT_MINUTES"] = "0" }},
 		{"bad session", func(m map[string]string) { m["REMOTE_DEV_TMUX_SESSION"] = "bad session" }},
@@ -96,6 +100,18 @@ func TestLoadSeed(t *testing.T) {
 	if cfg.SeedName != "dev@example.com" {
 		t.Errorf("SeedName = %q", cfg.SeedName)
 	}
+	if cfg.ClientID != DefaultClientID {
+		t.Errorf("ClientID = %q, want %q", cfg.ClientID, DefaultClientID)
+	}
+	values["REMOTE_DEV_AUTH_CLIENT_ID"] = "my-remote"
+	cfg, err = LoadSeed(env(values))
+	if err != nil {
+		t.Fatalf("LoadSeed custom client: %v", err)
+	}
+	if cfg.ClientID != "my-remote" {
+		t.Errorf("ClientID = %q, want my-remote", cfg.ClientID)
+	}
+	values["REMOTE_DEV_AUTH_CLIENT_ID"] = ""
 
 	values["REMOTE_DEV_PASSWORD"] = "short"
 	if _, err := LoadSeed(env(values)); err == nil {

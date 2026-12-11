@@ -164,12 +164,7 @@ func testAuthServerForUsername(t *testing.T, username string) *httptest.Server {
 	user := map[string]any{
 		"sub": "sub-1", "username": username, "name": "Remote Dev", "isActive": true,
 	}
-	mux.HandleFunc("GET /auth/api/v1/config", func(w http.ResponseWriter, _ *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]int{
-			"passwordMinLength": 8, "accessTtlSeconds": 3600, "refreshTtlSeconds": 7200,
-		})
-	})
-	mux.HandleFunc("POST /auth/api/v1/login", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /auth/api/v1/sessions", func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]string
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		if body["password"] == "rate-limit" {
@@ -183,32 +178,47 @@ func testAuthServerForUsername(t *testing.T, username string) *httptest.Server {
 			_ = json.NewEncoder(w).Encode(map[string]string{"error": "account_banned"})
 			return
 		}
+		if body["password"] == "unknown-client" {
+			w.WriteHeader(http.StatusUnauthorized)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "invalid_client"})
+			return
+		}
 		if body["password"] != "a-long-unique-password" {
 			w.WriteHeader(http.StatusUnauthorized)
 			_ = json.NewEncoder(w).Encode(map[string]string{"error": "invalid_credentials"})
 			return
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"accessToken": "access-1", "accessExpiresAt": 1,
-			"refreshToken": "refresh-1", "refreshExpiresAt": 2, "user": user,
+			"sessionToken": "session-1",
+			"session": map[string]any{
+				"id": "sid-1", "createdAt": "2026-12-11T00:00:00Z",
+				"lastSeenAt":        "2026-12-11T00:00:00Z",
+				"idleExpiresAt":     time.Now().Unix() + 1800,
+				"absoluteExpiresAt": time.Now().Unix() + 43200,
+				"clientId":          "remote-dev", "userAgent": nil, "clientIp": nil,
+			},
+			"user": user,
 		})
 	})
-	mux.HandleFunc("POST /auth/api/v1/refresh", func(w http.ResponseWriter, _ *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"accessToken": "access-2", "accessExpiresAt": 1,
-			"refreshToken": "refresh-2", "refreshExpiresAt": 2, "user": user,
-		})
-	})
-	mux.HandleFunc("POST /auth/api/v1/logout", func(w http.ResponseWriter, _ *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]bool{"success": true})
-	})
-	mux.HandleFunc("GET /auth/api/v1/me", func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer access-1" {
+	mux.HandleFunc("GET /auth/api/v1/sessions/current", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer session-1" {
 			w.WriteHeader(http.StatusUnauthorized)
-			_ = json.NewEncoder(w).Encode(map[string]string{"error": "invalid_access_token"})
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "invalid_session"})
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"user": user, "expiresAt": 1})
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"session": map[string]any{
+				"id": "sid-1", "createdAt": "2026-12-11T00:00:00Z",
+				"lastSeenAt":        "2026-12-11T00:00:00Z",
+				"idleExpiresAt":     time.Now().Unix() + 1800,
+				"absoluteExpiresAt": time.Now().Unix() + 43200,
+				"clientId":          "remote-dev", "userAgent": nil, "clientIp": nil,
+			},
+			"user": user,
+		})
+	})
+	mux.HandleFunc("DELETE /auth/api/v1/sessions/current", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]bool{"success": true})
 	})
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
@@ -326,8 +336,8 @@ func TestLoginFlow(t *testing.T) {
 	for _, cookie := range response.Cookies() {
 		names[cookie.Name] = true
 	}
-	if !names["__Host-rd_access"] || !names["__Host-rd_refresh"] {
-		t.Fatalf("session cookies missing: %v", names)
+	if !names["__Host-rd_session"] {
+		t.Fatalf("session cookie missing: %v", names)
 	}
 }
 
@@ -531,7 +541,7 @@ func TestWebSocketRejectsCrossOrigin(t *testing.T) {
 	defer cancel()
 	header := http.Header{}
 	header.Set("Origin", "https://evil.example")
-	header.Set("Cookie", "__Host-rd_access=access-1")
+	header.Set("Cookie", "__Host-rd_session=session-1")
 	conn, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPHeader: header})
 	if err == nil {
 		_ = conn.Close(websocket.StatusNormalClosure, "")
@@ -546,7 +556,7 @@ func TestWebSocketProtocol(t *testing.T) {
 	defer cancel()
 	header := http.Header{}
 	header.Set("Origin", "https://rdev.example.com")
-	header.Set("Cookie", "__Host-rd_access=access-1")
+	header.Set("Cookie", "__Host-rd_session=session-1")
 	conn, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPHeader: header})
 	if err != nil {
 		t.Fatalf("dial: %v", err)
@@ -627,23 +637,27 @@ func (a *mutableAuth) set(unauthorized bool, username string) {
 func (a *mutableAuth) server(t *testing.T) *httptest.Server {
 	t.Helper()
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /auth/api/v1/config", func(w http.ResponseWriter, _ *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]int{
-			"passwordMinLength": 8, "accessTtlSeconds": 3600, "refreshTtlSeconds": 7200,
-		})
-	})
-	mux.HandleFunc("GET /auth/api/v1/me", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /auth/api/v1/sessions/current", func(w http.ResponseWriter, _ *http.Request) {
 		a.mu.Lock()
 		unauthorized, username := a.unauthorized, a.username
 		a.mu.Unlock()
 		if unauthorized {
 			w.WriteHeader(http.StatusUnauthorized)
-			_ = json.NewEncoder(w).Encode(map[string]string{"error": "invalid_access_token"})
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "invalid_session"})
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"user": map[string]any{
-			"sub": "sub-1", "username": username, "name": "Remote Dev", "isActive": true,
-		}, "expiresAt": 1})
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"session": map[string]any{
+				"id": "sid-1", "createdAt": "2026-12-11T00:00:00Z",
+				"lastSeenAt":        "2026-12-11T00:00:00Z",
+				"idleExpiresAt":     time.Now().Unix() + 1800,
+				"absoluteExpiresAt": time.Now().Unix() + 43200,
+				"clientId":          "remote-dev", "userAgent": nil, "clientIp": nil,
+			},
+			"user": map[string]any{
+				"sub": "sub-1", "username": username, "name": "Remote Dev", "isActive": true,
+			},
+		})
 	})
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
@@ -656,7 +670,7 @@ func openTestSocket(t *testing.T, serverURL string) (*websocket.Conn, context.Co
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	header := http.Header{}
 	header.Set("Origin", "https://rdev.example.com")
-	header.Set("Cookie", "__Host-rd_access=access-1")
+	header.Set("Cookie", "__Host-rd_session=session-1")
 	conn, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPHeader: header})
 	if err != nil {
 		cancel()
@@ -721,7 +735,7 @@ func TestWebSocketClosesWithShellExited(t *testing.T) {
 var terminalCSRFPattern = regexp.MustCompile(`data-csrf="([^"]+)"`)
 
 func sessionAccessCookie() *http.Cookie {
-	return &http.Cookie{Name: "__Host-rd_access", Value: "access-1"}
+	return &http.Cookie{Name: "__Host-rd_session", Value: "session-1"}
 }
 
 func tabCredentials(t *testing.T, serverURL string) (*http.Cookie, *http.Cookie, string) {

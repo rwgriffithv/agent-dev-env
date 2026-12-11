@@ -117,8 +117,9 @@ services:
       - AUTH_PORT=${REMOTE_DEV_AUTH_PORT:-8082}
       - AUTH_DATA_DIR=/app/data/auth
       - AUTH_DB_PATH=/app/data/auth/db/auth.db
+      - AUTH_ISSUER=https://${REMOTE_DEV_DOMAIN:?REMOTE_DEV_DOMAIN is required}
+      - AUTH_KEY_DIR=/app/data/auth/keys
       - AUTH_API_TOKEN=${REMOTE_DEV_AUTH_API_TOKEN:?REMOTE_DEV_AUTH_API_TOKEN is required}
-      - AUTH_SIGNING_SECRET=${REMOTE_DEV_AUTH_SIGNING_SECRET:?REMOTE_DEV_AUTH_SIGNING_SECRET is required}
     volumes:
       # Project-local under agent-dev-env/data, deconflicted from the primary
       # app's ./data. Own SQLite DB; never joined to a non-internal network.
@@ -170,11 +171,12 @@ services:
       # loop. Keep this per-container and ephemeral; prompt history and TUI
       # state reset on container recreate.
     environment:
-      # No password, management token, signing secret, or tunnel token in this
+      # No password, management token, signing key, or tunnel token in this
       # process environment. The mounted .env.remote-dev is still readable by
       # the app process; this is not a confidentiality boundary.
       - REMOTE_DEV_DOMAIN=${REMOTE_DEV_DOMAIN:?REMOTE_DEV_DOMAIN is required}
       - REMOTE_DEV_USERNAME=${REMOTE_DEV_USERNAME:?REMOTE_DEV_USERNAME is required}
+      - REMOTE_DEV_AUTH_CLIENT_ID=${REMOTE_DEV_AUTH_CLIENT_ID:-remote-dev}
       - REMOTE_DEV_PORT=${REMOTE_DEV_APP_PORT:-8080}
       - REMOTE_DEV_WORKDIR=/workspaces/${REMOTE_DEV_WORKSPACE_NAME:-project}
       - REMOTE_DEV_TMUX_SESSION=${REMOTE_DEV_TMUX_SESSION:-remote-dev}
@@ -226,6 +228,7 @@ services:
       - AUTH_URL=http://auth:${REMOTE_DEV_AUTH_PORT:-8082}
       - AUTH_API_TOKEN=${REMOTE_DEV_AUTH_API_TOKEN:?REMOTE_DEV_AUTH_API_TOKEN is required}
       - REMOTE_DEV_USERNAME=${REMOTE_DEV_USERNAME:?REMOTE_DEV_USERNAME is required}
+      - REMOTE_DEV_AUTH_CLIENT_ID=${REMOTE_DEV_AUTH_CLIENT_ID:-remote-dev}
       # Non-fatal here so `down`, `status`, and `logs` can parse the model
       # before the password is set. `validate_required` gates `up`, and
       # LoadSeed rejects an empty password with its own message.

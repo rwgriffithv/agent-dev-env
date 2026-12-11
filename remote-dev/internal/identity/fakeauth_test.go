@@ -18,18 +18,17 @@ type fakeAuth struct {
 	users    map[string]*User
 	deleted  map[string]*User
 	password map[string]string
-	access   string
-	refresh  string
+	sessions map[string]User
 	user     User
 	nextID   int
 	// loginStatus lets a test force a specific login error.
 	loginStatus int
-	// refreshStatus lets a test force a refresh error.
-	refreshStatus int
-	// refreshDelay makes the refresh handler slow so a test can exercise the
-	// rotation cache when auth takes longer than its TTL.
-	refreshDelay time.Duration
-	// revokeCalls counts successful management revoke calls by sub.
+	// loginClientID records the clientId sent by the last login.
+	loginClientID string
+	// client is the last registered first-party client.
+	client      *ClientInput
+	clientCalls int
+	// revokeCalls counts successful revoke-all calls by sub.
 	revokeCalls map[string]int
 	// revokeStatus forces a revoke error when non-zero.
 	revokeStatus int
@@ -41,20 +40,27 @@ func newFakeAuth() *fakeAuth {
 		users:       map[string]*User{"sub-1": &user},
 		deleted:     map[string]*User{},
 		password:    map[string]string{"dev@example.com": "a-long-unique-password"},
-		access:      "access-1",
-		refresh:     "refresh-1",
+		sessions:    map[string]User{"session-1": user},
 		user:        user,
 		revokeCalls: map[string]int{},
 	}
 }
 
-func (f *fakeAuth) tokens() Tokens {
-	return Tokens{
-		AccessToken:      f.access,
-		AccessExpiresAt:  1,
-		RefreshToken:     f.refresh,
-		RefreshExpiresAt: 2,
-		User:             f.user,
+func (f *fakeAuth) issueSessionLocked(user User) LoginResult {
+	f.nextID++
+	token := fmt.Sprintf("session-%d", f.nextID+1)
+	f.sessions[token] = user
+	return LoginResult{
+		SessionToken: token,
+		Session: SessionInfo{
+			ID:                fmt.Sprintf("sid-%d", f.nextID+1),
+			CreatedAt:         "2026-12-11T00:00:00Z",
+			LastSeenAt:        "2026-12-11T00:00:00Z",
+			IdleExpiresAt:     time.Now().Unix() + 1800,
+			AbsoluteExpiresAt: time.Now().Unix() + 43200,
+			ClientID:          "remote-dev",
+		},
+		User: user,
 	}
 }
 
@@ -66,73 +72,108 @@ func (f *fakeAuth) requireManagement(w http.ResponseWriter, r *http.Request) boo
 	return true
 }
 
+func bearerToken(r *http.Request) string {
+	const prefix = "Bearer "
+	value := r.Header.Get("Authorization")
+	if !strings.HasPrefix(value, prefix) {
+		return ""
+	}
+	return strings.TrimPrefix(value, prefix)
+}
+
 func (f *fakeAuth) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte("ok"))
 	})
-	mux.HandleFunc("GET /auth/api/v1/config", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, AuthConfig{PasswordMinLength: 8, AccessTTLSeconds: 3600, RefreshTTLSeconds: 7200})
+	mux.HandleFunc("GET /config", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, AuthConfig{
+			PasswordMinLength:         8,
+			SessionIdleTTLSeconds:     1800,
+			SessionAbsoluteTTLSeconds: 43200,
+			AccessTTLSeconds:          900,
+			TokenTTLSeconds:           3600,
+			Issuer:                    "https://auth.test",
+			JWKSURL:                   "https://auth.test/.well-known/jwks.json",
+		})
 	})
-	mux.HandleFunc("POST /auth/api/v1/login", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /auth/api/v1/sessions", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Identifier string `json:"identifier"`
 			Password   string `json:"password"`
+			ClientID   string `json:"clientId"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
-		if f.loginStatus != 0 {
-			writeError(w, f.loginStatus, "forced")
+		f.mu.Lock()
+		f.loginClientID = body.ClientID
+		status := f.loginStatus
+		f.mu.Unlock()
+		if status != 0 {
+			writeError(w, status, "forced")
+			return
+		}
+		if body.ClientID == "" || body.ClientID == "unknown" {
+			writeError(w, http.StatusUnauthorized, "invalid_client")
 			return
 		}
 		f.mu.Lock()
 		password := f.password[body.Identifier]
+		user, ok := f.users["sub-1"]
 		f.mu.Unlock()
-		if password == "" || password != body.Password {
+		if !ok || password == "" || password != body.Password || !strings.EqualFold(user.Username, body.Identifier) {
 			writeError(w, http.StatusUnauthorized, "invalid_credentials")
 			return
 		}
-		writeJSON(w, http.StatusOK, f.tokens())
-	})
-	mux.HandleFunc("POST /auth/api/v1/refresh", func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			RefreshToken string `json:"refreshToken"`
-		}
-		_ = json.NewDecoder(r.Body).Decode(&body)
 		f.mu.Lock()
-		delay := f.refreshDelay
+		result := f.issueSessionLocked(*user)
 		f.mu.Unlock()
-		if delay > 0 {
-			time.Sleep(delay)
-		}
+		writeJSON(w, http.StatusOK, result)
+	})
+	mux.HandleFunc("GET /auth/api/v1/sessions/current", func(w http.ResponseWriter, r *http.Request) {
+		token := bearerToken(r)
 		f.mu.Lock()
-		defer f.mu.Unlock()
-		if f.refreshStatus != 0 || body.RefreshToken != f.refresh {
-			status := f.refreshStatus
-			if status == 0 {
-				status = http.StatusUnauthorized
-			}
-			writeError(w, status, "invalid_refresh_token")
+		user, ok := f.sessions[token]
+		f.mu.Unlock()
+		if !ok {
+			writeError(w, http.StatusUnauthorized, "invalid_session")
 			return
 		}
-		f.nextID++
-		f.access = fmt.Sprintf("access-%d", f.nextID+1)
-		f.refresh = fmt.Sprintf("refresh-%d", f.nextID+1)
-		writeJSON(w, http.StatusOK, f.tokens())
+		writeJSON(w, http.StatusOK, LoginResult{
+			Session: SessionInfo{
+				ID:                "sid-1",
+				CreatedAt:         "2026-12-11T00:00:00Z",
+				LastSeenAt:        "2026-12-11T00:00:00Z",
+				IdleExpiresAt:     time.Now().Unix() + 1800,
+				AbsoluteExpiresAt: time.Now().Unix() + 43200,
+				ClientID:          "remote-dev",
+			},
+			User: user,
+		})
 	})
-	mux.HandleFunc("POST /auth/api/v1/logout", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("DELETE /auth/api/v1/sessions/current", func(w http.ResponseWriter, r *http.Request) {
+		token := bearerToken(r)
+		f.mu.Lock()
+		delete(f.sessions, token)
+		f.mu.Unlock()
 		writeJSON(w, http.StatusOK, map[string]bool{"success": true})
 	})
-	mux.HandleFunc("GET /auth/api/v1/me", func(w http.ResponseWriter, r *http.Request) {
-		f.mu.Lock()
-		access, user := f.access, f.user
-		f.mu.Unlock()
-		if r.Header.Get("Authorization") != "Bearer "+access {
-			writeError(w, http.StatusUnauthorized, "invalid_access_token")
+	mux.HandleFunc("PUT /auth/api/v1/admin/clients/{clientID}", func(w http.ResponseWriter, r *http.Request) {
+		if !f.requireManagement(w, r) {
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"user": user, "expiresAt": 1})
+		var input ClientInput
+		_ = json.NewDecoder(r.Body).Decode(&input)
+		f.mu.Lock()
+		f.client = &input
+		f.clientCalls++
+		f.mu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]any{
+			"clientId": r.PathValue("clientID"), "name": input.Name, "kind": input.Kind,
+			"enabled": input.Enabled, "canIntrospect": false, "createdAt": "", "updatedAt": "",
+			"audiences": input.Audiences, "scopes": input.Scopes,
+		})
 	})
-	mux.HandleFunc("GET /auth/api/v1/users", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /auth/api/v1/admin/users", func(w http.ResponseWriter, r *http.Request) {
 		if !f.requireManagement(w, r) {
 			return
 		}
@@ -160,7 +201,7 @@ func (f *fakeAuth) handler() http.Handler {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": total})
 	})
-	mux.HandleFunc("POST /auth/api/v1/users", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /auth/api/v1/admin/users", func(w http.ResponseWriter, r *http.Request) {
 		if !f.requireManagement(w, r) {
 			return
 		}
@@ -178,7 +219,7 @@ func (f *fakeAuth) handler() http.Handler {
 		f.mu.Unlock()
 		writeJSON(w, http.StatusCreated, user)
 	})
-	mux.HandleFunc("PATCH /auth/api/v1/users/{sub}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("PATCH /auth/api/v1/admin/users/{sub}", func(w http.ResponseWriter, r *http.Request) {
 		if !f.requireManagement(w, r) {
 			return
 		}
@@ -187,8 +228,9 @@ func (f *fakeAuth) handler() http.Handler {
 			IsActive *bool  `json:"isActive"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
+		sub := r.PathValue("sub")
 		f.mu.Lock()
-		user := f.users[r.PathValue("sub")]
+		user := f.users[sub]
 		if user != nil {
 			if body.Username != "" && body.Username != user.Username {
 				if password, ok := f.password[user.Username]; ok {
@@ -199,6 +241,9 @@ func (f *fakeAuth) handler() http.Handler {
 			}
 			if body.IsActive != nil {
 				user.IsActive = *body.IsActive
+				if !*body.IsActive {
+					f.revokeSessionsLocked(sub)
+				}
 			}
 		}
 		f.mu.Unlock()
@@ -208,7 +253,7 @@ func (f *fakeAuth) handler() http.Handler {
 		}
 		writeJSON(w, http.StatusOK, user)
 	})
-	mux.HandleFunc("POST /auth/api/v1/users/{sub}/revoke-tokens", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /auth/api/v1/admin/users/{sub}/sessions/revoke-all", func(w http.ResponseWriter, r *http.Request) {
 		if !f.requireManagement(w, r) {
 			return
 		}
@@ -218,6 +263,7 @@ func (f *fakeAuth) handler() http.Handler {
 		status := f.revokeStatus
 		if ok && status == 0 {
 			f.revokeCalls[sub]++
+			f.revokeSessionsLocked(sub)
 		}
 		f.mu.Unlock()
 		switch {
@@ -229,7 +275,7 @@ func (f *fakeAuth) handler() http.Handler {
 			writeJSON(w, http.StatusOK, map[string]bool{"success": true})
 		}
 	})
-	mux.HandleFunc("POST /auth/api/v1/users/{sub}/password", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /auth/api/v1/admin/users/{sub}/password", func(w http.ResponseWriter, r *http.Request) {
 		if !f.requireManagement(w, r) {
 			return
 		}
@@ -237,12 +283,14 @@ func (f *fakeAuth) handler() http.Handler {
 			Password string `json:"password"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
+		sub := r.PathValue("sub")
 		f.mu.Lock()
-		user := f.users[r.PathValue("sub")]
+		user := f.users[sub]
 		changed := false
 		if user != nil && f.password[user.Username] != body.Password {
 			f.password[user.Username] = body.Password
 			changed = true
+			f.revokeSessionsLocked(sub)
 		}
 		f.mu.Unlock()
 		if user == nil {
@@ -252,6 +300,14 @@ func (f *fakeAuth) handler() http.Handler {
 		writeJSON(w, http.StatusOK, map[string]bool{"success": true, "changed": changed})
 	})
 	return mux
+}
+
+func (f *fakeAuth) revokeSessionsLocked(sub string) {
+	for token, user := range f.sessions {
+		if user.Sub == sub {
+			delete(f.sessions, token)
+		}
+	}
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {

@@ -205,7 +205,7 @@ func TestSessionStatusEndpoint(t *testing.T) {
 	}
 
 	request, _ := http.NewRequest(http.MethodGet, server.URL+"/api/session/status", nil)
-	request.AddCookie(&http.Cookie{Name: "__Host-rd_access", Value: "access-1"})
+	request.AddCookie(&http.Cookie{Name: "__Host-rd_session", Value: "session-1"})
 	response, err = http.DefaultClient.Do(request)
 	if err != nil {
 		t.Fatalf("authenticated GET /api/session/status: %v", err)

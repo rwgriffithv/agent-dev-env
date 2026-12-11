@@ -309,10 +309,10 @@ func (s *Server) terminalWS(w http.ResponseWriter, r *http.Request) {
 	}()
 	defer close(pingDone)
 
-	// Revalidate the session periodically so an auth-side revocation (password
-	// reset, token-version bump, family revoke) ends a live terminal instead of
-	// waiting for the next HTTP request. On an expired access token, close and
-	// let the browser reconnect; Resolve refreshes the cookie pair exactly once.
+	// Revalidate the session periodically so an auth-side revocation (logout,
+	// password reset, admin revoke, deactivation) ends a live terminal instead
+	// of waiting for the next HTTP request. The lookup also refreshes the
+	// session's idle expiry. On 401/403, close and let the browser reconnect.
 	revalidateInterval := s.revalidateInterval
 	if revalidateInterval <= 0 {
 		revalidateInterval = defaultRevalidateInterval

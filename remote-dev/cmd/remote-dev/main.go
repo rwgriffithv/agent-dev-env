@@ -141,6 +141,7 @@ func runSeed() {
 		Username: cfg.Username,
 		Password: cfg.Password,
 		Name:     cfg.SeedName,
+		ClientID: cfg.ClientID,
 	}, logger); err != nil {
 		logger.Error("seed failed", "err", err)
 		os.Exit(1)

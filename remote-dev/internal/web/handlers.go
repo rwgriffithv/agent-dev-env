@@ -91,7 +91,7 @@ func (s *Server) loginSubmit(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	tokens, err := s.Auth.Login(ctx, username, password, ClientIP(r))
+	result, err := s.Auth.Login(ctx, username, password, s.Config.ClientID, ClientIP(r))
 	if err != nil {
 		var apiErr *identity.APIError
 		switch {
@@ -106,6 +106,9 @@ func (s *Server) loginSubmit(w http.ResponseWriter, r *http.Request) {
 		case errors.As(err, &apiErr) && apiErr.Status == http.StatusForbidden:
 			s.Logger.Warn("login rejected", "reason", "account_unavailable", "client", ClientIP(r))
 			s.renderLoginError(w, r, http.StatusForbidden, "This account is not available.")
+		case errors.As(err, &apiErr) && apiErr.Code == "invalid_client":
+			s.Logger.Error("login rejected", "reason", "invalid_client", "client", ClientIP(r))
+			s.renderLoginError(w, r, http.StatusUnauthorized, "Sign-in is not configured for remote-dev.")
 		case errors.As(err, &apiErr) && apiErr.Status == http.StatusUnauthorized:
 			s.Logger.Warn("login rejected", "reason", "invalid_credentials", "client", ClientIP(r))
 			s.renderLoginError(w, r, http.StatusUnauthorized, "Invalid username or password.")
@@ -116,16 +119,16 @@ func (s *Server) loginSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !s.Sessions.Allowed(tokens.User) {
+	if !s.Sessions.Allowed(result.User) {
 		s.Sessions.Clear(w)
 		s.Logger.Warn("login rejected", "reason", "wrong_account", "client", ClientIP(r))
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
 
-	s.Sessions.Establish(w, tokens)
+	s.Sessions.Establish(w, result)
 	s.CSRF.Rotate(w)
-	s.Logger.Info("login succeeded", "username", tokens.User.Username, "client", ClientIP(r))
+	s.Logger.Info("login succeeded", "username", result.User.Username, "client", ClientIP(r))
 	s.redirect(w, r, "/")
 }
 
@@ -144,16 +147,18 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
-	refresh := identity.RefreshToken(r)
-	if refresh != "" {
+	sessionToken := ""
+	if cookie, err := r.Cookie(identity.SessionCookie); err == nil {
+		sessionToken = cookie.Value
+	}
+	if sessionToken != "" {
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-		if err := s.Auth.Logout(ctx, refresh, ClientIP(r)); err != nil {
+		if err := s.Auth.Logout(ctx, sessionToken, ClientIP(r)); err != nil {
 			s.Logger.Warn("logout revoke failed", "err", err)
 		}
 		cancel()
 	}
 	s.Sessions.Clear(w)
-	s.Sessions.Forget(refresh)
 	s.Logger.Info("logout", "client", ClientIP(r))
 	s.redirect(w, r, "/login")
 }

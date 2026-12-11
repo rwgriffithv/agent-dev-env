@@ -100,24 +100,11 @@ type Server struct {
 	revalidateInterval time.Duration
 }
 
-// New constructs the server and loads the public auth policy. A transient
-// auth outage falls back to the auth defaults instead of refusing to start;
-// Compose still orders startup after auth is healthy.
+// New constructs the server. Cookie lifetime comes from the session response
+// itself (the auth service's absolute expiry), so startup does not depend on a
+// config read; Compose still orders startup after auth is healthy.
 func New(cfg config.Config, logger *slog.Logger) (*Server, error) {
 	client := identity.NewClient(cfg.AuthURL)
-	policy := identity.AuthConfig{}
-	loadCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if loaded, err := client.Config(loadCtx); err != nil {
-		logger.Warn("could not load auth policy; using defaults", "err", err)
-		policy = identity.AuthConfig{
-			PasswordMinLength: 8,
-			AccessTTLSeconds:  identity.DefaultCookieOptions().AccessTTLSeconds,
-			RefreshTTLSeconds: identity.DefaultCookieOptions().RefreshTTLSeconds,
-		}
-	} else {
-		policy = *loaded
-	}
 
 	templates, err := template.ParseFS(templateFS, "templates/*.html")
 	if err != nil {
@@ -130,7 +117,7 @@ func New(cfg config.Config, logger *slog.Logger) (*Server, error) {
 	return &Server{
 		Config:             cfg,
 		Auth:               client,
-		Sessions:           &identity.SessionManager{Client: client, Username: cfg.Username, Cookies: identity.CookieOptions{AccessTTLSeconds: policy.AccessTTLSeconds, RefreshTTLSeconds: policy.RefreshTTLSeconds}},
+		Sessions:           &identity.SessionManager{Client: client, Username: cfg.Username},
 		Terminal:           terminal.NewBackend(cfg.Workdir, cfg.TmuxSession),
 		Voice:              opencode.New(cfg.Workdir),
 		Logger:             logger,

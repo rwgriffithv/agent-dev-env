@@ -20,7 +20,7 @@ func seedClient(serverURL string) *Client {
 	return client
 }
 
-func TestSeedCreatesMissingAccount(t *testing.T) {
+func TestSeedRegistersFirstPartyClientAndCreatesAccount(t *testing.T) {
 	fake, server := newFakeAuthServer(t)
 	fake.mu.Lock()
 	fake.users = map[string]*User{}
@@ -42,6 +42,56 @@ func TestSeedCreatesMissingAccount(t *testing.T) {
 	}
 	if fake.password["dev@example.com"] != "a-new-long-password" {
 		t.Error("password was not stored")
+	}
+	if fake.client == nil {
+		t.Fatal("first-party client was not registered")
+	}
+	if fake.client.Name != "Remote Dev" || fake.client.Kind != "first_party" || !fake.client.Enabled {
+		t.Errorf("unexpected client: %+v", *fake.client)
+	}
+	if len(fake.client.Audiences) != 1 || fake.client.Audiences[0] != "remote-dev" {
+		t.Errorf("audiences = %v, want [remote-dev]", fake.client.Audiences)
+	}
+}
+
+func TestSeedRegistersACustomClientID(t *testing.T) {
+	fake, server := newFakeAuthServer(t)
+
+	err := SeedReconcile(context.Background(), seedClient(server.URL), SeedConfig{
+		Username: "dev@example.com",
+		Password: "a-long-unique-password",
+		Name:     "Remote Dev",
+		ClientID: "my-remote",
+	}, testLogger())
+	if err != nil {
+		t.Fatalf("SeedReconcile: %v", err)
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if fake.client == nil || len(fake.client.Audiences) != 1 || fake.client.Audiences[0] != "my-remote" {
+		t.Fatalf("client = %+v, want audience my-remote", fake.client)
+	}
+}
+
+func TestSeedIsIdempotent(t *testing.T) {
+	fake, server := newFakeAuthServer(t)
+	for attempt := 0; attempt < 2; attempt++ {
+		err := SeedReconcile(context.Background(), seedClient(server.URL), SeedConfig{
+			Username: "dev@example.com",
+			Password: "a-long-unique-password",
+			Name:     "Remote Dev",
+		}, testLogger())
+		if err != nil {
+			t.Fatalf("attempt %d: %v", attempt, err)
+		}
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if fake.clientCalls != 2 {
+		t.Errorf("client upserts = %d, want 2", fake.clientCalls)
+	}
+	if len(fake.users) != 1 {
+		t.Errorf("users = %d, want 1", len(fake.users))
 	}
 }
 
@@ -94,72 +144,8 @@ func TestSeedRenamesTheSingleExistingAccount(t *testing.T) {
 	if fake.password["new@example.com"] != "a-long-unique-password" {
 		t.Error("password did not follow the rename")
 	}
-}
-
-func TestSeedRenameRevokesExistingSessions(t *testing.T) {
-	fake, server := newFakeAuthServer(t)
-	fake.mu.Lock()
-	fake.users = map[string]*User{
-		"sub-1": {Sub: "sub-1", Username: "old@example.com", Name: "Remote Dev", IsActive: true},
-	}
-	fake.password = map[string]string{"old@example.com": "a-long-unique-password"}
-	fake.mu.Unlock()
-
-	err := SeedReconcile(context.Background(), seedClient(server.URL), SeedConfig{
-		Username: "new@example.com",
-		Password: "a-long-unique-password",
-		Name:     "Remote Dev",
-	}, testLogger())
-	if err != nil {
-		t.Fatalf("SeedReconcile: %v", err)
-	}
-	fake.mu.Lock()
-	defer fake.mu.Unlock()
 	if fake.revokeCalls["sub-1"] != 1 {
-		t.Errorf("revoke calls = %d, want 1", fake.revokeCalls["sub-1"])
-	}
-}
-
-func TestSeedDoesNotRevokeWhenUsernameIsUnchanged(t *testing.T) {
-	fake, server := newFakeAuthServer(t)
-
-	err := SeedReconcile(context.Background(), seedClient(server.URL), SeedConfig{
-		Username: "dev@example.com",
-		Password: "a-new-long-password",
-		Name:     "Remote Dev",
-	}, testLogger())
-	if err != nil {
-		t.Fatalf("SeedReconcile: %v", err)
-	}
-	fake.mu.Lock()
-	defer fake.mu.Unlock()
-	if len(fake.revokeCalls) != 0 {
-		t.Errorf("revoke calls = %v, want none", fake.revokeCalls)
-	}
-}
-
-func TestSeedFailsWhenRenameCannotRevoke(t *testing.T) {
-	fake, server := newFakeAuthServer(t)
-	fake.mu.Lock()
-	fake.users = map[string]*User{
-		"sub-1": {Sub: "sub-1", Username: "old@example.com", Name: "Remote Dev", IsActive: true},
-	}
-	fake.password = map[string]string{"old@example.com": "a-long-unique-password"}
-	fake.revokeStatus = 500
-	fake.mu.Unlock()
-
-	err := SeedReconcile(context.Background(), seedClient(server.URL), SeedConfig{
-		Username: "new@example.com",
-		Password: "a-long-unique-password",
-		Name:     "Remote Dev",
-	}, testLogger())
-	if err == nil || !strings.Contains(err.Error(), "revoke sessions") {
-		t.Fatalf("err = %v, want revoke-sessions error", err)
-	}
-	fake.mu.Lock()
-	defer fake.mu.Unlock()
-	if fake.users["sub-1"].Username != "old@example.com" {
-		t.Errorf("username = %q after failed revoke; want it unchanged", fake.users["sub-1"].Username)
+		t.Errorf("revoke calls = %d, want 1 before a rename", fake.revokeCalls["sub-1"])
 	}
 }
 
@@ -279,30 +265,8 @@ func TestSeedReactivatesInactiveAccount(t *testing.T) {
 	if !fake.users["sub-1"].IsActive {
 		t.Error("account was not reactivated")
 	}
-	if fake.revokeCalls["sub-1"] != 1 {
-		t.Errorf("revoke calls = %d, want 1 on reactivation", fake.revokeCalls["sub-1"])
-	}
-}
-
-func TestSeedLeavesAccountInactiveWhenReactivationRevokeFails(t *testing.T) {
-	fake, server := newFakeAuthServer(t)
-	fake.mu.Lock()
-	fake.users["sub-1"].IsActive = false
-	fake.revokeStatus = 500
-	fake.mu.Unlock()
-
-	err := SeedReconcile(context.Background(), seedClient(server.URL), SeedConfig{
-		Username: "dev@example.com",
-		Password: "a-long-unique-password",
-		Name:     "Remote Dev",
-	}, testLogger())
-	if err == nil || !strings.Contains(err.Error(), "revoke sessions") {
-		t.Fatalf("err = %v, want revoke-sessions error", err)
-	}
-	fake.mu.Lock()
-	defer fake.mu.Unlock()
-	if fake.users["sub-1"].IsActive {
-		t.Error("account was reactivated even though revocation failed")
+	if fake.revokeCalls["sub-1"] != 0 {
+		t.Errorf("revoke calls = %d; deactivation already revoked sessions", fake.revokeCalls["sub-1"])
 	}
 }
 
@@ -338,19 +302,5 @@ func TestSeedRejectsSoftDeletedAccount(t *testing.T) {
 	}, testLogger())
 	if err == nil || !strings.Contains(err.Error(), "soft-deleted") {
 		t.Fatalf("err = %v, want soft-deleted error", err)
-	}
-}
-
-func TestSeedIsIdempotent(t *testing.T) {
-	_, server := newFakeAuthServer(t)
-	for attempt := 0; attempt < 2; attempt++ {
-		err := SeedReconcile(context.Background(), seedClient(server.URL), SeedConfig{
-			Username: "dev@example.com",
-			Password: "a-long-unique-password",
-			Name:     "Remote Dev",
-		}, testLogger())
-		if err != nil {
-			t.Fatalf("attempt %d: %v", attempt, err)
-		}
 	}
 }

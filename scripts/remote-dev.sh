@@ -138,6 +138,7 @@ load_stack_env() {
     REMOTE_DEV_IMAGE_REGISTRY="${REMOTE_DEV_IMAGE_REGISTRY:-local}"
     REMOTE_DEV_BASE_IMAGE="${REMOTE_DEV_BASE_IMAGE:-${REMOTE_DEV_IMAGE_REGISTRY}/agent-dev-env:latest}"
     REMOTE_DEV_AUTH_PORT="${REMOTE_DEV_AUTH_PORT:-8082}"
+    REMOTE_DEV_AUTH_CLIENT_ID="${REMOTE_DEV_AUTH_CLIENT_ID:-remote-dev}"
     REMOTE_DEV_APP_PORT="${REMOTE_DEV_APP_PORT:-8080}"
     REMOTE_DEV_TMUX_SESSION="${REMOTE_DEV_TMUX_SESSION:-remote-dev}"
     REMOTE_DEV_IDLE_TIMEOUT_MINUTES="${REMOTE_DEV_IDLE_TIMEOUT_MINUTES:-30}"
@@ -183,6 +184,7 @@ load_stack_env() {
 
     export REMOTE_DEV_WORKSPACE_DIR REMOTE_DEV_IMAGE_REGISTRY REMOTE_DEV_BASE_IMAGE
     export REMOTE_DEV_AUTH_PORT REMOTE_DEV_APP_PORT REMOTE_DEV_TMUX_SESSION
+    export REMOTE_DEV_AUTH_CLIENT_ID
     export REMOTE_DEV_IDLE_TIMEOUT_MINUTES REMOTE_DEV_WORKSPACE_NAME
     export REMOTE_DEV_LOG_LEVEL
     export REMOTE_DEV_TUNNEL_PROTOCOL
@@ -369,7 +371,7 @@ allow_incomplete_env() {
     export REMOTE_DEV_TUNNEL_TOKEN="${REMOTE_DEV_TUNNEL_TOKEN:-unconfigured}"
     export REMOTE_DEV_USERNAME="${REMOTE_DEV_USERNAME:-unconfigured}"
     export REMOTE_DEV_AUTH_API_TOKEN="${REMOTE_DEV_AUTH_API_TOKEN:-unconfigured}"
-    export REMOTE_DEV_AUTH_SIGNING_SECRET="${REMOTE_DEV_AUTH_SIGNING_SECRET:-unconfigured}"
+    export REMOTE_DEV_AUTH_CLIENT_ID="${REMOTE_DEV_AUTH_CLIENT_ID:-remote-dev}"
 }
 
 # Shared preflight for commands that read or tear down the stack. `up` keeps
@@ -395,7 +397,6 @@ require_stack_preflight() {
 cmd_init() {
     require_no_args "$@"
     init_env_file_from_example "$ENV_EXAMPLE" "$ENV_FILE"
-    ensure_env_secret "$ENV_FILE" REMOTE_DEV_AUTH_SIGNING_SECRET
     ensure_env_secret "$ENV_FILE" REMOTE_DEV_AUTH_API_TOKEN
     validate_auth_data_dir
     ensure_dirs

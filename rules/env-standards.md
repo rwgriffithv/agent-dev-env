@@ -30,8 +30,8 @@ missing value that fails loudly over a placeholder that silently works.
 | `.env.app` | `web-deploy-env/scripts/bootstrap.sh` | `templates/.env.app.example` | — | Parent app keys appended by the operator or the parent app bootstrap |
 | `.env.seed` | `web-deploy-env/scripts/bootstrap.sh` | `templates/.env.seed.example` | — | Parent seed-only keys appended by the operator or the parent app bootstrap |
 | `.env.media` | `web-deploy-env/scripts/bootstrap.sh` | `templates/.env.media.example` | `MEDIA_SIGNING_SECRET` | — |
-| `.env.auth` | `web-deploy-env/scripts/bootstrap.sh` | `templates/.env.auth.example` | `AUTH_SIGNING_SECRET` | — |
-| `.env.remote-dev` | `agent-dev-env/scripts/remote-dev.sh init` | `agent-dev-env/remote-dev/.env.remote-dev.example` | `REMOTE_DEV_AUTH_SIGNING_SECRET`, `REMOTE_DEV_AUTH_API_TOKEN` | `REMOTE_DEV_PROJECT_NAME` by `up` |
+| `.env.auth` | `web-deploy-env/scripts/bootstrap.sh` | `templates/.env.auth.example` | `AUTH_API_TOKEN` | — |
+| `.env.remote-dev` | `agent-dev-env/scripts/remote-dev.sh init` | `agent-dev-env/remote-dev/.env.remote-dev.example` | `REMOTE_DEV_AUTH_API_TOKEN` | `REMOTE_DEV_PROJECT_NAME` by `up` |
 
 `.env.app` is intentionally co-owned: the toolkit seeds the generic runtime
 template and the parent app documents its own keys in its `.env.example`; the

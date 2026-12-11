@@ -13,12 +13,31 @@ type SeedConfig struct {
 	Username string
 	Password string
 	Name     string
+	ClientID string
 }
 
-// SeedReconcile creates or reconciles the single remote-dev account. It is
-// deliberately not a general account manager: it refuses to launder a
-// deliberate ban or soft-delete, and it only touches the configured username.
+// SeedReconcile registers the first-party client and creates or reconciles the
+// single remote-dev account. It is deliberately not a general account manager:
+// it refuses to launder a deliberate ban or soft-delete, and it only touches
+// the configured username.
 func SeedReconcile(ctx context.Context, client *Client, cfg SeedConfig, logger *slog.Logger) error {
+	clientID := strings.TrimSpace(cfg.ClientID)
+	if clientID == "" {
+		clientID = "remote-dev"
+	}
+	// Login rejects an unregistered client, so a fresh auth database needs
+	// this before the account can sign in. The upsert is idempotent.
+	if err := client.UpsertClient(ctx, clientID, ClientInput{
+		Name:      cfg.Name,
+		Kind:      "first_party",
+		Enabled:   true,
+		Audiences: []string{clientID},
+		Scopes:    map[string][]string{},
+	}); err != nil {
+		return fmt.Errorf("register first-party client %q: %w", clientID, err)
+	}
+	logger.Info("registered remote-dev auth client", "client", clientID)
+
 	active, _, err := client.ListUsers(ctx, cfg.Username, false)
 	if err != nil {
 		return fmt.Errorf("list active users: %w", err)
@@ -53,11 +72,11 @@ func SeedReconcile(ctx context.Context, client *Client, cfg SeedConfig, logger *
 			if err := bannedError(&all[0]); err != nil {
 				return err
 			}
-			// Revoke before the rename: a rename keeps the same sub, and if
+			// Revoke before the rename: a rename keeps the same sub, so if
 			// revocation failed after it, the next seed would see the new
-			// username already in place and never retry the revocation. That
-			// would leave an old refresh cookie able to continue the session.
-			if err := client.RevokeTokens(ctx, all[0].Sub); err != nil {
+			// username already in place and never retry. Leaving the old
+			// session alive would let the previous browser continue.
+			if err := client.RevokeSessions(ctx, all[0].Sub); err != nil {
 				return fmt.Errorf("revoke sessions before renaming account %q: %w", all[0].Username, err)
 			}
 			renamed, err := client.RenameUser(ctx, all[0].Sub, cfg.Username)
@@ -85,17 +104,12 @@ func SeedReconcile(ctx context.Context, client *Client, cfg SeedConfig, logger *
 	}
 
 	if !user.IsActive {
-		// Revoke before reactivation: deactivation does not bump the token
-		// version, so an unexpired access token would become valid again the
-		// moment the account is active. Revoking first also means a failure
-		// leaves the account inactive, so the next seed retries.
-		if err := client.RevokeTokens(ctx, user.Sub); err != nil {
-			return fmt.Errorf("revoke sessions before reactivating account %q: %w", user.Username, err)
-		}
+		// Deactivation already revoked every session server-side, so
+		// reactivation does not revive an old credential.
 		if err := client.SetUserActive(ctx, user.Sub, true); err != nil {
 			return fmt.Errorf("reactivate account: %w", err)
 		}
-		logger.Info("reactivated remote-dev account; existing sessions were revoked", "username", user.Username)
+		logger.Info("reactivated remote-dev account", "username", user.Username)
 	}
 
 	changed, err := client.ResetPassword(ctx, user.Sub, cfg.Password)
