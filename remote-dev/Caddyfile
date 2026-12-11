@@ -23,7 +23,16 @@ http://{$REMOTE_DEV_DOMAIN} {
 		respond "not found" 404
 	}
 
-	# The auth service is backend-only. The app proxies login/refresh/logout
+	# Public verification keys. This exact path is proxied to auth; the rest
+	# of the service stays backend-only.
+	handle /.well-known/jwks.json {
+		reverse_proxy auth:{$AUTH_PORT:8082} {
+			header_up -X-Client-IP
+			header_up -X-Forwarded-For
+		}
+	}
+
+	# The auth service is backend-only. The app proxies login/session/logout
 	# over the internal backend network.
 	handle /auth/* {
 		respond "not found" 404
