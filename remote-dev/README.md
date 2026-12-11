@@ -264,6 +264,12 @@ web-deploy-dev-base
 The app binary and entrypoint are root-owned `0755`; the runtime user is
 `developer`.
 
+Local images are `:latest` only. The agent image is built as
+`agent-dev-env:latest` from `web-deploy-dev-base:latest`; after pulling toolkit
+updates, run `bootstrap.sh --force` and rebuild the container. `configure.sh`
+verifies that the running Node version matches the `web-deploy-env` pin, and
+the remote-dev entrypoint runs the same check before serving the shell.
+
 The image chain is also the toolchain contract: `web-deploy-dev-base` owns the
 Go toolchain, and the agent image adds `gofmt`, `gopls`, `staticcheck`,
 `golangci-lint`, `govulncheck`, `dlv`, and `air`. The dev base installs

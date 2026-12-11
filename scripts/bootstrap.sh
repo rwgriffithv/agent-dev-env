@@ -114,30 +114,16 @@ AGENT_DEV_BASE_REF="${IMAGE_REGISTRY}/${AGENT_DEV_BASE_IMAGE}"
 
 require_image "$AGENT_DEV_BASE_REF" "Run web-deploy-env/scripts/bootstrap.sh first, or set AGENT_DEV_BASE_IMAGE to an image you already built."
 
-# Follow the shared Node runtime pin so a runtime bump invalidates the agent
-# image instead of silently reusing an existing :latest build.
-NODE_DOCKERFILE="${SUBMODULE_DIR}/../web-deploy-env/Dockerfile.ts-base"
-if [[ ! -f "$NODE_DOCKERFILE" ]]; then
-    fail "Cannot read the Node runtime pin: ${NODE_DOCKERFILE} not found. Check out web-deploy-env as a sibling submodule."
-fi
-NODE_VERSION="$(sed -nE 's/^ARG NODE_VERSION=([^[:space:]]+).*$/\1/p' "$NODE_DOCKERFILE" | head -n 1)"
-if [[ -z "$NODE_VERSION" ]]; then
-    fail "Cannot read NODE_VERSION from ${NODE_DOCKERFILE}."
-fi
-AGENT_VERSIONED_IMAGE="${IMAGE_REGISTRY}/agent-dev-env:node-${NODE_VERSION}"
-
-if [[ "$FORCE_OVERWRITE" == true ]] || ! image_exists "$AGENT_VERSIONED_IMAGE"; then
-    info "Building agent-dev-env image: ${AGENT_IMAGE} (node-${NODE_VERSION})..."
-    docker build -t "${AGENT_VERSIONED_IMAGE}" \
+if [[ "$FORCE_OVERWRITE" == true ]] || ! image_exists "$AGENT_IMAGE"; then
+    info "Building agent-dev-env image: ${AGENT_IMAGE}..."
+    docker build -t "${AGENT_IMAGE}" \
       --build-arg IMAGE_REGISTRY="${IMAGE_REGISTRY}" \
       --build-arg AGENT_DEV_BASE_IMAGE="${AGENT_DEV_BASE_IMAGE}" \
       -f "${SUBMODULE_DIR}/.devcontainer/base/Dockerfile" \
       "${SUBMODULE_DIR}"
-    docker tag "${AGENT_VERSIONED_IMAGE}" "${AGENT_IMAGE}"
     success "Built agent-dev-env image."
 else
-    docker tag "${AGENT_VERSIONED_IMAGE}" "${AGENT_IMAGE}"
-    success "Agent image ${AGENT_IMAGE} is current (node-${NODE_VERSION})."
+    success "Agent image ${AGENT_IMAGE} already exists (use --force to rebuild after Dockerfile changes)."
 fi
 
 ########################################
