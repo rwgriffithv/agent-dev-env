@@ -21,22 +21,159 @@
     return value.substring(0, end - 1);
   }
 
+  // Count UTF-16 surrogate pairs as one code point so the buffer cap and the
+  // visible counter use the same metric.
+  function bufferLength(value) {
+    value = String(value == null ? '' : value);
+    var count = 0;
+    for (var index = 0; index < value.length; index += 1) {
+      var code = value.charCodeAt(index);
+      if (code >= 0xd800 && code <= 0xdbff && index + 1 < value.length) {
+        var next = value.charCodeAt(index + 1);
+        if (next >= 0xdc00 && next <= 0xdfff) {
+          index += 1;
+        }
+      }
+      count += 1;
+    }
+    return count;
+  }
+
+  // Trim to at most maxCodePoints code points without splitting a surrogate
+  // pair. A non-positive or invalid cap yields an empty string.
+  function truncateCodePoints(value, maxCodePoints) {
+    value = String(value == null ? '' : value);
+    var max = Math.floor(Number(maxCodePoints));
+    if (!isFinite(max) || max <= 0) {
+      return '';
+    }
+    var count = 0;
+    for (var index = 0; index < value.length; index += 1) {
+      var width = 1;
+      var code = value.charCodeAt(index);
+      if (code >= 0xd800 && code <= 0xdbff && index + 1 < value.length) {
+        var next = value.charCodeAt(index + 1);
+        if (next >= 0xdc00 && next <= 0xdfff) {
+          width = 2;
+        }
+      }
+      if (count + 1 > max) {
+        return value.substring(0, index);
+      }
+      count += 1;
+      if (width === 2) {
+        index += 1;
+      }
+    }
+    return value;
+  }
+
+  var OPENING_END = /[\(\{\["'“‘«‹]$/;
+  var CLOSING_START = /^[,.!?;:\)\]\}”’»›。，、！？：；）】」』…]/;
+
+  // Join two dictation segments. Pauses are not word separators, so add one
+  // space unless an edge is already whitespace or the punctuation supplies the
+  // separation. The helper does not sanitize; callers pass clean text.
+  function dictationJoiner(current, transcript) {
+    current = String(current == null ? '' : current);
+    transcript = String(transcript == null ? '' : transcript);
+    if (!current.trim() || !transcript.trim()) {
+      return '';
+    }
+    if (/\s$/.test(current) || OPENING_END.test(current)) {
+      return '';
+    }
+    if (/^\s/.test(transcript) || CLOSING_START.test(transcript)) {
+      return '';
+    }
+    return ' ';
+  }
+
+  var ANSI_CSI = /(?:\u001b\[|\u009b)[0-?]*[ -/]*[@-~]/g;
+  var ANSI_OSC = /(?:\u001b\]|\u009d)[^\u0007\u001b]*(?:\u0007|\u001b\\)/g;
+  var ANSI_TWO_CHAR = /\u001b[()#%][0-9A-Za-z]?|\u001b[=>78DMEHc]/g;
+  var CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f]/g;
+  var WHITESPACE = /\s+/g;
+
+  // Dictation is normally plain, but the buffer must not depend on that. Strip
+  // complete CSI/OSC sequences and selected two-byte escapes, neutralize every
+  // remaining C0/DEL/C1 control, collapse whitespace, and trim. An incomplete
+  // escape loses its ESC and leaves harmless payload text; no control byte
+  // survives.
+  function sanitizeTranscript(text) {
+    return String(text == null ? '' : text)
+      .replace(ANSI_CSI, '')
+      .replace(ANSI_OSC, '')
+      .replace(ANSI_TWO_CHAR, '')
+      .replace(CONTROL_CHARS, ' ')
+      .replace(WHITESPACE, ' ')
+      .trim();
+  }
+
+  // Label for the visible buffer counter. There is no infinity mode.
+  function bufferCountLabel(count, maxChars) {
+    var current = Math.floor(Number(count));
+    var cap = Math.floor(Number(maxChars));
+    if (!isFinite(current) || current < 0) {
+      current = 0;
+    }
+    if (!isFinite(cap) || cap < 0) {
+      cap = 0;
+    }
+    return current + '/' + cap;
+  }
+
+  // Decide how one finalized dictation segment enters the input path. This
+  // keeps Buffer/PTY routing pure and testable; app.js owns the effects.
+  // Returns:
+  //   none   drop the segment (empty after sanitization)
+  //   pty    send text followed by Enter
+  //   buffer append data to the visible box without submitting
+  //   limit  near-full buffer; do not append
+  function dictationAction(transcript, current, fullBuffer, maxChars) {
+    var clean = sanitizeTranscript(transcript);
+    if (!clean) {
+      return { action: 'none' };
+    }
+    if (!fullBuffer) {
+      return { action: 'pty', text: clean };
+    }
+    current = String(current == null ? '' : current);
+    var cap = Math.floor(Number(maxChars));
+    if (!isFinite(cap)) {
+      cap = 0;
+    }
+    var separator = dictationJoiner(current, clean);
+    // A separator must not consume the last free slot: the transcript would be
+    // dropped and the buffer would show only a space. Refuse the segment and
+    // let the UI report the near-full buffer.
+    if (separator && cap - bufferLength(current) <= bufferLength(separator)) {
+      return { action: 'limit' };
+    }
+    return { action: 'buffer', data: separator + clean };
+  }
+
   // reduceFullBuffer applies one xterm input chunk to the visible full-buffer
   // value. Actions:
   //   none             update the box only
-  //   send             send payload, then show value (usually empty)
-  //   send-exit        send payload, show value, leave full-buffer mode
-  //   send-then-action send payload, then actionPayload, show value
+  //   send-stay        send payload, clear the box, stay in full-buffer mode
+  //   send-then-action send payload, then actionPayload, clear the box
   //   action           send payload as an action, leave the box unchanged
+  //   limit            show the truncated value and warn; never send
   function reduceFullBuffer(value, data, maxChars) {
     value = value || '';
     data = data || '';
+    var cap = Math.floor(Number(maxChars));
+    if (!isFinite(cap)) {
+      cap = 0;
+    }
     if (!data) {
       return { value: value, action: 'none' };
     }
 
     // IME mirror and backspace arrive as one or more \u007f followed by
-    // replacement text. Apply them to the box, not the PTY.
+    // replacement text. Apply them to the box, not the PTY, and cap the
+    // replacement so this path cannot bypass the buffer limit.
     var erase = 0;
     while (erase < data.length && data.charAt(erase) === '\u007f') {
       erase += 1;
@@ -46,16 +183,25 @@
       for (var index = 0; index < erase; index += 1) {
         next = trimLastCodePoint(next);
       }
-      return {
-        value: next + data.substring(erase),
-        action: 'none'
-      };
+      var remainder = data.substring(erase);
+      if (!remainder) {
+        return { value: next, action: 'none' };
+      }
+      var room = cap - bufferLength(next);
+      if (room <= 0) {
+        return { value: next, action: 'limit' };
+      }
+      var replacement = truncateCodePoints(remainder, room);
+      if (replacement.length < remainder.length) {
+        return { value: next + replacement, action: 'limit' };
+      }
+      return { value: next + remainder, action: 'none' };
     }
 
     if (data === '\r' || data === '\n') {
       return {
         value: '',
-        action: 'send-exit',
+        action: 'send-stay',
         payload: value ? value + '\r' : '\r'
       };
     }
@@ -74,11 +220,15 @@
       return { value: '', action: 'action', payload: data };
     }
 
-    var appended = value + data;
-    if (appended.length >= maxChars) {
-      return { value: '', action: 'send', payload: appended };
+    var capacity = cap - bufferLength(value);
+    if (capacity <= 0) {
+      return { value: value, action: 'limit' };
     }
-    return { value: appended, action: 'none' };
+    var fitted = truncateCodePoints(data, capacity);
+    if (fitted.length < data.length) {
+      return { value: value + fitted, action: 'limit' };
+    }
+    return { value: value + data, action: 'none' };
   }
 
   // closeOutcome maps a WebSocket close code to what the UI should show. The
@@ -217,6 +367,12 @@
 
   RemoteDev.logic = {
     trimLastCodePoint: trimLastCodePoint,
+    bufferLength: bufferLength,
+    truncateCodePoints: truncateCodePoints,
+    dictationJoiner: dictationJoiner,
+    sanitizeTranscript: sanitizeTranscript,
+    bufferCountLabel: bufferCountLabel,
+    dictationAction: dictationAction,
     reduceFullBuffer: reduceFullBuffer,
     closeOutcome: closeOutcome,
     utteranceTimeout: utteranceTimeout,

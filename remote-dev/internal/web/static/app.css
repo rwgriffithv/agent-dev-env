@@ -247,10 +247,36 @@ button:focus-visible {
   display: none;
 }
 
+.buffer-field {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.buffer-count {
+  align-self: flex-end;
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1;
+}
+
+.buffer-count.at-limit {
+  color: var(--danger);
+  font-weight: 700;
+}
+
+.buffer-status {
+  color: var(--danger);
+  font-size: 0.75rem;
+  line-height: 1.1;
+}
+
 .buffer-view {
   flex: 1 1 auto;
   min-height: 1.6em;
-  max-height: 20vh;
+  max-height: 18vh;
   overflow-y: auto;
   padding: 0.2rem 0.35rem;
   color: var(--text);

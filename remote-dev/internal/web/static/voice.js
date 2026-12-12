@@ -231,10 +231,18 @@
   }
 
   toggle.addEventListener('click', function () {
+    var changed;
     if (enabled) {
       disableVoice();
+      changed = true;
     } else {
-      enableVoice(true);
+      changed = enableVoice(true);
+    }
+    // The buffer is a display mirror; keep the terminal focused so typed and
+    // Backspace corrections reach it immediately after toggling Voice.
+    if (changed && window.RemoteDev.term &&
+      typeof window.RemoteDev.term.focus === 'function') {
+      window.RemoteDev.term.focus();
     }
   });
 
@@ -263,25 +271,10 @@
           continue;
         }
         var transcript = result[0] && result[0].transcript ? result[0].transcript.trim() : '';
-        if (transcript) {
-          // Check if full-buffer mode is active. When buffering, voice dictation
-          // should accumulate in the buffer for the user to edit and submit
-          // as a single prompt (important for recordings with pauses), rather
-          // than auto-submitting an enter after every segment.
-          var bufferToggle = document.getElementById('buffer-toggle');
-          var bufferActive = bufferToggle &&
-            bufferToggle.getAttribute('aria-pressed') === 'true';
-          if (bufferActive) {
-            // Buffer mode: send transcript without auto-\r so it accumulates
-            // in the buffer for user editing and single-prompt submission.
-            window.RemoteDev.sendInput(transcript);
-          } else {
-            // Normal mode: route dictation through the shared input path so it
-            // is coalesced like typing and, in full-buffer mode, lands in the
-            // visible box instead of submitting behind the user's back.
-            window.RemoteDev.sendInput(transcript);
-            window.RemoteDev.sendInput('\r');
-          }
+        if (transcript && typeof window.RemoteDev.sendDictation === 'function') {
+          // app.js owns the buffer state and sanitization; this keeps the
+          // routing decision out of duplicated DOM state.
+          window.RemoteDev.sendDictation(transcript);
         }
       }
     };

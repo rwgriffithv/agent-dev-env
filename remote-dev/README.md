@@ -364,13 +364,26 @@ typing fast. Enter, Tab, Esc, arrows, Ctrl/Alt, paste, and key-bar actions still
 flush immediately, so autocomplete, `vim`, and tmux keep their normal behavior.
 
 The top bar **Buffer** toggle opens a client-side text box over the terminal.
-Typed text appears there instead of going to the PTY; a dictated utterance is
-applied to the box and then submitted with Enter, matching the voice contract.
-Backspace edits the box; the **→** button sends the whole box as one frame and
-turns the mode off. Enter sends the box plus a newline and also turns the mode
-off. Toggling the mode off by hand sends what is visible. The preference is off
-by default and stored in `localStorage` (a storage failure falls back to the
-session default instead of breaking the page).
+Typed text appears there instead of going to the PTY; dictated utterances
+accumulate there too, joined with a space when needed, and are not submitted
+until you send them. Backspace removes the last code point; the terminal must
+have focus, because the box is a display mirror and tapping it is not an editing
+gesture. The **→** button sends the whole box as one frame with no newline, and
+Enter sends it plus a newline. Both clear the box and leave Buffer on; the
+toggle is the only way off, and toggling it off sends the visible contents
+first. Empty Enter sends a bare newline; an empty arrow only focuses the
+terminal. If the socket is not open nothing is lost: the text stays and the mode
+stays on.
+
+The box holds at most 8,000 code points. The counter shows `used/8000`; at the
+cap it turns red and a status line says further text is not added, and appended
+text is truncated at a code-point boundary rather than auto-sent. A dictated
+segment that would leave room only for its separator is not added, and the
+status says the buffer is nearly full. The cap keeps one buffer frame well under
+the 64 KiB WebSocket read limit; it does not chunk large pastes or control
+payloads from other paths. The preference is off by default and stored in
+`localStorage` (a storage failure falls back to the session default instead of
+breaking the page).
 
 The remote Compose service sets OpenCode's documented inline CLI-settings
 override (`OPENCODE_CLI_CONFIG_CONTENT`) to `{"animations":false}`. `animations`
@@ -408,11 +421,12 @@ the terminal degrades cleanly on unsupported browsers.
   dedicated OpenCode button, endpoint, or URL target; it is a normal shell
   command. The Tabs popup lists the resulting tmux window like any other.
 - **Dictation:** one **Voice** toggle in the header. While it is on, the
-  browser transcribes continuously and sends each finalized utterance to the
-  active input with Enter. Hidden tabs stop the microphone and resume when the
-  page is visible; browser permission errors turn the mode off with one
-  message. Chrome/Edge may send audio to the browser vendor; the first enable
-  asks for confirmation.
+  browser transcribes continuously. With Buffer off, each finalized utterance
+  goes to the active input with Enter; with Buffer on, utterances accumulate in
+  the box with a separating space and are sent only when you press Enter or the
+  arrow. Hidden tabs stop the microphone and resume when the page is visible;
+  browser permission errors turn the mode off with one message. Chrome/Edge may
+  send audio to the browser vendor; the first enable asks for confirmation.
 - **TTS:** the same toggle reads new assistant text for the current root
   OpenCode session, sentence by sentence, as it streams. The app subscribes
   read-only to the TUI's local OpenCode event API and relays only
@@ -637,7 +651,10 @@ In **Chrome on desktop**, verify:
 4. Open **Tabs**, switch windows, create one with **+**, and confirm the active
    tab and terminal focus; test `Escape` and an outside click close it.
 5. Start `opencode` in a tab and confirm it runs normally.
-6. Toggle **Buffer**, type several lines, edit, and send; the text is sent once.
+6. Toggle **Buffer**, type several lines, correct with Backspace, and send with
+   the arrow and with Enter; each send clears the box, stays in Buffer mode, and
+   reaches the shell once. A second empty Enter sends a bare newline. Type
+   another line, toggle Buffer off, and confirm that text is sent once.
 7. Toggle **Voice**: accept the privacy prompt, dictate into the shell and the
    OpenCode composer, hear assistant prose sentence by sentence, confirm tool
    and reasoning output is silent, and toggle off to stop.
@@ -655,8 +672,12 @@ In **Chrome on Android** (not only desktop emulation), verify:
 5. Drag inside the TUI to scroll it; the page stays fixed. PgUp/PgDn works.
 6. Type with Gboard or SwiftKey, including a suggestion tap and fast typing;
    text is not duplicated or replayed after a reconnect.
-7. Toggle **Buffer**, type several lines, edit with Backspace, send with the
-   arrow or Enter, then toggle off; the visible text is sent once.
+7. Toggle **Buffer**, type several lines, correct with Backspace, and send with
+   the arrow or Enter; each send clears the box and Buffer stays on. Type
+   another line, toggle off, and confirm it is sent once. Dictate with Buffer on
+   across pauses and confirm the segments accumulate and are not submitted.
+   Lower the cap in a local build (or paste an at-cap string) and confirm the
+   counter, status, truncation, and responsiveness; restore the constant.
 8. Toggle **Voice**: accept the privacy prompt, dictate into the shell and the
    OpenCode composer, hear assistant prose sentence by sentence, confirm tool
    and reasoning output is silent, toggle off to stop, and background/foreground
@@ -699,6 +720,7 @@ In **Chrome on Android** (not only desktop emulation), verify:
 | Voice reads a few words, then goes silent or stops mid-sentence | Enable diagnostics with `?voice-debug=1` (or `localStorage.setItem('rd-voice-debug','1')`) and reload; the on-screen panel logs lengths, the selected voice, and error codes, never text. The client aborts recognition before speaking, waits for the session to close, replays the unspoken tail after an interruption, and prefers a local TTS voice. If the panel shows `speak` with no `start`/`end`/`error`, the Android TTS engine is dropping the utterance and the selected voice or engine is the next thing to change. |
 | Dictation says the speech service is unavailable (Brave, some Chromium builds) | Brave blocks Chrome's speech-recognition service, and some builds report `network`. The Voice toggle now keeps working for TTS and only disables dictation; the button title says dictation is unavailable. Use Chrome for dictation, or use the terminal keyboard. |
 | Voice stops when the phone screen locks or Chrome is backgrounded | Chrome on Android cancels synthesis and refuses `speak()` once the page is backgrounded; this is a browser limitation, not the app. Keep the page visible while listening. |
+| Buffer stops accepting text | The counter is at `8000/8000` and the status says the buffer is full. Press Enter or the arrow to send and clear it, or Backspace to free room. The truncated tail was not added, so re-dictate it after clearing. |
 
 ---
 

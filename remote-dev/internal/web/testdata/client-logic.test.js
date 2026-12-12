@@ -16,56 +16,207 @@ function shape(value) {
   return { ...value };
 }
 
+test('sanitizeTranscript neutralizes controls and strips ANSI sequences', () => {
+  assert.equal(logic.sanitizeTranscript('\r\n\t'), '');
+  assert.equal(logic.sanitizeTranscript('hello\r\nworld'), 'hello world');
+  assert.equal(logic.sanitizeTranscript('\u001b[31mred\u001b[0m'), 'red');
+  assert.equal(logic.sanitizeTranscript('\u009b31mred\u009b0m'), 'red');
+  assert.equal(logic.sanitizeTranscript('\u001b]0;title\u0007hello'), 'hello');
+  assert.equal(logic.sanitizeTranscript('\u001b[31'), '[31');
+  assert.equal(logic.sanitizeTranscript('a\u0000b'), 'a b');
+  assert.equal(logic.sanitizeTranscript('\u0003'), '');
+  assert.equal(logic.sanitizeTranscript('你好 😀'), '你好 😀');
+});
+
+test('dictationJoiner adds exactly one separator only when needed', () => {
+  assert.equal(logic.dictationJoiner('', 'world'), '');
+  assert.equal(logic.dictationJoiner('Hello', ''), '');
+  assert.equal(logic.dictationJoiner('   ', 'world'), '');
+  assert.equal(logic.dictationJoiner('Hello', '   world'), '');
+  assert.equal(logic.dictationJoiner('Hello ', 'world'), '');
+  assert.equal(logic.dictationJoiner('Hello', 'world'), ' ');
+  assert.equal(logic.dictationJoiner('Hello.', 'world'), ' ');
+  assert.equal(logic.dictationJoiner('Hello', '.'), '');
+  assert.equal(logic.dictationJoiner('Hello', ','), '');
+  assert.equal(logic.dictationJoiner('Hello', ')'), '');
+  assert.equal(logic.dictationJoiner('Hello', '。'), '');
+  assert.equal(logic.dictationJoiner('Hello (', 'world'), '');
+  assert.equal(logic.dictationJoiner('Hello', 'world)'), ' ');
+  assert.equal(logic.dictationJoiner('你好', '世界'), ' ');
+  assert.equal(logic.dictationJoiner('Hello', '😀'), ' ');
+});
+
+test('dictationAction sanitizes and routes empty, PTY, and buffer input', () => {
+  assert.deepEqual(shape(logic.dictationAction('\u0003', '', false, 8000)), {
+    action: 'none'
+  });
+  assert.deepEqual(shape(logic.dictationAction('hello', '', false, 8000)), {
+    action: 'pty',
+    text: 'hello'
+  });
+  assert.deepEqual(
+    shape(logic.dictationAction('\u001b[31mred\u001b[0m', '', false, 8000)),
+    { action: 'pty', text: 'red' }
+  );
+  assert.deepEqual(shape(logic.dictationAction('world', 'Hello', true, 8000)), {
+    action: 'buffer',
+    data: ' world'
+  });
+  assert.deepEqual(shape(logic.dictationAction('Hello', '', true, 8000)), {
+    action: 'buffer',
+    data: 'Hello'
+  });
+  assert.deepEqual(shape(logic.dictationAction('.', 'Hello', true, 8000)), {
+    action: 'buffer',
+    data: '.'
+  });
+  assert.deepEqual(shape(logic.dictationAction('world', 'Hello ', true, 8000)), {
+    action: 'buffer',
+    data: 'world'
+  });
+});
+
+test('dictationAction refuses a segment that only has separator room', () => {
+  const full = 'x'.repeat(7999);
+  assert.deepEqual(shape(logic.dictationAction('y', full, true, 8000)), {
+    action: 'limit'
+  });
+  const almost = 'x'.repeat(7998);
+  assert.deepEqual(shape(logic.dictationAction('y', almost, true, 8000)), {
+    action: 'buffer',
+    data: ' y'
+  });
+});
+
+test('bufferLength counts code points, not UTF-16 units', () => {
+  assert.equal(logic.bufferLength(''), 0);
+  assert.equal(logic.bufferLength('abc'), 3);
+  assert.equal(logic.bufferLength('a\u{1F600}'), 2);
+  assert.equal(logic.bufferLength('\uD800'), 1);
+  assert.equal(logic.bufferLength('e\u0301'), 2);
+  assert.equal(logic.bufferLength('👨‍👩‍👧'), 5);
+});
+
+test('truncateCodePoints never splits a surrogate pair', () => {
+  assert.equal(logic.truncateCodePoints('abcdef', 3), 'abc');
+  assert.equal(logic.truncateCodePoints('abcdef', 6), 'abcdef');
+  assert.equal(logic.truncateCodePoints('abcdef', 0), '');
+  assert.equal(logic.truncateCodePoints('a\u{1F600}b', 2), 'a\u{1F600}');
+  assert.equal(logic.truncateCodePoints('a\u{1F600}b', 1), 'a');
+  assert.equal(logic.truncateCodePoints('\uD800', 1), '\uD800');
+});
+
+test('bufferCountLabel reports the finite cap', () => {
+  assert.equal(logic.bufferCountLabel(0, 8000), '0/8000');
+  assert.equal(logic.bufferCountLabel(5, 8000), '5/8000');
+  assert.equal(logic.bufferCountLabel(8000, 8000), '8000/8000');
+  assert.equal(logic.bufferCountLabel(NaN, 8000), '0/8000');
+});
+
+test('the buffer cap stays within the WebSocket read limit it mirrors', () => {
+  const app = fs.readFileSync(path.join(__dirname, '..', 'static', 'app.js'), 'utf8');
+  const ws = fs.readFileSync(path.join(__dirname, '..', 'ws.go'), 'utf8');
+  const capMatch = /var FULL_BUFFER_MAX_CHARS = (\d+);/.exec(app);
+  const limitMatch = /wsReadLimit\s*=\s*(\d+)\s*\*\s*(\d+)/.exec(ws);
+  assert.ok(capMatch, 'FULL_BUFFER_MAX_CHARS not found in app.js');
+  assert.ok(limitMatch, 'wsReadLimit not found in ws.go');
+  const cap = Number(capMatch[1]);
+  const limit = Number(limitMatch[1]) * Number(limitMatch[2]);
+  // Worst case is 4 UTF-8 bytes per code point; the Enter path adds one byte.
+  assert.ok(
+    cap * 4 + 1 <= limit,
+    cap + ' code points can exceed the ' + limit + '-byte WebSocket limit'
+  );
+});
+
 test('reduceFullBuffer appends printable text', () => {
-  assert.deepEqual(shape(logic.reduceFullBuffer('', 'hello', 256)), {
+  assert.deepEqual(shape(logic.reduceFullBuffer('', 'hello', 8000)), {
     value: 'hello',
     action: 'none'
   });
 });
 
 test('reduceFullBuffer backspaces one code point, including a surrogate pair', () => {
-  assert.deepEqual(shape(logic.reduceFullBuffer('ab', '\u007fc', 256)), {
+  assert.deepEqual(shape(logic.reduceFullBuffer('ab', '\u007fc', 8000)), {
     value: 'ac',
     action: 'none'
   });
-  assert.deepEqual(shape(logic.reduceFullBuffer('a\u{1F600}', '\u007f', 256)), {
+  assert.deepEqual(shape(logic.reduceFullBuffer('a\u{1F600}', '\u007f', 8000)), {
     value: 'a',
     action: 'none'
   });
 });
 
-test('reduceFullBuffer sends the box plus newline on Enter', () => {
-  assert.deepEqual(shape(logic.reduceFullBuffer('hello', '\r', 256)), {
+test('reduceFullBuffer sends and stays in the buffer on Enter', () => {
+  assert.deepEqual(shape(logic.reduceFullBuffer('hello', '\r', 8000)), {
     value: '',
-    action: 'send-exit',
+    action: 'send-stay',
     payload: 'hello\r'
   });
-  assert.deepEqual(shape(logic.reduceFullBuffer('', '\r', 256)), {
+  assert.deepEqual(shape(logic.reduceFullBuffer('', '\r', 8000)), {
     value: '',
-    action: 'send-exit',
+    action: 'send-stay',
     payload: '\r'
   });
 });
 
 test('reduceFullBuffer flushes the box before a control sequence', () => {
-  assert.deepEqual(shape(logic.reduceFullBuffer('hello', '\u0003', 256)), {
+  assert.deepEqual(shape(logic.reduceFullBuffer('hello', '\u0003', 8000)), {
     value: '',
     action: 'send-then-action',
     payload: 'hello',
     actionPayload: '\u0003'
   });
-  assert.deepEqual(shape(logic.reduceFullBuffer('', '\u001b[A', 256)), {
+  assert.deepEqual(shape(logic.reduceFullBuffer('', '\u001b[A', 8000)), {
     value: '',
     action: 'action',
     payload: '\u001b[A'
   });
 });
 
-test('reduceFullBuffer sends the whole box at the size cap', () => {
+test('reduceFullBuffer truncates at the cap instead of auto-sending', () => {
   assert.deepEqual(shape(logic.reduceFullBuffer('abc', 'de', 5)), {
+    value: 'abcde',
+    action: 'none'
+  });
+  assert.deepEqual(shape(logic.reduceFullBuffer('abc', 'def', 5)), {
+    value: 'abcde',
+    action: 'limit'
+  });
+  assert.deepEqual(shape(logic.reduceFullBuffer('', 'a\u{1F600}b', 1)), {
+    value: 'a',
+    action: 'limit'
+  });
+  assert.deepEqual(shape(logic.reduceFullBuffer('a', '\u{1F600}', 2)), {
+    value: 'a\u{1F600}',
+    action: 'none'
+  });
+});
+
+test('reduceFullBuffer caps backspace replacement without shrinking existing text', () => {
+  assert.deepEqual(shape(logic.reduceFullBuffer('abc', '\u007fde', 3)), {
+    value: 'abd',
+    action: 'limit'
+  });
+  assert.deepEqual(shape(logic.reduceFullBuffer('abc', '\u007fde', 4)), {
+    value: 'abde',
+    action: 'none'
+  });
+});
+
+test('reduceFullBuffer refuses growth for a non-positive cap but still sends Enter', () => {
+  assert.deepEqual(shape(logic.reduceFullBuffer('abc', 'd', 0)), {
+    value: 'abc',
+    action: 'limit'
+  });
+  assert.deepEqual(shape(logic.reduceFullBuffer('abc', 'd', -1)), {
+    value: 'abc',
+    action: 'limit'
+  });
+  assert.deepEqual(shape(logic.reduceFullBuffer('abc', '\r', 0)), {
     value: '',
-    action: 'send',
-    payload: 'abcde'
+    action: 'send-stay',
+    payload: 'abc\r'
   });
 });
 

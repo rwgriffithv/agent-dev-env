@@ -22,8 +22,9 @@
               aria-label="Switch tmux tabs" aria-expanded="false"
               aria-controls="tabs-panel">Tabs</button>
       <button id="buffer-toggle" type="button" class="icon-button"
-              aria-label="Full-buffer typed input until Enter" aria-pressed="false"
-              title="Coalesce typed input briefly; tap for a full buffer">Buffer</button>
+              aria-label="Buffer: collect typed and dictated text; Enter or arrow sends"
+              aria-pressed="false"
+              title="Collect typed and dictated text in a buffer">Buffer</button>
       <button id="voice-toggle" type="button" class="icon-button" hidden
               aria-label="Voice" aria-pressed="false"
               title="Dictate into the terminal and read OpenCode replies">Voice</button>
@@ -41,9 +42,13 @@
   <main id="terminal-wrap">
     <div id="terminal" aria-label="Remote terminal"></div>
     <div id="buffer-panel" class="buffer-panel" hidden>
-      <div id="buffer-view" class="buffer-view" aria-label="Buffered input"></div>
+      <div class="buffer-field">
+        <div id="buffer-count" class="buffer-count" aria-hidden="true"></div>
+        <div id="buffer-status" class="buffer-status" role="status" aria-live="polite"></div>
+        <div id="buffer-view" class="buffer-view" aria-label="Buffered input"></div>
+      </div>
       <button id="buffer-send" type="button" class="buffer-send"
-              aria-label="Send buffered input">&rarr;</button>
+              aria-label="Send buffered text without a newline">&rarr;</button>
     </div>
     <div id="tabs-panel" class="tabs-panel" hidden>
       <div id="tabs-list" class="tabs-list" role="group" aria-label="Tmux tabs"></div>

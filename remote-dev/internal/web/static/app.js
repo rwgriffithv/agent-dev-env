@@ -44,6 +44,8 @@
   var bufferToggle = document.getElementById('buffer-toggle');
   var bufferPanel = document.getElementById('buffer-panel');
   var bufferView = document.getElementById('buffer-view');
+  var bufferCount = document.getElementById('buffer-count');
+  var bufferStatus = document.getElementById('buffer-status');
   var bufferSend = document.getElementById('buffer-send');
 
   // Phones redraw the full OpenCode alternate screen on every keystroke, so
@@ -339,10 +341,14 @@
   //
   // The top-bar toggle switches to a "full buffer": typed and dictated text
   // goes into an on-screen box instead of the PTY. Backspace edits that box.
-  // The arrow sends the whole box as one frame and leaves full-buffer mode;
-  // Enter sends the box plus a newline and also leaves the mode.
+  // The arrow sends the box without a newline; Enter sends it with one. Both
+  // clear the box and keep the mode armed; the toggle is the only way off.
   var BATCH_WINDOW_MS = 100;
   var BATCH_MAX_CHARS = 256;
+  // Worst case is 4 UTF-8 bytes per code point, so 8,000 x 4 = 32,000 bytes
+  // plus the Enter path's one byte, well under wsReadLimit (64 KiB). The cap
+  // is low enough to leave headroom for the mobile DOM render as well.
+  var FULL_BUFFER_MAX_CHARS = 8000;
   var fullBuffer = readPreference('rd-full-buffer') === '1';
   var inputBuffer = '';
   var inputTimer = null;
@@ -361,12 +367,26 @@
     sendRaw(pending);
   }
 
-  function renderBufferView() {
+  function renderBufferView(notice) {
     if (!bufferView) {
       return;
     }
     bufferView.textContent = bufferText;
     bufferView.scrollTop = bufferView.scrollHeight;
+    var length = clientLogic.bufferLength(bufferText);
+    if (bufferCount) {
+      bufferCount.textContent = clientLogic.bufferCountLabel(
+        length,
+        FULL_BUFFER_MAX_CHARS
+      );
+      bufferCount.classList.toggle('at-limit', length >= FULL_BUFFER_MAX_CHARS);
+    }
+    var message = length >= FULL_BUFFER_MAX_CHARS
+      ? 'Buffer full — further text is not added.'
+      : (notice || '');
+    if (bufferStatus && message !== bufferStatus.textContent) {
+      bufferStatus.textContent = message;
+    }
   }
 
   // Drop state owned by the transport: the hidden textarea, the IME mirror,
@@ -399,22 +419,14 @@
   }
 
   function handleFullBufferInput(data) {
-    var result = clientLogic.reduceFullBuffer(bufferText, data, BATCH_MAX_CHARS);
+    var result = clientLogic.reduceFullBuffer(bufferText, data, FULL_BUFFER_MAX_CHARS);
     switch (result.action) {
-      case 'send':
+      case 'send-stay':
         if (!sendRaw(result.payload)) {
           return;
         }
         bufferText = result.value;
         renderBufferView();
-        return;
-      case 'send-exit':
-        if (!sendRaw(result.payload)) {
-          return;
-        }
-        bufferText = result.value;
-        renderBufferView();
-        setFullBuffer(false);
         return;
       case 'send-then-action':
         if (!sendRaw(result.payload)) {
@@ -427,6 +439,7 @@
       case 'action':
         sendRaw(result.payload);
         return;
+      case 'limit':
       default:
         bufferText = result.value;
         renderBufferView();
@@ -458,6 +471,27 @@
     }
   }
 
+  // Dictation entry point. clientLogic.dictationAction owns sanitization,
+  // routing, and the separator decision; this function only performs effects.
+  function sendDictation(transcript) {
+    var decision = clientLogic.dictationAction(
+      transcript, bufferText, fullBuffer, FULL_BUFFER_MAX_CHARS);
+    switch (decision.action) {
+      case 'buffer':
+        handleFullBufferInput(decision.data);
+        return;
+      case 'pty':
+        sendInput(decision.text);
+        sendInput('\r');
+        return;
+      case 'limit':
+        renderBufferView('Buffer nearly full — the dictated text was not added.');
+        return;
+      default:
+        return;
+    }
+  }
+
   function updateFullBufferUi() {
     if (bufferPanel) {
       bufferPanel.hidden = !fullBuffer;
@@ -465,8 +499,8 @@
     if (bufferToggle) {
       bufferToggle.setAttribute('aria-pressed', fullBuffer ? 'true' : 'false');
       bufferToggle.title = fullBuffer
-        ? 'Full buffer: type in the box, then press the arrow to send'
-        : 'Coalesce typed text for 100 ms; tap to type in a buffered box';
+        ? 'Buffer on: typed and dictated text collects here; Enter or → sends, the toggle turns it off'
+        : 'Coalesce typed text for 100 ms; tap to collect typed and dictated text in a buffer';
     }
     renderBufferView();
   }
@@ -487,14 +521,6 @@
     updateFullBufferUi();
   }
 
-  function sendBuffered() {
-    if (!sendBufferedFrame()) {
-      return false;
-    }
-    setFullBuffer(false);
-    return true;
-  }
-
   if (bufferToggle) {
     updateFullBufferUi();
     bufferToggle.addEventListener('click', function () {
@@ -504,7 +530,9 @@
   }
   if (bufferSend) {
     bufferSend.addEventListener('click', function () {
-      sendBuffered();
+      // The arrow sends and clears the box but leaves Buffer armed; the toggle
+      // is the only way to turn the mode off.
+      sendBufferedFrame();
       term.focus();
     });
   }
@@ -1027,9 +1055,7 @@
   window.RemoteDev.term = term;
   window.RemoteDev.sendRaw = sendRaw;
   window.RemoteDev.sendInput = sendInput;
-  window.RemoteDev.fullBufferEnabled = function () {
-    return fullBuffer;
-  };
+  window.RemoteDev.sendDictation = sendDictation;
   window.RemoteDev.sentCount = function () {
     return sentCount;
   };
