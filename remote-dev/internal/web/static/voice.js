@@ -272,9 +272,9 @@
         }
         var transcript = result[0] && result[0].transcript ? result[0].transcript.trim() : '';
         if (transcript && typeof window.RemoteDev.sendDictation === 'function') {
-          // app.js owns the buffer state and sanitization; this keeps the
-          // routing decision out of duplicated DOM state.
-          window.RemoteDev.sendDictation(transcript);
+          // app.js owns the buffer state, sanitization, and punctuation; pass
+          // the recognition language so English-only spoken commands work.
+          window.RemoteDev.sendDictation(transcript, recognition.lang);
         }
       }
     };

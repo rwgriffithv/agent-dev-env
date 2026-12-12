@@ -472,13 +472,18 @@
   }
 
   // Dictation entry point. clientLogic.dictationAction owns sanitization,
-  // routing, and the separator decision; this function only performs effects.
-  function sendDictation(transcript) {
+  // punctuation, routing, and the separator decision; this function only
+  // performs effects.
+  function sendDictation(transcript, lang) {
     var decision = clientLogic.dictationAction(
-      transcript, bufferText, fullBuffer, FULL_BUFFER_MAX_CHARS);
+      transcript, bufferText, fullBuffer, FULL_BUFFER_MAX_CHARS, lang);
     switch (decision.action) {
       case 'buffer':
         handleFullBufferInput(decision.data);
+        return;
+      case 'replace':
+        bufferText = decision.value;
+        renderBufferView();
         return;
       case 'pty':
         sendInput(decision.text);

@@ -88,6 +88,163 @@ test('dictationAction refuses a segment that only has separator room', () => {
   });
 });
 
+test('punctuateTranscript converts English terminal commands', () => {
+  const cases = [
+    ['I will be there at six period', 'I will be there at six.'],
+    ['I will be there at six full stop', 'I will be there at six.'],
+    ['I will be there at six comma', 'I will be there at six,'],
+    ['Are you coming question mark', 'Are you coming?'],
+    ['That is great exclamation point', 'That is great!'],
+    ['That is great exclamation mark', 'That is great!'],
+    ['Note this colon', 'Note this:'],
+    ['One thing semicolon', 'One thing;'],
+    ['period', '.'],
+    ['Period.', '.'],
+    ['comma', ','],
+    ['question mark', '?'],
+    ['exclamation point', '!'],
+    ['colon', ':'],
+    ['semicolon', ';'],
+    ['full stop', '.'],
+    ['Hello period.', 'Hello.'],
+    ['Hello period,', 'Hello.'],
+    ['Hello question mark?', 'Hello?'],
+    ['Hello, period', 'Hello.'],
+    ['Hello, comma', 'Hello,'],
+    ['Hello. period', 'Hello.'],
+    ['Hello? period', 'Hello?'],
+    ['Hello! comma', 'Hello!'],
+    ['Hello; period', 'Hello.'],
+    ['Hello: comma', 'Hello,'],
+    ['  Hello period  ', 'Hello.'],
+    ['你好 😀 period', '你好 😀.']
+  ];
+  for (const [input, expected] of cases) {
+    assert.equal(logic.punctuateTranscript(input, 'en-US'), expected, input);
+  }
+});
+
+test('punctuateTranscript leaves ordinary prose and non-English text unchanged', () => {
+  assert.equal(logic.punctuateTranscript('a period of time', 'en-US'), 'a period of time');
+  assert.equal(logic.punctuateTranscript('the comma is optional', 'en-US'), 'the comma is optional');
+  assert.equal(
+    logic.punctuateTranscript('The question mark is missing', 'en-US'),
+    'The question mark is missing'
+  );
+  assert.equal(logic.punctuateTranscript('dot dot dot', 'en-US'), 'dot dot dot');
+  assert.equal(logic.punctuateTranscript('Hello period', 'EN-gb'), 'Hello.');
+  assert.equal(logic.punctuateTranscript('Hello period', 'en'), 'Hello.');
+  assert.equal(logic.punctuateTranscript('Hello period', 'de-DE'), 'Hello period');
+  assert.equal(logic.punctuateTranscript('Hello period', 'fr-FR'), 'Hello period');
+  assert.equal(logic.punctuateTranscript('Hello period', undefined), 'Hello period');
+  assert.equal(logic.punctuateTranscript('', 'en-US'), '');
+  assert.equal(logic.punctuateTranscript(null, 'en-US'), '');
+  assert.equal(logic.punctuateTranscript('   ', 'en-US'), '');
+  // Known limitation: a sentence-final noun is indistinguishable from a command.
+  assert.equal(logic.punctuateTranscript('I studied the period', 'en-US'), 'I studied the.');
+});
+
+test('dictationAction applies spoken punctuation before routing and cap checks', () => {
+  assert.deepEqual(shape(logic.dictationAction('hello period', '', false, 8000, 'en-US')), {
+    action: 'pty',
+    text: 'hello.'
+  });
+  assert.deepEqual(shape(logic.dictationAction('period', '', false, 8000, 'en-US')), {
+    action: 'pty',
+    text: '.'
+  });
+  assert.deepEqual(shape(logic.dictationAction('\u0003', '', false, 8000, 'en-US')), {
+    action: 'none'
+  });
+  assert.deepEqual(shape(logic.dictationAction('world comma', 'Hello', true, 8000, 'en-US')), {
+    action: 'buffer',
+    data: ' world,'
+  });
+  assert.deepEqual(shape(logic.dictationAction('world period', 'Hello.', true, 8000, 'en-US')), {
+    action: 'buffer',
+    data: ' world.'
+  });
+  assert.deepEqual(shape(logic.dictationAction('world period', 'Hello', true, 8000, 'de-DE')), {
+    action: 'buffer',
+    data: ' world period'
+  });
+
+  assert.deepEqual(shape(logic.dictationAction('period', 'Hello', true, 8000, 'en-US')), {
+    action: 'buffer',
+    data: '.'
+  });
+  assert.deepEqual(shape(logic.dictationAction('period', 'Hello.', true, 8000, 'en-US')), {
+    action: 'none'
+  });
+  assert.deepEqual(shape(logic.dictationAction('period', 'Hello,', true, 8000, 'en-US')), {
+    action: 'replace',
+    value: 'Hello.'
+  });
+  assert.deepEqual(shape(logic.dictationAction('comma', 'Hello;', true, 8000, 'en-US')), {
+    action: 'replace',
+    value: 'Hello,'
+  });
+  assert.deepEqual(shape(logic.dictationAction('period', 'Hello,;', true, 8000, 'en-US')), {
+    action: 'replace',
+    value: 'Hello.'
+  });
+  assert.deepEqual(shape(logic.dictationAction('period', 'Hello ', true, 8000, 'en-US')), {
+    action: 'replace',
+    value: 'Hello.'
+  });
+  assert.deepEqual(shape(logic.dictationAction('period', 'Hello. ', true, 8000, 'en-US')), {
+    action: 'none'
+  });
+
+  const exact = 'x'.repeat(7997);
+  assert.deepEqual(shape(logic.dictationAction('y period', exact, true, 8000, 'en-US')), {
+    action: 'buffer',
+    data: ' y.'
+  });
+  assert.deepEqual(shape(logic.reduceFullBuffer(exact, ' y.', 8000)), {
+    value: exact + ' y.',
+    action: 'none'
+  });
+
+  const near = 'x'.repeat(7998);
+  assert.deepEqual(shape(logic.dictationAction('y period', near, true, 8000, 'en-US')), {
+    action: 'buffer',
+    data: ' y.'
+  });
+  assert.deepEqual(shape(logic.reduceFullBuffer(near, ' y.', 8000)), {
+    value: near + ' y',
+    action: 'limit'
+  });
+
+  const separatorOnly = 'x'.repeat(7999);
+  assert.deepEqual(
+    shape(logic.dictationAction('y period', separatorOnly, true, 8000, 'en-US')),
+    { action: 'limit' }
+  );
+});
+
+test('dictationAction and reduceFullBuffer handle a punctuation-only tail at the cap', () => {
+  const almost = 'x'.repeat(7999);
+  assert.deepEqual(shape(logic.dictationAction('period', almost, true, 8000, 'en-US')), {
+    action: 'buffer',
+    data: '.'
+  });
+  assert.deepEqual(shape(logic.reduceFullBuffer(almost, '.', 8000)), {
+    value: almost + '.',
+    action: 'none'
+  });
+
+  const full = 'x'.repeat(8000);
+  assert.deepEqual(shape(logic.dictationAction('period', full, true, 8000, 'en-US')), {
+    action: 'buffer',
+    data: '.'
+  });
+  assert.deepEqual(shape(logic.reduceFullBuffer(full, '.', 8000)), {
+    value: full,
+    action: 'limit'
+  });
+});
+
 test('bufferLength counts code points, not UTF-16 units', () => {
   assert.equal(logic.bufferLength(''), 0);
   assert.equal(logic.bufferLength('abc'), 3);

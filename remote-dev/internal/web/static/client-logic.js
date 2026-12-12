@@ -110,6 +110,73 @@
       .trim();
   }
 
+  // Spoken punctuation commands are matched only at the end of a finalized
+  // segment. Longest phrases first so "exclamation point" is not mistaken for
+  // a shorter command. English only: the recognition language gates this table.
+  var PUNCTUATION_COMMANDS = [
+    ['exclamation point', '!'],
+    ['exclamation mark', '!'],
+    ['question mark', '?'],
+    ['full stop', '.'],
+    ['semicolon', ';'],
+    ['period', '.'],
+    ['comma', ','],
+    ['colon', ':']
+  ];
+
+  var PUNCTUATION_ALTERNATIVES = [];
+  var PUNCTUATION_BY_PHRASE = {};
+  for (var punctuationIndex = 0; punctuationIndex < PUNCTUATION_COMMANDS.length; punctuationIndex += 1) {
+    PUNCTUATION_ALTERNATIVES.push(PUNCTUATION_COMMANDS[punctuationIndex][0]);
+    PUNCTUATION_BY_PHRASE[PUNCTUATION_COMMANDS[punctuationIndex][0]] =
+      PUNCTUATION_COMMANDS[punctuationIndex][1];
+  }
+
+  // A trailing mark on the command itself is tolerated because the engine may
+  // transcribe a spoken "Period." as a sentence.
+  var PUNCTUATION_END = new RegExp(
+    '(?:^|\\s)(' + PUNCTUATION_ALTERNATIVES.join('|') + ')\\s*[.,!?;:]?\\s*$',
+    'i'
+  );
+
+  // Convert a terminal spoken command in an already-sanitized finalized
+  // segment. Other languages pass through unchanged. The command must be the
+  // last word or phrase, so "a period of time" is not changed. A sentence that
+  // legitimately ends with the word is a known false positive; the buffer stays
+  // editable and "full stop" is the unambiguous alternative.
+  function punctuateTranscript(text, lang) {
+    var value = String(text == null ? '' : text).trim();
+    if (!value) {
+      return '';
+    }
+    var language = String(lang == null ? '' : lang).toLowerCase();
+    if (language.indexOf('en') !== 0) {
+      return value;
+    }
+    var match = PUNCTUATION_END.exec(value);
+    if (!match) {
+      return value;
+    }
+    var symbol = PUNCTUATION_BY_PHRASE[match[1].toLowerCase()];
+    if (!symbol) {
+      return value;
+    }
+    var prefix = value.substring(0, match.index).replace(/\s+$/, '');
+    if (!prefix) {
+      return symbol;
+    }
+    var last = prefix.charAt(prefix.length - 1);
+    // Existing sentence-ending punctuation wins; never produce "?." or "!.".
+    if (last === '.' || last === '!' || last === '?') {
+      return prefix;
+    }
+    // A weaker trailing mark is replaced by the explicitly spoken command.
+    if (last === ',' || last === ';' || last === ':') {
+      return prefix.replace(/[\s,;:]+$/, '') + symbol;
+    }
+    return prefix + symbol;
+  }
+
   // Label for the visible buffer counter. There is no infinity mode.
   function bufferCountLabel(count, maxChars) {
     var current = Math.floor(Number(count));
@@ -123,15 +190,50 @@
     return current + '/' + cap;
   }
 
+  // A command-only segment is a single punctuation mark. Attach it to the
+  // existing buffer instead of letting the joiner put a space before it or
+  // duplicate a mark. Returns null when the normal append path should run.
+  function punctuationOnlyAction(current, clean) {
+    if (clean.length !== 1 || !/[.,!?;:]/.test(clean)) {
+      return null;
+    }
+    var value = String(current == null ? '' : current);
+    var trimmed = value.replace(/\s+$/, '');
+    if (!trimmed) {
+      return value ? { action: 'replace', value: clean } : null;
+    }
+    var last = trimmed.charAt(trimmed.length - 1);
+    // Existing sentence-ending punctuation wins; never produce "?." or "!.".
+    if (last === '.' || last === '!' || last === '?') {
+      return { action: 'none' };
+    }
+    // Replace a weaker trailing mark, dropping whitespace before it.
+    if (last === ',' || last === ';' || last === ':') {
+      if (last === clean) {
+        return { action: 'none' };
+      }
+      return {
+        action: 'replace',
+        value: trimmed.replace(/[\s,;:]+$/, '') + clean
+      };
+    }
+    // Drop trailing whitespace so the mark attaches to the last word.
+    if (trimmed.length !== value.length) {
+      return { action: 'replace', value: trimmed + clean };
+    }
+    return null;
+  }
+
   // Decide how one finalized dictation segment enters the input path. This
   // keeps Buffer/PTY routing pure and testable; app.js owns the effects.
   // Returns:
-  //   none   drop the segment (empty after sanitization)
-  //   pty    send text followed by Enter
-  //   buffer append data to the visible box without submitting
-  //   limit  near-full buffer; do not append
-  function dictationAction(transcript, current, fullBuffer, maxChars) {
-    var clean = sanitizeTranscript(transcript);
+  //   none    drop the segment (empty, or the mark is already present)
+  //   pty     send text followed by Enter
+  //   buffer  append data to the visible box without submitting
+  //   replace replace the visible box with value without submitting
+  //   limit   near-full buffer; do not append
+  function dictationAction(transcript, current, fullBuffer, maxChars, lang) {
+    var clean = punctuateTranscript(sanitizeTranscript(transcript), lang);
     if (!clean) {
       return { action: 'none' };
     }
@@ -139,6 +241,10 @@
       return { action: 'pty', text: clean };
     }
     current = String(current == null ? '' : current);
+    var punctuation = punctuationOnlyAction(current, clean);
+    if (punctuation) {
+      return punctuation;
+    }
     var cap = Math.floor(Number(maxChars));
     if (!isFinite(cap)) {
       cap = 0;
@@ -371,6 +477,7 @@
     truncateCodePoints: truncateCodePoints,
     dictationJoiner: dictationJoiner,
     sanitizeTranscript: sanitizeTranscript,
+    punctuateTranscript: punctuateTranscript,
     bufferCountLabel: bufferCountLabel,
     dictationAction: dictationAction,
     reduceFullBuffer: reduceFullBuffer,

@@ -366,14 +366,15 @@ flush immediately, so autocomplete, `vim`, and tmux keep their normal behavior.
 The top bar **Buffer** toggle opens a client-side text box over the terminal.
 Typed text appears there instead of going to the PTY; dictated utterances
 accumulate there too, joined with a space when needed, and are not submitted
-until you send them. Backspace removes the last code point; the terminal must
-have focus, because the box is a display mirror and tapping it is not an editing
-gesture. The **→** button sends the whole box as one frame with no newline, and
-Enter sends it plus a newline. Both clear the box and leave Buffer on; the
-toggle is the only way off, and toggling it off sends the visible contents
-first. Empty Enter sends a bare newline; an empty arrow only focuses the
-terminal. If the socket is not open nothing is lost: the text stays and the mode
-stays on.
+until you send them. A dictated segment can end with a spoken punctuation
+command; see [Spoken punctuation](#spoken-punctuation-dictation). Backspace
+removes the last code point; the terminal must have focus, because the box is a
+display mirror and tapping it is not an editing gesture. The **→** button sends
+the whole box as one frame with no newline, and Enter sends it plus a newline.
+Both clear the box and leave Buffer on; the toggle is the only way off, and
+toggling it off sends the visible contents first. Empty Enter sends a bare
+newline; an empty arrow only focuses the terminal. If the socket is not open
+nothing is lost: the text stays and the mode stays on.
 
 The box holds at most 8,000 code points. The counter shows `used/8000`; at the
 cap it turns red and a status line says further text is not added, and appended
@@ -451,6 +452,33 @@ the terminal degrades cleanly on unsupported browsers.
   speech recognition is unavailable (for example, Brave blocks the recognition
   service), the toggle stays on for TTS and the title says dictation is
   unavailable instead of turning the mode off.
+
+### Spoken punctuation (dictation)
+
+Dictation recognizes a small set of English spoken commands at the **end of a
+finalized segment**. Say the command instead of the mark:
+
+| Say at the end of a segment | Result |
+|---|---|
+| `period`, `full stop` | `.` |
+| `comma` | `,` |
+| `question mark` | `?` |
+| `exclamation point`, `exclamation mark` | `!` |
+| `colon` | `:` |
+| `semicolon` | `;` |
+
+The command must be the last word or phrase; `a period of time` and other
+mid-sentence uses are left alone. In Buffer mode, the command may be the whole
+finalized segment; it attaches directly to the buffer text. English only: other
+recognition languages pass through unchanged, and the table is not localized.
+Pauses do **not** add punctuation by themselves. Existing `.`, `!`, or `?` is
+kept and not doubled; weaker trailing punctuation (comma, colon, semicolon) is
+replaced by the spoken mark. The next segment is not capitalized automatically.
+Newline commands are not supported; in Buffer mode a newline sends the box.
+
+A sentence that legitimately ends with one of these words is a known false
+positive: `I studied the period` becomes `I studied the.`. The buffer is
+editable, and `full stop` is unambiguous when the word itself is intended.
 
 ---
 
@@ -658,6 +686,10 @@ In **Chrome on desktop**, verify:
 7. Toggle **Voice**: accept the privacy prompt, dictate into the shell and the
    OpenCode composer, hear assistant prose sentence by sentence, confirm tool
    and reasoning output is silent, and toggle off to stop.
+8. With Voice on, dictate `first sentence period` with Buffer on and off;
+   confirm the mark is inserted, `a period of time` is unchanged, and Buffer
+   stays on. Repeat with `comma`, `question mark`, and `exclamation point`, and
+   confirm an existing mark is not doubled.
 
 In **Chrome on Android** (not only desktop emulation), verify:
 
@@ -682,9 +714,13 @@ In **Chrome on Android** (not only desktop emulation), verify:
    OpenCode composer, hear assistant prose sentence by sentence, confirm tool
    and reasoning output is silent, toggle off to stop, and background/foreground
    the browser without duplicate speech.
-9. Switch to a CJK IME (Chinese, Japanese, or Korean), compose a word, choose a
-   candidate, and replace it; only the delta reaches the shell.
-10. Lock/unlock the phone or switch apps; the watchdog reconnects and no stale
+9. With Voice and Buffer on, dictate across pauses and end segments with
+   `period` and `comma`; confirm the marks are inserted, `a period of time` is
+   unchanged, the next segment is separated correctly, and Buffer stays on.
+   Repeat with Buffer off and confirm an existing mark is not doubled.
+10. Switch to a CJK IME (Chinese, Japanese, or Korean), compose a word, choose a
+    candidate, and replace it; only the delta reaches the shell.
+11. Lock/unlock the phone or switch apps; the watchdog reconnects and no stale
     input is replayed.
 
 ---
@@ -719,6 +755,7 @@ In **Chrome on Android** (not only desktop emulation), verify:
 | Mobile typing feels laggy but desktop is fine | This is client-side: the DOM renderer, full-screen OpenCode redraws, IME event work, keyboard/resize churn, and mobile RTT. The server logs show no `write_error`; output flow control applies backpressure rather than disconnecting. Mobile disables cursor blink and lowers scrollback. The DOM renderer was kept after real-device testing; WebGL is deliberately not shipped. If lag returns, profile the client renderer and redraw volume before changing the server. |
 | Voice reads a few words, then goes silent or stops mid-sentence | Enable diagnostics with `?voice-debug=1` (or `localStorage.setItem('rd-voice-debug','1')`) and reload; the on-screen panel logs lengths, the selected voice, and error codes, never text. The client aborts recognition before speaking, waits for the session to close, replays the unspoken tail after an interruption, and prefers a local TTS voice. If the panel shows `speak` with no `start`/`end`/`error`, the Android TTS engine is dropping the utterance and the selected voice or engine is the next thing to change. |
 | Dictation says the speech service is unavailable (Brave, some Chromium builds) | Brave blocks Chrome's speech-recognition service, and some builds report `network`. The Voice toggle now keeps working for TTS and only disables dictation; the button title says dictation is unavailable. Use Chrome for dictation, or use the terminal keyboard. |
+| A spoken `period` or `comma` is sent literally, or a word is replaced | Spoken punctuation is English-only and matches only the final word or phrase of a finalized segment. Check the recognition language; `a period of time` is intentionally unchanged. A sentence-final `period` is the known false positive: edit the buffer or say `full stop` when the word is literal. |
 | Voice stops when the phone screen locks or Chrome is backgrounded | Chrome on Android cancels synthesis and refuses `speak()` once the page is backgrounded; this is a browser limitation, not the app. Keep the page visible while listening. |
 | Buffer stops accepting text | The counter is at `8000/8000` and the status says the buffer is full. Press Enter or the arrow to send and clear it, or Backspace to free room. The truncated tail was not added, so re-dictate it after clearing. |
 
