@@ -37,6 +37,9 @@ const (
 	// maxJSONBody bounds the session list so a misbehaving service cannot make
 	// the app allocate without limit.
 	maxJSONBody = 4 << 20
+	// maxServiceFileBytes bounds the user-owned service descriptor. It is a
+	// small JSON object; a larger file is malformed or hostile.
+	maxServiceFileBytes = 64 << 10
 	// maxEventBytes bounds a single SSE line. Assistant deltas are small; this
 	// is only a sanity cap before the stream is recycled.
 	maxEventBytes = 1 << 20
@@ -102,8 +105,12 @@ type Client struct {
 // New returns a client that discovers the service under the standard OpenCode
 // state directory on every call.
 func New(directory string) *Client {
-	streamTransport := http.DefaultTransport.(*http.Transport).Clone()
-	streamTransport.ResponseHeaderTimeout = 10 * time.Second
+	streamTransport := http.DefaultTransport
+	if base, ok := http.DefaultTransport.(*http.Transport); ok {
+		cloned := base.Clone()
+		cloned.ResponseHeaderTimeout = 10 * time.Second
+		streamTransport = cloned
+	}
 	return &Client{
 		Directory: directory,
 		Service: func() (Service, error) {
@@ -142,9 +149,17 @@ func LocateService(stateDir string) (Service, error) {
 // user-owned internal state: it is treated as unstable, and a missing or
 // malformed file degrades to "no TTS" rather than an error dialog.
 func ReadServiceFile(path string) (Service, error) {
-	data, err := os.ReadFile(path)
+	file, err := os.Open(path)
 	if err != nil {
 		return Service{}, fmt.Errorf("read opencode service file: %w", err)
+	}
+	defer func() { _ = file.Close() }()
+	data, err := io.ReadAll(io.LimitReader(file, maxServiceFileBytes+1))
+	if err != nil {
+		return Service{}, fmt.Errorf("read opencode service file: %w", err)
+	}
+	if len(data) > maxServiceFileBytes {
+		return Service{}, fmt.Errorf("opencode service file is larger than %d bytes", maxServiceFileBytes)
 	}
 	var raw struct {
 		URL      string `json:"url"`

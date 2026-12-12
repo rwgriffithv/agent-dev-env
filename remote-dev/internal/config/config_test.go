@@ -35,6 +35,9 @@ func TestLoadServeDefaults(t *testing.T) {
 	if cfg.IdleTimeout != DefaultIdleMinutes*time.Minute {
 		t.Errorf("IdleTimeout = %s", cfg.IdleTimeout)
 	}
+	if cfg.LogLevel != DefaultLogLevel {
+		t.Errorf("LogLevel = %q, want %q", cfg.LogLevel, DefaultLogLevel)
+	}
 }
 
 func TestLoadServeRejectsBadInput(t *testing.T) {
@@ -56,6 +59,7 @@ func TestLoadServeRejectsBadInput(t *testing.T) {
 		{"bad port", func(m map[string]string) { m["REMOTE_DEV_PORT"] = "70000" }},
 		{"bad idle", func(m map[string]string) { m["REMOTE_DEV_IDLE_TIMEOUT_MINUTES"] = "0" }},
 		{"bad session", func(m map[string]string) { m["REMOTE_DEV_TMUX_SESSION"] = "bad session" }},
+		{"bad log level", func(m map[string]string) { m["LOG_LEVEL"] = "verbose" }},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -82,8 +86,24 @@ func TestLoadHealthcheck(t *testing.T) {
 	if cfg.TmuxSession != "custom-session" {
 		t.Errorf("TmuxSession = %q, want custom-session", cfg.TmuxSession)
 	}
+	if cfg.Port != DefaultPort {
+		t.Errorf("Port = %d, want %d", cfg.Port, DefaultPort)
+	}
+	cfg, err = LoadHealthcheck(env(map[string]string{
+		"REMOTE_DEV_WORKDIR": "/workspaces/project",
+		"REMOTE_DEV_PORT":    "9090",
+	}))
+	if err != nil {
+		t.Fatalf("LoadHealthcheck custom port: %v", err)
+	}
+	if cfg.Port != 9090 {
+		t.Errorf("Port = %d, want 9090", cfg.Port)
+	}
 	if _, err := LoadHealthcheck(env(map[string]string{"REMOTE_DEV_TMUX_SESSION": "bad session"})); err == nil {
 		t.Fatal("expected invalid tmux session error")
+	}
+	if _, err := LoadHealthcheck(env(map[string]string{"REMOTE_DEV_PORT": "70000"})); err == nil {
+		t.Fatal("expected invalid port error")
 	}
 }
 

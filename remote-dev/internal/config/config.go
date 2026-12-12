@@ -75,6 +75,27 @@ func intEnv(getenv Getenv, name string, fallback int) (int, error) {
 	return value, nil
 }
 
+func portEnv(getenv Getenv) (int, error) {
+	port, err := intEnv(getenv, "REMOTE_DEV_PORT", DefaultPort)
+	if err != nil {
+		return 0, err
+	}
+	if port < 1 || port > 65535 {
+		return 0, fmt.Errorf("REMOTE_DEV_PORT must be between 1 and 65535")
+	}
+	return port, nil
+}
+
+func logLevelEnv(getenv Getenv) (string, error) {
+	level := strings.ToLower(stringEnv(getenv, "LOG_LEVEL", DefaultLogLevel))
+	switch level {
+	case "debug", "info", "warn", "error":
+		return level, nil
+	default:
+		return "", fmt.Errorf("LOG_LEVEL must be one of debug, info, warn, or error")
+	}
+}
+
 // ValidateDomain accepts a bare DNS hostname: lowercase labels separated by
 // dots, no scheme, path, port, or wildcard. It deliberately rejects values
 // that look like URLs so a copy/paste mistake cannot produce a broken tunnel.
@@ -169,12 +190,9 @@ func common(getenv Getenv) (Config, error) {
 	if err := validateAuthURL(authURL); err != nil {
 		return Config{}, err
 	}
-	port, err := intEnv(getenv, "REMOTE_DEV_PORT", DefaultPort)
+	port, err := portEnv(getenv)
 	if err != nil {
 		return Config{}, err
-	}
-	if port < 1 || port > 65535 {
-		return Config{}, fmt.Errorf("REMOTE_DEV_PORT must be between 1 and 65535")
 	}
 	workdir := stringEnv(getenv, "REMOTE_DEV_WORKDIR", DefaultWorkdir)
 	if err := validateWorkdir(workdir); err != nil {
@@ -191,13 +209,17 @@ func common(getenv Getenv) (Config, error) {
 	if idleMinutes < 1 || idleMinutes > maxIdleMinutes {
 		return Config{}, fmt.Errorf("REMOTE_DEV_IDLE_TIMEOUT_MINUTES must be between 1 and %d", maxIdleMinutes)
 	}
+	logLevel, err := logLevelEnv(getenv)
+	if err != nil {
+		return Config{}, err
+	}
 	return Config{
 		AuthURL:     strings.TrimSuffix(authURL, "/"),
 		Port:        port,
 		Workdir:     workdir,
 		TmuxSession: tmuxSession,
 		IdleTimeout: time.Duration(idleMinutes) * time.Minute,
-		LogLevel:    stringEnv(getenv, "LOG_LEVEL", DefaultLogLevel),
+		LogLevel:    logLevel,
 	}, nil
 }
 
@@ -268,6 +290,12 @@ func LoadHealthcheck(getenv Getenv) (Config, error) {
 	if err := validateWorkdir(workdir); err != nil {
 		return Config{}, err
 	}
+	// The healthcheck probes the same HTTP listener `serve` binds, so the port
+	// must use the same validation and default.
+	port, err := portEnv(getenv)
+	if err != nil {
+		return Config{}, err
+	}
 	// Load the same session name `serve` uses. Check ignores it today, but
 	// keeping the two configurations in sync stops a later backend check from
 	// silently validating a different session than the app runs.
@@ -275,5 +303,5 @@ func LoadHealthcheck(getenv Getenv) (Config, error) {
 	if !sessionPattern.MatchString(tmuxSession) {
 		return Config{}, fmt.Errorf("REMOTE_DEV_TMUX_SESSION must be 1-64 characters of letters, digits, underscore, or hyphen")
 	}
-	return Config{Workdir: workdir, TmuxSession: tmuxSession}, nil
+	return Config{Workdir: workdir, Port: port, TmuxSession: tmuxSession}, nil
 }

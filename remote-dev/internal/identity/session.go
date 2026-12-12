@@ -72,8 +72,16 @@ func (m *SessionManager) Clear(w http.ResponseWriter) {
 }
 
 // Allowed compares the auth username to the configured account
-// case-insensitively.
+// case-insensitively and rejects identities auth still returns but marks
+// unusable. This is defense in depth: the auth service should already refuse
+// inactive, banned, or deleted accounts.
 func (m *SessionManager) Allowed(user User) bool {
+	if !user.IsActive || user.DeletedAt != nil {
+		return false
+	}
+	if user.BannedUntil != nil && *user.BannedUntil > time.Now().Unix() {
+		return false
+	}
 	return strings.EqualFold(strings.TrimSpace(user.Username), strings.TrimSpace(m.Username))
 }
 

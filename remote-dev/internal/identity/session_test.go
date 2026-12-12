@@ -139,11 +139,34 @@ func TestRevalidateRejectsWrongAccount(t *testing.T) {
 
 func TestAllowedIsCaseInsensitive(t *testing.T) {
 	manager := &SessionManager{Username: "Dev@Example.com"}
-	if !manager.Allowed(User{Username: "dev@example.com"}) {
+	if !manager.Allowed(User{Username: "dev@example.com", IsActive: true}) {
 		t.Fatal("expected case-insensitive match")
 	}
-	if manager.Allowed(User{Username: "other@example.com"}) {
+	if manager.Allowed(User{Username: "other@example.com", IsActive: true}) {
 		t.Fatal("unexpected match")
+	}
+}
+
+func TestAllowedRejectsUnusableAccounts(t *testing.T) {
+	manager := &SessionManager{Username: "dev@example.com"}
+	future := time.Now().Add(time.Hour).Unix()
+	past := time.Now().Add(-time.Hour).Unix()
+	deleted := "2026-12-01T00:00:00Z"
+	cases := []struct {
+		name string
+		user User
+		want bool
+	}{
+		{"active", User{Username: "dev@example.com", IsActive: true}, true},
+		{"inactive", User{Username: "dev@example.com"}, false},
+		{"banned", User{Username: "dev@example.com", IsActive: true, BannedUntil: &future}, false},
+		{"former ban", User{Username: "dev@example.com", IsActive: true, BannedUntil: &past}, true},
+		{"deleted", User{Username: "dev@example.com", IsActive: true, DeletedAt: &deleted}, false},
+	}
+	for _, testCase := range cases {
+		if got := manager.Allowed(testCase.user); got != testCase.want {
+			t.Errorf("%s: Allowed = %v, want %v", testCase.name, got, testCase.want)
+		}
 	}
 }
 

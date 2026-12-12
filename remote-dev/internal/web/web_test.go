@@ -237,6 +237,12 @@ func newTestServerWithAuth(t *testing.T, authURL string, revalidate time.Duratio
 
 func newTestServerWithOptions(t *testing.T, authURL string, revalidate time.Duration, logger *slog.Logger) (*httptest.Server, *fakeBackend) {
 	t.Helper()
+	_, backend, httpServer := newTestServerInstance(t, authURL, revalidate, logger)
+	return httpServer, backend
+}
+
+func newTestServerInstance(t *testing.T, authURL string, revalidate time.Duration, logger *slog.Logger) (*Server, *fakeBackend, *httptest.Server) {
+	t.Helper()
 	if logger == nil {
 		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
@@ -256,11 +262,13 @@ func newTestServerWithOptions(t *testing.T, authURL string, revalidate time.Dura
 	if revalidate > 0 {
 		server.revalidateInterval = revalidate
 	}
+	// Most tests exercise the login path, not the anti-enumeration padding.
+	server.loginDelay = 0
 	backend := &fakeBackend{}
 	server.Terminal = backend
 	httpServer := httptest.NewServer(server.Handler())
 	t.Cleanup(httpServer.Close)
-	return httpServer, backend
+	return server, backend, httpServer
 }
 
 var csrfPattern = regexp.MustCompile(`name="csrf_token" value="([^"]+)"`)
@@ -285,6 +293,20 @@ func TestHealthDoesNotLeakBackendError(t *testing.T) {
 	}
 	if strings.Contains(string(body), "/secret/workspace") {
 		t.Fatalf("health response leaked the backend error: %q", body)
+	}
+}
+
+func TestStatusRecorderDoesNotClaimFlush(t *testing.T) {
+	recorder := httptest.NewRecorder()
+	wrapped := &statusRecorder{ResponseWriter: recorder, status: http.StatusOK}
+	if _, ok := interface{}(wrapped).(http.Flusher); ok {
+		t.Fatal("statusRecorder must not claim Flush support it cannot guarantee")
+	}
+	if err := http.NewResponseController(wrapped).Flush(); err != nil {
+		t.Fatalf("ResponseController could not reach the underlying flusher: %v", err)
+	}
+	if !recorder.Flushed {
+		t.Fatal("underlying recorder was not flushed")
 	}
 }
 
@@ -348,6 +370,11 @@ func postLogin(t *testing.T, serverURL, password string) *http.Response {
 
 func postLoginWithHeaders(t *testing.T, serverURL, password string, headers map[string]string) *http.Response {
 	t.Helper()
+	return postLoginAs(t, serverURL, "dev@example.com", password, headers)
+}
+
+func postLoginAs(t *testing.T, serverURL, username, password string, headers map[string]string) *http.Response {
+	t.Helper()
 	client := &http.Client{CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
@@ -371,7 +398,7 @@ func postLoginWithHeaders(t *testing.T, serverURL, password string, headers map[
 		t.Fatal("no csrf cookie")
 	}
 	form := url.Values{
-		"username":   {"dev@example.com"},
+		"username":   {username},
 		"password":   {password},
 		"csrf_token": {string(match[1])},
 	}
@@ -409,6 +436,23 @@ func TestLoginErrorMapping(t *testing.T) {
 		if !strings.Contains(string(body), testCase.contains) {
 			t.Errorf("password %q: body does not contain %q", testCase.password, testCase.contains)
 		}
+	}
+}
+
+func TestLoginUnknownUsernameUsesFailureDelay(t *testing.T) {
+	server, _, httpServer := newTestServerInstance(t, testAuthServer(t).URL, 0, nil)
+	server.loginDelay = 250 * time.Millisecond
+
+	started := time.Now()
+	response := postLoginAs(t, httpServer.URL, "nobody@example.com", "a-long-unique-password",
+		map[string]string{"Origin": "https://rdev.example.com"})
+	elapsed := time.Since(started)
+	_ = response.Body.Close()
+	if response.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401", response.StatusCode)
+	}
+	if elapsed < 200*time.Millisecond {
+		t.Fatalf("unknown username returned in %s; the fixed failure delay is missing", elapsed)
 	}
 }
 
@@ -489,6 +533,17 @@ func TestTerminalVoiceUi(t *testing.T) {
 	voiceIndex := strings.Index(page, "/static/voice.js")
 	if textIndex == -1 || voiceIndex == -1 || textIndex > voiceIndex {
 		t.Fatal("voice-text.js must load before voice.js")
+	}
+	for _, needle := range []string{
+		`role="textbox"`,
+		`aria-describedby="buffer-help"`,
+		`id="status-text"`,
+		`role="dialog"`,
+		`aria-labelledby="overlay-text"`,
+	} {
+		if !strings.Contains(page, needle) {
+			t.Errorf("terminal.html is missing %s", needle)
+		}
 	}
 }
 

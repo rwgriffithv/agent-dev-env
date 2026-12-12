@@ -57,7 +57,28 @@ func (s *Server) renderLoginError(w http.ResponseWriter, r *http.Request, status
 	})
 }
 
+// waitLoginFailure pads a failed login to a fixed minimum duration. The
+// unknown-username path returns without an auth round trip, so without this it
+// is measurably faster than a wrong-password rejection.
+func (s *Server) waitLoginFailure(ctx context.Context, started time.Time) {
+	delay := s.loginDelay
+	if delay <= 0 {
+		return
+	}
+	remaining := delay - time.Since(started)
+	if remaining <= 0 {
+		return
+	}
+	timer := time.NewTimer(remaining)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+	case <-ctx.Done():
+	}
+}
+
 func (s *Server) loginSubmit(w http.ResponseWriter, r *http.Request) {
+	started := time.Now()
 	r.Body = http.MaxBytesReader(w, r.Body, maxLoginBodyBytes)
 	if err := r.ParseForm(); err != nil {
 		s.renderLoginError(w, r, http.StatusBadRequest, "The sign-in form could not be read.")
@@ -85,6 +106,7 @@ func (s *Server) loginSubmit(w http.ResponseWriter, r *http.Request) {
 	// probe the shared auth service for unrelated accounts.
 	if !strings.EqualFold(username, s.Config.Username) {
 		s.Logger.Warn("login rejected", "reason", "unknown_account", "client", ClientIP(r))
+		s.waitLoginFailure(r.Context(), started)
 		s.renderLoginError(w, r, http.StatusUnauthorized, "Invalid username or password.")
 		return
 	}
@@ -111,6 +133,7 @@ func (s *Server) loginSubmit(w http.ResponseWriter, r *http.Request) {
 			s.renderLoginError(w, r, http.StatusUnauthorized, "Sign-in is not configured for remote-dev.")
 		case errors.As(err, &apiErr) && apiErr.Status == http.StatusUnauthorized:
 			s.Logger.Warn("login rejected", "reason", "invalid_credentials", "client", ClientIP(r))
+			s.waitLoginFailure(r.Context(), started)
 			s.renderLoginError(w, r, http.StatusUnauthorized, "Invalid username or password.")
 		default:
 			s.Logger.Error("login failed", "err", err, "client", ClientIP(r))

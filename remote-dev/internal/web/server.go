@@ -72,6 +72,10 @@ func assetVersion() string {
 const (
 	maxLoginBodyBytes = 16 * 1024
 	maxCSRFBodyBytes  = 4 * 1024
+	// defaultLoginFailureDelay replaces the auth round trip for an unknown
+	// username so the rejection does not return noticeably faster than a
+	// wrong password.
+	defaultLoginFailureDelay = 750 * time.Millisecond
 )
 
 // TerminalBackend is the port used by the web layer. The concrete
@@ -98,6 +102,7 @@ type Server struct {
 	static             http.Handler
 	hub                *terminalHub
 	revalidateInterval time.Duration
+	loginDelay         time.Duration
 	voiceMu            sync.Mutex
 	voiceCurrent       *voiceRegistration
 }
@@ -127,6 +132,7 @@ func New(cfg config.Config, logger *slog.Logger) (*Server, error) {
 		static:             http.FileServer(http.FS(staticRoot)),
 		hub:                &terminalHub{},
 		revalidateInterval: defaultRevalidateInterval,
+		loginDelay:         defaultLoginFailureDelay,
 	}, nil
 }
 

@@ -77,6 +77,7 @@ func TestReadServiceFile(t *testing.T) {
 		{name: "missing password", body: `{"url":"http://127.0.0.1:49374"}`},
 		{name: "bad json", body: `{`},
 		{name: "remote url", body: `{"url":"http://example.com:49374","password":"secret"}`},
+		{name: "oversized", body: `{"url":"http://127.0.0.1:49374","password":"` + strings.Repeat("x", maxServiceFileBytes) + `"}`},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -93,6 +94,25 @@ func TestReadServiceFile(t *testing.T) {
 	if _, err := ReadServiceFile(filepath.Join(dir, "missing.json")); err == nil {
 		t.Fatal("ReadServiceFile on missing file succeeded")
 	}
+}
+
+func TestNewToleratesNonTransportDefault(t *testing.T) {
+	original := http.DefaultTransport
+	http.DefaultTransport = roundTripperFunc(func(*http.Request) (*http.Response, error) {
+		return nil, nil
+	})
+	t.Cleanup(func() { http.DefaultTransport = original })
+
+	client := New(t.TempDir())
+	if client.Stream == nil || client.HTTP == nil {
+		t.Fatal("New returned a client without an HTTP transport")
+	}
+}
+
+type roundTripperFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripperFunc) RoundTrip(request *http.Request) (*http.Response, error) {
+	return f(request)
 }
 
 func TestDefaultStateDir(t *testing.T) {
