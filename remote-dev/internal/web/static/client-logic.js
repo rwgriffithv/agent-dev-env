@@ -477,6 +477,76 @@
     '\u001b[3~': 'delete'
   };
 
+  // String controls (OSC, DCS, APC, PM, SOS) carry terminal replies such as
+  // OSC 10/11 color reports. They end with BEL (OSC only) or ST. Return the
+  // index just past a complete sequence, or 0 when it is not a string control
+  // or has no terminator yet.
+  function stringControlEnd(data, index) {
+    var length = data.length;
+    if (index >= length) {
+      return 0;
+    }
+    var code = data.charCodeAt(index);
+    var kind;
+    if (code === 0x1b) {
+      kind = data.charAt(index + 1);
+      if (kind !== ']' && kind !== 'P' && kind !== '_' && kind !== '^' && kind !== 'X') {
+        return 0;
+      }
+      index += 2;
+    } else if (code === 0x9d) {
+      kind = ']';
+      index += 1;
+    } else if (code === 0x90) {
+      kind = 'P';
+      index += 1;
+    } else if (code === 0x9f) {
+      kind = '_';
+      index += 1;
+    } else if (code === 0x9e) {
+      kind = '^';
+      index += 1;
+    } else if (code === 0x98) {
+      kind = 'X';
+      index += 1;
+    } else {
+      return 0;
+    }
+    while (index < length) {
+      var next = data.charCodeAt(index);
+      if (kind === ']' && next === 0x07) {
+        return index + 1;
+      }
+      if (next === 0x1b && data.charAt(index + 1) === '\\') {
+        return index + 2;
+      }
+      if (next === 0x9c) {
+        return index + 1;
+      }
+      index += 1;
+    }
+    return 0;
+  }
+
+  // True when the whole chunk is one or more complete string-control replies.
+  // xterm.js uses these for terminal reports; they are protocol replies, not
+  // user text, so Buffer mode should forward them to the PTY.
+  function isTerminalReply(data) {
+    data = String(data == null ? '' : data);
+    if (!data) {
+      return false;
+    }
+    var index = 0;
+    while (index < data.length) {
+      var end = stringControlEnd(data, index);
+      if (!end) {
+        return false;
+      }
+      index = end;
+    }
+    return true;
+  }
+
   function escapeSequenceLength(data, index) {
     var length = data.length;
     if (index + 1 >= length) {
@@ -499,6 +569,15 @@
     }
     if (kind === 'O') {
       return Math.min(3, length - index);
+    }
+    var stringEnd = stringControlEnd(data, index);
+    if (stringEnd) {
+      return stringEnd - index;
+    }
+    if (kind === ']' || kind === 'P' || kind === '_' || kind === '^' || kind === 'X') {
+      // Incomplete string control: swallow the rest instead of treating its
+      // payload as buffer text.
+      return length - index;
     }
     return Math.min(2, length - index);
   }
@@ -598,7 +677,8 @@
         continue;
       }
       if (code >= 0x7f && code <= 0x9f) {
-        index += 1;
+        var controlEnd = stringControlEnd(data, index);
+        index = controlEnd || index + 1;
         continue;
       }
 
@@ -783,6 +863,7 @@
     bufferCountLabel: bufferCountLabel,
     dictationAction: dictationAction,
     normalizePaste: normalizePaste,
+    isTerminalReply: isTerminalReply,
     bufferEdit: bufferEdit,
     pasteBuffer: pasteBuffer,
     bufferSubmitFrames: bufferSubmitFrames,

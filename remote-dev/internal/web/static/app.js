@@ -967,6 +967,13 @@
   }
 
   term.onData(function (data) {
+    // Terminal replies are protocol traffic, not user text. Forward them even
+    // in Buffer mode so the TUI still receives OSC/theme answers.
+    if (clientLogic.isTerminalReply(data)) {
+      flushInput();
+      sendRaw(data);
+      return;
+    }
     sendInput(transformInput(data));
   });
 

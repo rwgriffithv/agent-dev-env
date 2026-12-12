@@ -22,6 +22,7 @@ test('sanitizeTranscript neutralizes controls and strips ANSI sequences', () => 
   assert.equal(logic.sanitizeTranscript('\u001b[31mred\u001b[0m'), 'red');
   assert.equal(logic.sanitizeTranscript('\u009b31mred\u009b0m'), 'red');
   assert.equal(logic.sanitizeTranscript('\u001b]0;title\u0007hello'), 'hello');
+  assert.equal(logic.sanitizeTranscript('\u001b]10;rgb:e6e6/e6e6/e6e6\u001b\\hello'), 'hello');
   assert.equal(logic.sanitizeTranscript('\u001b[31'), '[31');
   assert.equal(logic.sanitizeTranscript('a\u0000b'), 'a b');
   assert.equal(logic.sanitizeTranscript('\u0003'), '');
@@ -57,6 +58,14 @@ test('dictationAction sanitizes and routes empty, PTY, and buffer input', () => 
   assert.deepEqual(
     shape(logic.dictationAction('\u001b[31mred\u001b[0m', '', false, 8000)),
     { action: 'pty', text: 'red' }
+  );
+  assert.deepEqual(
+    shape(logic.dictationAction('\u001b]10;rgb:e6e6/e6e6/e6e6\u001b\\hello', '', true, 8000)),
+    { action: 'buffer', data: 'hello' }
+  );
+  assert.deepEqual(
+    shape(logic.dictationAction('\u001b]10;rgb:e6e6/e6e6/e6e6\u001b\\', '', true, 8000)),
+    { action: 'none' }
   );
   assert.deepEqual(shape(logic.dictationAction('world', 'Hello', true, 8000)), {
     action: 'buffer',
@@ -431,6 +440,40 @@ test('bufferEdit sends the whole buffer on Enter, not just the visible tail', ()
 
 test('bufferEdit swallows an unknown escape sequence instead of inserting it', () => {
   assert.deepEqual(shape(logic.bufferEdit({ text: '', cursor: 0, kill: '' }, '\u001b[99~x', 8000)), {
+    text: 'x', cursor: 1, kill: '', action: 'none'
+  });
+});
+
+test('isTerminalReply recognizes complete string-control replies', () => {
+  const fg = '\u001b]10;rgb:e6e6/e6e6/e6e6\u001b\\';
+  const bg = '\u001b]11;rgb:1111/1414/1717\u001b\\';
+  assert.equal(logic.isTerminalReply(fg), true);
+  assert.equal(logic.isTerminalReply(fg + bg), true);
+  assert.equal(logic.isTerminalReply('\u001b]10;rgb:e6e6/e6e6/e6e6\u0007'), true);
+  assert.equal(logic.isTerminalReply('\u009d10;rgb:e6e6/e6e6/e6e6\u009c'), true);
+  assert.equal(logic.isTerminalReply('\u001bP1;2|payload\u001b\\'), true);
+  assert.equal(logic.isTerminalReply('\u001b]10;rgb:e6e6/e6e6/e6e6'), false);
+  assert.equal(logic.isTerminalReply('\u001b[I'), false);
+  assert.equal(logic.isTerminalReply('typed'), false);
+  assert.equal(logic.isTerminalReply(''), false);
+});
+
+test('bufferEdit swallows OSC and DCS replies instead of inserting their payload', () => {
+  const state = { text: 'keep', cursor: 4, kill: 'old' };
+  for (const data of [
+    '\u001b]10;rgb:e6e6/e6e6/e6e6\u001b\\',
+    '\u001b]11;rgb:1111/1414/1717\u0007',
+    '\u001bP1;2|payload\u001b\\',
+    '\u009d10;rgb:e6e6/e6e6/e6e6\u009c',
+    '\u001b]10;rgb:e6e6/e6e6/e6e6',
+    '\u001bP1;2|payload'
+  ]) {
+    assert.deepEqual(shape(logic.bufferEdit(state, data, 8000)), {
+      text: 'keep', cursor: 4, kill: 'old', action: 'none'
+    }, JSON.stringify(data));
+  }
+  assert.deepEqual(shape(logic.bufferEdit({ text: '', cursor: 0, kill: '' },
+    '\u001b]10;rgb:e6e6/e6e6/e6e6\u001b\\x', 8000)), {
     text: 'x', cursor: 1, kill: '', action: 'none'
   });
 });
