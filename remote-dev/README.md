@@ -370,11 +370,13 @@ until you send them. A dictated segment can end with a spoken punctuation
 command; see [Spoken punctuation](#spoken-punctuation-dictation). Backspace
 removes the last code point; the terminal must have focus, because the box is a
 display mirror and tapping it is not an editing gesture. The **→** button sends
-the whole box as one frame with no newline, and Enter sends it plus a newline.
-Both clear the box and leave Buffer on; the toggle is the only way off, and
-toggling it off sends the visible contents first. Empty Enter sends a bare
-newline; an empty arrow only focuses the terminal. If the socket is not open
-nothing is lost: the text stays and the mode stays on.
+the whole box as one frame with no newline; Enter sends the text and the newline
+as separate frames, matching typed input, so a TUI composer such as OpenCode
+submits instead of treating the newline as pasted text. Both clear the box and
+leave Buffer on; the toggle is the only way off, and toggling it off sends the
+visible contents first. Empty Enter sends a bare newline; an empty arrow only
+focuses the terminal. If the socket is not open nothing is lost: the text stays
+and the mode stays on.
 
 The box holds at most 8,000 code points. The counter shows `used/8000`; at the
 cap it turns red and a status line says further text is not added, and appended
@@ -681,7 +683,8 @@ In **Chrome on desktop**, verify:
 5. Start `opencode` in a tab and confirm it runs normally.
 6. Toggle **Buffer**, type several lines, correct with Backspace, and send with
    the arrow and with Enter; each send clears the box, stays in Buffer mode, and
-   reaches the shell once. A second empty Enter sends a bare newline. Type
+   reaches the shell once. In OpenCode, confirm Enter submits the composer rather
+   than inserting a newline. A second empty Enter sends a bare newline. Type
    another line, toggle Buffer off, and confirm that text is sent once.
 7. Toggle **Voice**: accept the privacy prompt, dictate into the shell and the
    OpenCode composer, hear assistant prose sentence by sentence, confirm tool
@@ -705,7 +708,8 @@ In **Chrome on Android** (not only desktop emulation), verify:
 6. Type with Gboard or SwiftKey, including a suggestion tap and fast typing;
    text is not duplicated or replayed after a reconnect.
 7. Toggle **Buffer**, type several lines, correct with Backspace, and send with
-   the arrow or Enter; each send clears the box and Buffer stays on. Type
+   the arrow or Enter; each send clears the box and Buffer stays on. In OpenCode,
+   confirm Enter submits the composer rather than inserting a newline. Type
    another line, toggle off, and confirm it is sent once. Dictate with Buffer on
    across pauses and confirm the segments accumulate and are not submitted.
    Lower the cap in a local build (or paste an at-cap string) and confirm the

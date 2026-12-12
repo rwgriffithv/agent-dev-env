@@ -422,11 +422,18 @@
     var result = clientLogic.reduceFullBuffer(bufferText, data, FULL_BUFFER_MAX_CHARS);
     switch (result.action) {
       case 'send-stay':
-        if (!sendRaw(result.payload)) {
+        // Send the text and Enter as separate frames. A combined frame is
+        // treated as a paste by TUI composers such as OpenCode, which inserts
+        // a newline instead of submitting.
+        var frames = clientLogic.bufferSubmitFrames(result.payload);
+        if (frames.text && !sendRaw(frames.text)) {
           return;
         }
         bufferText = result.value;
         renderBufferView();
+        if (frames.enter) {
+          sendRaw('\r');
+        }
         return;
       case 'send-then-action':
         if (!sendRaw(result.payload)) {

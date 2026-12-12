@@ -317,6 +317,29 @@ test('reduceFullBuffer sends and stays in the buffer on Enter', () => {
   });
 });
 
+test('bufferSubmitFrames separates text from the Enter key', () => {
+  assert.deepEqual(shape(logic.bufferSubmitFrames('hello\r')), {
+    text: 'hello',
+    enter: true
+  });
+  assert.deepEqual(shape(logic.bufferSubmitFrames('\r')), {
+    text: '',
+    enter: true
+  });
+  assert.deepEqual(shape(logic.bufferSubmitFrames('hello')), {
+    text: 'hello',
+    enter: false
+  });
+  assert.deepEqual(shape(logic.bufferSubmitFrames('')), {
+    text: '',
+    enter: false
+  });
+  assert.deepEqual(shape(logic.bufferSubmitFrames(null)), {
+    text: '',
+    enter: false
+  });
+});
+
 test('reduceFullBuffer flushes the box before a control sequence', () => {
   assert.deepEqual(shape(logic.reduceFullBuffer('hello', '\u0003', 8000)), {
     value: '',

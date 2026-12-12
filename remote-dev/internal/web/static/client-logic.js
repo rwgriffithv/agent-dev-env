@@ -337,6 +337,17 @@
     return { value: value + data, action: 'none' };
   }
 
+  // Split a send-stay payload into the visible text and the Enter key. The
+  // browser sends them as separate frames so a TUI composer submits the text
+  // instead of treating the whole payload as a paste with a newline.
+  function bufferSubmitFrames(payload) {
+    payload = String(payload == null ? '' : payload);
+    if (payload.charAt(payload.length - 1) === '\r') {
+      return { text: payload.substring(0, payload.length - 1), enter: true };
+    }
+    return { text: payload, enter: false };
+  }
+
   // closeOutcome maps a WebSocket close code to what the UI should show. The
   // caller applies the result; this keeps the reconnect state machine testable.
   function closeOutcome(code, attempt, maxRetries) {
@@ -481,6 +492,7 @@
     bufferCountLabel: bufferCountLabel,
     dictationAction: dictationAction,
     reduceFullBuffer: reduceFullBuffer,
+    bufferSubmitFrames: bufferSubmitFrames,
     closeOutcome: closeOutcome,
     utteranceTimeout: utteranceTimeout,
     speechResumeOffset: speechResumeOffset,
