@@ -7,6 +7,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/rwgriffithv/agent-dev-env/remote-dev/internal/identity"
@@ -43,15 +46,16 @@ type voiceFrame struct {
 
 // voiceSink serializes SSE writes and applies a per-write deadline. A peer
 // that stops reading must not pin the relay and its upstream subscription
-// indefinitely.
+// indefinitely. Flushing goes through http.ResponseController so a wrapper
+// without a Flush method still reaches the real writer, and an unsupported
+// writer is reported truthfully.
 type voiceSink struct {
-	w       io.Writer
-	flusher http.Flusher
-	rc      *http.ResponseController
+	w  io.Writer
+	rc *http.ResponseController
 }
 
-func newVoiceSink(w http.ResponseWriter, flusher http.Flusher) *voiceSink {
-	return &voiceSink{w: w, flusher: flusher, rc: http.NewResponseController(w)}
+func newVoiceSink(w http.ResponseWriter) *voiceSink {
+	return &voiceSink{w: w, rc: http.NewResponseController(w)}
 }
 
 func (s *voiceSink) write(payload string) bool {
@@ -61,8 +65,57 @@ func (s *voiceSink) write(payload string) bool {
 	if _, err := io.WriteString(s.w, payload); err != nil {
 		return false
 	}
-	s.flusher.Flush()
+	if err := s.rc.Flush(); err != nil {
+		return false
+	}
 	return true
+}
+
+// voiceRegistration identifies one active SSE stream. replaced records that a
+// newer stream took the slot, so the old handler can tell the browser to stop
+// reconnecting and taking it back.
+type voiceRegistration struct {
+	cancel   context.CancelFunc
+	replaced atomic.Bool
+}
+
+// registerVoiceStream makes the new SSE connection the single voice stream for
+// this server/account. The previous stream is marked replaced and cancelled so
+// it stops relaying and releases its upstream subscription. releaseVoiceStream
+// clears the slot only when this registration is still the current one.
+func (s *Server) registerVoiceStream(cancel context.CancelFunc) *voiceRegistration {
+	registration := &voiceRegistration{cancel: cancel}
+	s.voiceMu.Lock()
+	if s.voiceCurrent != nil {
+		s.voiceCurrent.replaced.Store(true)
+		s.voiceCurrent.cancel()
+	}
+	s.voiceCurrent = registration
+	s.voiceMu.Unlock()
+	return registration
+}
+
+// releaseVoiceStream cancels this stream and clears the slot only when it is
+// still current. A replaced or shut-down stream must not clear its successor.
+func (s *Server) releaseVoiceStream(registration *voiceRegistration) {
+	registration.cancel()
+	s.voiceMu.Lock()
+	if s.voiceCurrent == registration {
+		s.voiceCurrent = nil
+	}
+	s.voiceMu.Unlock()
+}
+
+// CloseVoiceStreams cancels the active SSE relay during shutdown so a
+// long-lived response does not hold up http.Server.Shutdown for the full drain
+// window.
+func (s *Server) CloseVoiceStreams() {
+	s.voiceMu.Lock()
+	if s.voiceCurrent != nil {
+		s.voiceCurrent.cancel()
+		s.voiceCurrent = nil
+	}
+	s.voiceMu.Unlock()
 }
 
 // voiceStream relays new assistant text for the workspace's root sessions to
@@ -89,17 +142,15 @@ func (s *Server) voiceStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	flusher, ok := w.(http.Flusher)
-	if !ok {
-		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
-		return
-	}
-
+	controller := http.NewResponseController(w)
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
-	flusher.Flush()
+	if err := controller.Flush(); err != nil {
+		s.Logger.Warn("voice stream cannot flush", "err", err)
+		return
+	}
 
 	s.Logger.Info("voice stream opened", "client", ClientIP(r))
 	defer s.Logger.Info("voice stream closed", "client", ClientIP(r))
@@ -108,11 +159,36 @@ func (s *Server) voiceStream(w http.ResponseWriter, r *http.Request) {
 	// interval as the terminal WebSocket so an auth-side revocation ends the
 	// stream instead of letting it keep relaying assistant text. Cancelling
 	// lets EventSource reconnect through Resolve, which refreshes exactly once.
+	// Only one stream is kept per account; a new one replaces the previous.
 	streamCtx, cancel := context.WithCancel(r.Context())
-	defer cancel()
+	sink := newVoiceSink(w)
+	registration := s.registerVoiceStream(cancel)
+	defer s.releaseVoiceStream(registration)
 	go s.revalidateVoiceStream(streamCtx, cancel, session, r)
 
-	s.relayVoice(streamCtx, newVoiceSink(w, flusher))
+	// EventSource re-sends the last event ID after an automatic reconnect.
+	// The relay emits one for each session.viewed event (and on text), so the
+	// viewed root survives a transport drop instead of adopting the first
+	// session that happens to speak next.
+	resumedSession := ""
+	if lastEventID := strings.TrimSpace(r.Header.Get("Last-Event-ID")); lastEventID != "" {
+		if decoded, err := url.QueryUnescape(lastEventID); err == nil {
+			resumedSession = decoded
+		}
+	}
+
+	s.relayVoice(streamCtx, sink, resumedSession)
+	if registration.replaced.Load() {
+		// Tell the old EventSource that this close is intentional. Without it,
+		// EventSource reconnects automatically and replaces the new stream.
+		writeVoiceReplaced(sink)
+	}
+}
+
+// writeVoiceReplaced tells a superseded browser to stop reconnecting. It is
+// best-effort: the peer may already be gone.
+func writeVoiceReplaced(sink *voiceSink) {
+	_ = sink.write("event: replaced\ndata: {}\n\n")
 }
 
 // revalidateVoiceStream closes the SSE stream when the session is revoked or
@@ -152,13 +228,15 @@ func (s *Server) revalidateVoiceStream(ctx context.Context, cancel context.Cance
 // relayVoice keeps the browser connection open while it (re)connects to the
 // local OpenCode service. Root session IDs are refreshed on every reconnect
 // and, rate-limited, when text arrives for an unknown session, so a new TUI
-// session starts speaking without a page reload.
-func (s *Server) relayVoice(ctx context.Context, sink *voiceSink) {
+// session starts speaking without a page reload. The viewed session is kept
+// across upstream reconnects; resumedSession seeds it after a browser
+// EventSource reconnect.
+func (s *Server) relayVoice(ctx context.Context, sink *voiceSink, resumedSession string) {
 	heartbeat := time.NewTicker(voiceHeartbeatInterval)
 	defer heartbeat.Stop()
 
 	rootIDs := map[string]struct{}{}
-	currentSession := ""
+	currentSession := resumedSession
 	var lastRefresh time.Time
 	refresh := func(force bool) {
 		if !force && time.Since(lastRefresh) < voiceRefreshInterval {
@@ -184,13 +262,17 @@ func (s *Server) relayVoice(ctx context.Context, sink *voiceSink) {
 	backoff := voiceBackoffMin
 	for {
 		refresh(true)
+		if currentSession != "" && len(rootIDs) > 0 {
+			if _, known := rootIDs[currentSession]; !known {
+				// A stale EventSource ID or a deleted root must not pin the
+				// relay; fall back to the viewed/first-text path.
+				currentSession = ""
+			}
+		}
 		// Let the first text event for an unknown session trigger one immediate
 		// refresh (a session may have been created after the initial list),
-		// then fall back to the rate limit for later unknown events. A new
-		// upstream stream also forgets the previous current session; a viewed
-		// event or the first root text re-establishes it.
+		// then fall back to the rate limit for later unknown events.
 		lastRefresh = time.Time{}
-		currentSession = ""
 		events, err := s.Voice.Subscribe(ctx, "session.text.delta", "session.text.ended", "session.viewed")
 		if err != nil {
 			s.Logger.Debug("voice subscribe failed", "err", err)
@@ -262,6 +344,12 @@ func (s *Server) pumpVoice(
 					}
 				}
 				*currentSession = viewed.SessionID
+				// Remember the choice across EventSource reconnects. The
+				// client ignores the event body, but the SSE id field is
+				// replayed in Last-Event-ID.
+				if !writeVoiceSession(sink, viewed.SessionID) {
+					return false
+				}
 				continue
 			}
 			frame, ok := voiceFrameFor(event)
@@ -333,7 +421,36 @@ func writeVoiceText(sink *voiceSink, frame voiceFrame) bool {
 	if err != nil {
 		return false
 	}
-	return sink.write(fmt.Sprintf("event: text\ndata: %s\n\n", payload))
+	id := voiceSSEID(frame.SessionID)
+	if id == "" {
+		return sink.write(fmt.Sprintf("event: text\ndata: %s\n\n", payload))
+	}
+	// The id keeps Last-Event-ID on the speaking session even when no
+	// session.viewed event has been observed on this connection.
+	return sink.write(fmt.Sprintf("id: %s\nevent: text\ndata: %s\n\n", id, payload))
+}
+
+// writeVoiceSession records an explicit viewed-session change as an SSE id so
+// an automatic EventSource reconnect resumes the same root before any text.
+func writeVoiceSession(sink *voiceSink, sessionID string) bool {
+	id := voiceSSEID(sessionID)
+	if id == "" {
+		return true
+	}
+	payload, err := json.Marshal(map[string]string{"sessionID": sessionID})
+	if err != nil {
+		return false
+	}
+	return sink.write(fmt.Sprintf("id: %s\nevent: session\ndata: %s\n\n", id, payload))
+}
+
+// voiceSSEID escapes a session ID for the SSE id field. Query escaping keeps
+// CR/LF/NUL out of the line while staying reversible for Last-Event-ID.
+func voiceSSEID(sessionID string) string {
+	if sessionID == "" {
+		return ""
+	}
+	return url.QueryEscape(sessionID)
 }
 
 func writeVoiceHeartbeat(sink *voiceSink) bool {

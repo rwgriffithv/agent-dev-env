@@ -111,6 +111,9 @@ func runServe() {
 
 	<-ctx.Done()
 	logger.Info("shutting down")
+	// Long-lived SSE streams do not observe Shutdown's request-context cancel
+	// promptly; cancel them explicitly before the drain window starts.
+	server.CloseVoiceStreams()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := httpServer.Shutdown(shutdownCtx); err != nil {

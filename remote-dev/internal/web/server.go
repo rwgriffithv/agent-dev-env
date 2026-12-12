@@ -98,6 +98,8 @@ type Server struct {
 	static             http.Handler
 	hub                *terminalHub
 	revalidateInterval time.Duration
+	voiceMu            sync.Mutex
+	voiceCurrent       *voiceRegistration
 }
 
 // New constructs the server. Cookie lifetime comes from the session response
@@ -206,17 +208,6 @@ func (r *statusRecorder) Write(data []byte) (int, error) {
 // Unwrap exposes the original writer to http.ResponseController.
 func (r *statusRecorder) Unwrap() http.ResponseWriter {
 	return r.ResponseWriter
-}
-
-// Flush forwards to the underlying writer so streaming responses keep working
-// through the logging recorder.
-func (r *statusRecorder) Flush() {
-	if !r.wroteHeader {
-		r.WriteHeader(http.StatusOK)
-	}
-	if flusher, ok := r.ResponseWriter.(http.Flusher); ok {
-		flusher.Flush()
-	}
 }
 
 // Hijack lets the WebSocket library take over the connection through the

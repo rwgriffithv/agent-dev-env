@@ -23,6 +23,8 @@ type fakeVoiceSource struct {
 	mu              sync.Mutex
 	sessionCalls    int
 	sessionsForCall func(call int) ([]opencode.Session, error)
+	subscribeCalls  int
+	eventsForCall   func(call int) chan opencode.Event
 	events          chan opencode.Event
 	subscribeErr    error
 	gotTypes        []string
@@ -42,9 +44,14 @@ func (f *fakeVoiceSource) RootSessions(_ context.Context) ([]opencode.Session, e
 func (f *fakeVoiceSource) Subscribe(_ context.Context, types ...string) (<-chan opencode.Event, error) {
 	f.mu.Lock()
 	f.gotTypes = append([]string(nil), types...)
+	f.subscribeCalls++
+	call := f.subscribeCalls
 	f.mu.Unlock()
 	if f.subscribeErr != nil {
 		return nil, f.subscribeErr
+	}
+	if f.eventsForCall != nil {
+		return f.eventsForCall(call), nil
 	}
 	return f.events, nil
 }
@@ -67,6 +74,12 @@ func newVoiceTestServerWithAuth(t *testing.T, source VoiceSource, authURL string
 
 func newVoiceTestServerWithRevalidate(t *testing.T, source VoiceSource, authURL string, revalidate time.Duration) *httptest.Server {
 	t.Helper()
+	_, httpServer := newVoiceServerWithRevalidate(t, source, authURL, revalidate)
+	return httpServer
+}
+
+func newVoiceServerWithRevalidate(t *testing.T, source VoiceSource, authURL string, revalidate time.Duration) (*Server, *httptest.Server) {
+	t.Helper()
 	cfg := config.Config{
 		Domain:      "rdev.example.com",
 		Username:    "dev@example.com",
@@ -87,12 +100,21 @@ func newVoiceTestServerWithRevalidate(t *testing.T, source VoiceSource, authURL 
 	server.Voice = source
 	httpServer := httptest.NewServer(server.Handler())
 	t.Cleanup(httpServer.Close)
-	return httpServer
+	return server, httpServer
 }
 
 func openVoiceStream(t *testing.T, serverURL string, authenticated bool) (*http.Response, context.CancelFunc) {
 	t.Helper()
-	ctx, cancel := context.WithCancel(context.Background())
+	return openVoiceStreamWith(t, serverURL, authenticated, nil, 0)
+}
+
+func openVoiceStreamWith(t *testing.T, serverURL string, authenticated bool, headers http.Header, timeout time.Duration) (*http.Response, context.CancelFunc) {
+	t.Helper()
+	ctx := context.Background()
+	cancel := func() {}
+	if timeout > 0 {
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, serverURL+"/api/voice/stream", nil)
 	if err != nil {
 		cancel()
@@ -100,6 +122,11 @@ func openVoiceStream(t *testing.T, serverURL string, authenticated bool) (*http.
 	}
 	if authenticated {
 		request.AddCookie(&http.Cookie{Name: identity.SessionCookie, Value: "session-1"})
+	}
+	for name, values := range headers {
+		for _, value := range values {
+			request.Header.Add(name, value)
+		}
 	}
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {
@@ -111,7 +138,13 @@ func openVoiceStream(t *testing.T, serverURL string, authenticated bool) (*http.
 
 func readVoiceEvent(t *testing.T, reader *bufio.Reader) (string, string) {
 	t.Helper()
-	var event, data string
+	event, data, _ := readVoiceEventWithID(t, reader)
+	return event, data
+}
+
+func readVoiceEventWithID(t *testing.T, reader *bufio.Reader) (string, string, string) {
+	t.Helper()
+	var event, data, id string
 	for {
 		line, err := reader.ReadString('\n')
 		if err != nil {
@@ -121,10 +154,12 @@ func readVoiceEvent(t *testing.T, reader *bufio.Reader) (string, string) {
 		switch {
 		case line == "":
 			if event != "" || data != "" {
-				return event, data
+				return event, data, id
 			}
 		case strings.HasPrefix(line, ":"):
 			// Heartbeat.
+		case strings.HasPrefix(line, "id:"):
+			id = strings.TrimSpace(strings.TrimPrefix(line, "id:"))
 		case strings.HasPrefix(line, "event:"):
 			event = strings.TrimSpace(strings.TrimPrefix(line, "event:"))
 		case strings.HasPrefix(line, "data:"):
@@ -252,9 +287,176 @@ func TestVoiceStreamFollowsViewedSession(t *testing.T) {
 	if event, data := readVoiceEvent(t, reader); event != "status" {
 		t.Fatalf("first event = %q %q", event, data)
 	}
-	event, data := readVoiceEvent(t, reader)
+	event, data, id := readVoiceEventWithID(t, reader)
+	if event != "session" || id != "ses_b" || !strings.Contains(data, "ses_b") {
+		t.Fatalf("viewed marker = %q %q id=%q", event, data, id)
+	}
+	event, data = readVoiceEvent(t, reader)
 	if event != "text" || !strings.Contains(data, "ses_b") || !strings.Contains(data, "foreground") {
 		t.Fatalf("second event = %q %q", event, data)
+	}
+}
+
+func TestVoiceStreamResumesViewedSessionFromLastEventID(t *testing.T) {
+	source := &fakeVoiceSource{
+		sessionsForCall: func(int) ([]opencode.Session, error) {
+			return []opencode.Session{{ID: "ses_a"}, {ID: "ses_b"}}, nil
+		},
+		events: make(chan opencode.Event, 4),
+	}
+	source.events <- textDelta("ses_a", "msg_a", 0, "background")
+	source.events <- textDelta("ses_b", "msg_b", 0, "foreground")
+
+	server := newVoiceTestServer(t, source)
+	headers := http.Header{"Last-Event-ID": []string{"ses_b"}}
+	response, cancel := openVoiceStreamWith(t, server.URL, true, headers, 5*time.Second)
+	defer cancel()
+	defer func() { _ = response.Body.Close() }()
+
+	reader := bufio.NewReader(response.Body)
+	if event, data := readVoiceEvent(t, reader); event != "status" {
+		t.Fatalf("first event = %q %q", event, data)
+	}
+	event, data := readVoiceEvent(t, reader)
+	if event != "text" || !strings.Contains(data, "ses_b") || !strings.Contains(data, "foreground") {
+		t.Fatalf("text event = %q %q", event, data)
+	}
+}
+
+func TestVoiceStreamPreservesViewedSessionAcrossUpstreamReconnect(t *testing.T) {
+	first := make(chan opencode.Event, 4)
+	second := make(chan opencode.Event, 4)
+	source := &fakeVoiceSource{
+		sessionsForCall: func(int) ([]opencode.Session, error) {
+			return []opencode.Session{{ID: "ses_a"}, {ID: "ses_b"}}, nil
+		},
+		eventsForCall: func(call int) chan opencode.Event {
+			if call == 1 {
+				return first
+			}
+			return second
+		},
+	}
+	first <- viewed("ses_b")
+	first <- textDelta("ses_b", "msg_1", 0, "before.")
+	close(first)
+	second <- textDelta("ses_a", "msg_2", 0, "background.")
+	second <- textDelta("ses_b", "msg_3", 0, "after.")
+
+	server := newVoiceTestServer(t, source)
+	response, cancel := openVoiceStreamWith(t, server.URL, true, nil, 6*time.Second)
+	defer cancel()
+	defer func() { _ = response.Body.Close() }()
+
+	reader := bufio.NewReader(response.Body)
+	if event, data := readVoiceEvent(t, reader); event != "status" {
+		t.Fatalf("first event = %q %q", event, data)
+	}
+	if event, data, _ := readVoiceEventWithID(t, reader); event != "session" || !strings.Contains(data, "ses_b") {
+		t.Fatalf("viewed marker = %q %q", event, data)
+	}
+	if event, data := readVoiceEvent(t, reader); event != "text" || !strings.Contains(data, "before") {
+		t.Fatalf("first text = %q %q", event, data)
+	}
+	if event, data := readVoiceEvent(t, reader); event != "status" || !strings.Contains(data, "waiting") {
+		t.Fatalf("waiting status = %q %q", event, data)
+	}
+	if event, data := readVoiceEvent(t, reader); event != "status" || !strings.Contains(data, "connected") {
+		t.Fatalf("connected status = %q %q", event, data)
+	}
+	event, data := readVoiceEvent(t, reader)
+	if event != "text" || !strings.Contains(data, "ses_b") || !strings.Contains(data, "after") {
+		t.Fatalf("text after reconnect = %q %q", event, data)
+	}
+}
+
+func TestVoiceRegistrationReleaseDoesNotClearSuccessor(t *testing.T) {
+	server := &Server{}
+	var firstCanceled, secondCanceled, thirdCanceled atomic.Bool
+
+	first := server.registerVoiceStream(func() { firstCanceled.Store(true) })
+	second := server.registerVoiceStream(func() { secondCanceled.Store(true) })
+	if !first.replaced.Load() {
+		t.Fatal("replaced stream was not marked")
+	}
+	if !firstCanceled.Load() {
+		t.Fatal("replaced stream was not cancelled")
+	}
+	if server.voiceCurrent != second {
+		t.Fatal("new stream did not take the slot")
+	}
+
+	// The superseded handler runs its deferred release after the new stream is
+	// current. It must not cancel or clear its successor.
+	server.releaseVoiceStream(first)
+	if server.voiceCurrent != second {
+		t.Fatal("releasing the replaced stream cleared its successor")
+	}
+	if secondCanceled.Load() {
+		t.Fatal("releasing the replaced stream cancelled its successor")
+	}
+
+	third := server.registerVoiceStream(func() { thirdCanceled.Store(true) })
+	server.CloseVoiceStreams()
+	if server.voiceCurrent != nil {
+		t.Fatal("shutdown left the voice slot occupied")
+	}
+	if !thirdCanceled.Load() {
+		t.Fatal("shutdown did not cancel the active stream")
+	}
+	if third.replaced.Load() {
+		t.Fatal("shutdown marked the stream as replaced")
+	}
+}
+
+func TestVoiceStreamReplacesPreviousStream(t *testing.T) {
+	source := &fakeVoiceSource{events: make(chan opencode.Event)}
+	server := newVoiceTestServer(t, source)
+
+	first, firstCancel := openVoiceStreamWith(t, server.URL, true, nil, 2*time.Second)
+	defer firstCancel()
+	defer func() { _ = first.Body.Close() }()
+	firstReader := bufio.NewReader(first.Body)
+	if event, _ := readVoiceEvent(t, firstReader); event != "status" {
+		t.Fatalf("first event = %q, want status", event)
+	}
+
+	second, secondCancel := openVoiceStreamWith(t, server.URL, true, nil, 2*time.Second)
+	defer secondCancel()
+	defer func() { _ = second.Body.Close() }()
+	secondReader := bufio.NewReader(second.Body)
+	if event, _ := readVoiceEvent(t, secondReader); event != "status" {
+		t.Fatalf("second event = %q, want status", event)
+	}
+
+	body, err := io.ReadAll(first.Body)
+	if err != nil {
+		t.Fatalf("first stream did not close after replacement: %v", err)
+	}
+	if !strings.Contains(string(body), "event: replaced") {
+		t.Fatalf("first stream did not receive replaced event: %q", body)
+	}
+}
+
+func TestCloseVoiceStreamsEndsActiveStream(t *testing.T) {
+	source := &fakeVoiceSource{events: make(chan opencode.Event)}
+	server, httpServer := newVoiceServerWithRevalidate(t, source, testAuthServer(t).URL, 0)
+
+	response, cancel := openVoiceStreamWith(t, httpServer.URL, true, nil, 2*time.Second)
+	defer cancel()
+	defer func() { _ = response.Body.Close() }()
+	reader := bufio.NewReader(response.Body)
+	if event, _ := readVoiceEvent(t, reader); event != "status" {
+		t.Fatalf("first event = %q, want status", event)
+	}
+
+	server.CloseVoiceStreams()
+	body, err := io.ReadAll(response.Body)
+	if err != nil {
+		t.Fatalf("stream stayed open after CloseVoiceStreams: %v", err)
+	}
+	if strings.Contains(string(body), "event: replaced") {
+		t.Fatalf("shutdown sent a takeover event: %q", body)
 	}
 }
 
