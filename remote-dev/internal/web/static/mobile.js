@@ -83,11 +83,7 @@
     if (!text) {
       return;
     }
-    if (typeof window.RemoteDev.pasteText === 'function') {
-      window.RemoteDev.pasteText(text);
-    } else {
-      window.RemoteDev.sendInput(text);
-    }
+    window.RemoteDev.pasteText(text);
     focusTerminal();
   }
 
@@ -167,11 +163,7 @@
       if (key && keySequences[key]) {
         window.RemoteDev.setCtrl(false);
         window.RemoteDev.setAlt(false);
-        if (typeof window.RemoteDev.sendKey === 'function') {
-          window.RemoteDev.sendKey(keySequences[key]);
-        } else {
-          window.RemoteDev.sendInput(keySequences[key]);
-        }
+        window.RemoteDev.sendKey(keySequences[key]);
         focusTerminal();
       }
     });
@@ -264,7 +256,7 @@
     }
 
     function sentFrames() {
-      return typeof window.RemoteDev.sentCount === 'function' ? window.RemoteDev.sentCount() : 0;
+      return window.RemoteDev.sentCount();
     }
 
     function emitWheel(lines) {
