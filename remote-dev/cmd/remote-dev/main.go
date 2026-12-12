@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -20,7 +21,10 @@ import (
 	"github.com/rwgriffithv/agent-dev-env/remote-dev/internal/web"
 )
 
-const seedTimeout = 90 * time.Second
+const (
+	seedTimeout        = 90 * time.Second
+	healthcheckTimeout = 5 * time.Second
+)
 
 func logLevel(name string) slog.Level {
 	switch strings.ToLower(name) {
@@ -163,4 +167,30 @@ func runHealthcheck() {
 		fmt.Fprintln(os.Stderr, "remote-dev healthcheck:", err)
 		os.Exit(1)
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), healthcheckTimeout)
+	defer cancel()
+	endpoint := fmt.Sprintf("http://127.0.0.1:%d/healthz", cfg.Port)
+	if err := probeHTTP(ctx, endpoint); err != nil {
+		fmt.Fprintln(os.Stderr, "remote-dev healthcheck: HTTP probe failed:", err)
+		os.Exit(1)
+	}
+}
+
+// probeHTTP proves the browser-facing listener is accepting requests, not just
+// that tmux and the workspace exist. /healthz re-runs the backend check.
+func probeHTTP(ctx context.Context, endpoint string) error {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return err
+	}
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = response.Body.Close() }()
+	if response.StatusCode != http.StatusOK {
+		return fmt.Errorf("health endpoint returned status %d", response.StatusCode)
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 1024))
+	return nil
 }

@@ -215,8 +215,9 @@ validate_workspace_name() {
 }
 
 # The shell owns only the checks it needs to build a safe Compose invocation and
-# protect host paths. Domain shape, ports, idle minutes, and password rules are
-# owned by the app/auth config and fail there, so they are not duplicated here.
+# protect host paths. Domain and username shape, ports, idle minutes, log level,
+# and password rules are owned by the app/auth config and fail there, so they
+# are not duplicated here.
 validate_required() {
     local domain="${REMOTE_DEV_DOMAIN:-}"
     local token="${REMOTE_DEV_TUNNEL_TOKEN:-}"
@@ -237,9 +238,6 @@ validate_required() {
     [[ -n "$username" ]] || fail "REMOTE_DEV_USERNAME is required."
     if [[ "$username" == "you@example.com" ]]; then
         fail "REMOTE_DEV_USERNAME is still the example placeholder; set the real account name in $ENV_FILE."
-    fi
-    if [[ ! "$username" =~ ^[A-Za-z0-9._@+-]{3,254}$ ]]; then
-        fail "REMOTE_DEV_USERNAME must be 3-254 characters of letters, digits, dot, underscore, at, plus, or hyphen."
     fi
     [[ -n "$password" ]] || fail "REMOTE_DEV_PASSWORD is required."
     # Older copies of the example file shipped this literal value. Reject it

@@ -132,6 +132,15 @@ func TestCommandLocaleScope(t *testing.T) {
 	}
 }
 
+func TestStartArgsIncludeWorkspace(t *testing.T) {
+	backend := NewBackend("/workspaces/project", "remote-dev")
+	got := strings.Join(backend.startArgs(), " ")
+	want := "new-session -A -s remote-dev -c /workspaces/project -- bash -l"
+	if got != want {
+		t.Fatalf("start args = %q, want %q", got, want)
+	}
+}
+
 func TestKillSessionMissingTmux(t *testing.T) {
 	backend := NewBackend(t.TempDir(), "remote-dev")
 	backend.LookPath = func(string) (string, error) { return "", exec.ErrNotFound }

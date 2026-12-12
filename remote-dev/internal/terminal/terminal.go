@@ -184,7 +184,14 @@ func (b *Backend) Start(ctx context.Context, cols, rows uint16) (Session, error)
 	if err := b.Check(); err != nil {
 		return nil, err
 	}
-	return b.start(ctx, []string{"new-session", "-A", "-s", b.TmuxSession, "--", "bash", "-l"}, cols, rows)
+	return b.start(ctx, b.startArgs(), cols, rows)
+}
+
+// startArgs keeps the workspace explicit. An existing tmux server may have
+// been started from another directory; without -c the shell pane would inherit
+// that directory instead of the configured workspace.
+func (b *Backend) startArgs() []string {
+	return []string{"new-session", "-A", "-s", b.TmuxSession, "-c", b.Workdir, "--", "bash", "-l"}
 }
 
 func (b *Backend) start(ctx context.Context, args []string, cols, rows uint16) (Session, error) {

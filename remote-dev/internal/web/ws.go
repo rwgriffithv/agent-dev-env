@@ -97,6 +97,9 @@ func (w *wsWriter) run() {
 	}
 }
 
+// send queues one frame. Queueing is best-effort: a close racing with the
+// enqueue can still drop the frame while send returns true. Callers must stop
+// when send returns false; true is not delivery confirmation.
 func (w *wsWriter) send(typ websocket.MessageType, data []byte) bool {
 	select {
 	case <-w.done:
@@ -109,7 +112,15 @@ func (w *wsWriter) send(typ websocket.MessageType, data []byte) bool {
 	// read wait instead of accumulating an unbounded client-side backlog.
 	select {
 	case w.ch <- wsMessage{typ: typ, data: copied}:
-		return true
+		// Best-effort narrowing: closeWith may still win after this check,
+		// leaving the frame queued while the writer exits. Do not treat true
+		// as delivery confirmation.
+		select {
+		case <-w.done:
+			return false
+		default:
+			return true
+		}
 	case <-w.done:
 		return false
 	}
