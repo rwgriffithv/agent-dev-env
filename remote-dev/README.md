@@ -177,6 +177,10 @@ $EDITOR .env.remote-dev      # change REMOTE_DEV_USERNAME and/or REMOTE_DEV_PASS
 `up` runs the idempotent seed job before starting the stack, so the account
 reconciles and the app reads the new configuration in the same start:
 
+- This is a **one-user application**. When the configured username is absent and
+  auth holds exactly one other active account, the seed treats that account as
+  the previous name and renames it in place. Treat the auth database as
+  dedicated to this app; do not share it with unrelated accounts.
 - A changed **username** renames the existing account in place, preserving its
   `sub` (and any downstream role assignments keyed by it). It does not create a
   second account.
@@ -284,15 +288,17 @@ toolset, and the remote-dev image build verifies the same tools are present.
 - `/ws` always attaches the fixed tmux session. The client sends no command,
   argv, path, user, or container name; tab selection uses only a validated
   tmux window ID.
-- The shell is `tmux new-session -A -s <session> -- bash -l` in
-  `/workspaces/<workspace-name>`.
+- The shell is `tmux new-session -A -s <session> -c /workspaces/<workspace-name>
+  -- bash -l`. The explicit `-c` keeps the shell in the workspace even when the
+  tmux server was started elsewhere.
 - Disconnecting detaches tmux; the shell and running OpenCode TUI survive.
   Reconnecting attaches again.
 - One active browser socket per account. A second connection immediately
   replaces the first (close code `4001`), so a sleeping phone can reconnect
   without waiting for the idle timeout. A replaced client shows a Take over
   button instead of a dead end.
-- Idle timeout (default 30 minutes without input) closes the socket, not tmux.
+- Idle timeout (default 30 minutes without client activity) closes the socket,
+  not tmux.
 - The server pings every 30 seconds to survive Cloudflare idle behavior. The
   browser treats two missed pings as a dead socket and reconnects, including on
   tab resume.
@@ -320,7 +326,9 @@ toolset, and the remote-dev image build verifies the same tools are present.
   handler or its tmux client.
 - Frames: binary PTY bytes; small JSON control messages for `resize`, `ping`,
   `ready`, `error`, and `exit`.
-- `/healthz` checks `tmux` and the workspace; it does not depend on auth.
+- `/healthz` checks `tmux` and the workspace; it does not depend on auth. The
+  container healthcheck also requires the HTTP listener to answer that route on
+  `127.0.0.1:<port>`, so a wedged server is reported unhealthy.
 
 If `tmux` is missing, the app exits with an actionable error. Rebuild the base
 image (`./agent-dev-env/scripts/bootstrap.sh`) after adding it.
@@ -363,30 +371,55 @@ and then sent in one frame, reducing WebSocket frames and PTY writes while
 typing fast. Enter, Tab, Esc, arrows, Ctrl/Alt, paste, and key-bar actions still
 flush immediately, so autocomplete, `vim`, and tmux keep their normal behavior.
 
-The top bar **Buffer** toggle opens a client-side text box over the terminal.
+The top bar **Buffer** toggle opens a client-side editor over the terminal.
 Typed text appears there instead of going to the PTY; dictated utterances
 accumulate there too, joined with a space when needed, and are not submitted
 until you send them. A dictated segment can end with a spoken punctuation
-command; see [Spoken punctuation](#spoken-punctuation-dictation). Backspace
-removes the last code point; the terminal must have focus, because the box is a
-display mirror and tapping it is not an editing gesture. The **→** button sends
-the whole box as one frame with no newline; Enter sends the text and the newline
-as separate frames, matching typed input, so a TUI composer such as OpenCode
-submits instead of treating the newline as pasted text. Both clear the box and
-leave Buffer on; the toggle is the only way off, and toggling it off sends the
-visible contents first. Empty Enter sends a bare newline; an empty arrow only
-focuses the terminal. If the socket is not open nothing is lost: the text stays
-and the mode stays on.
+command; see [Spoken punctuation](#spoken-punctuation-dictation).
+
+Buffer is a hard input boundary: control keys, paste, and navigation never send
+the buffer to the PTY. Only Enter, the **→** button, or toggling Buffer off
+transmits text. Editing is readline-style:
+
+| Key | Action |
+|---|---|
+| `Ctrl-A` / Home | Move to the start |
+| `Ctrl-E` / End | Move to the end |
+| `Ctrl-B` / Left | Move one code point left |
+| `Ctrl-F` / Right | Move one code point right |
+| `Ctrl-K` | Cut from the caret to the end |
+| `Ctrl-U` | Cut from the start to the caret |
+| `Ctrl-W` | Cut the previous word |
+| `Ctrl-Y` | Yank the last cut at the caret |
+| `Ctrl-D` / Delete | Delete at the caret |
+| Backspace | Delete before the caret |
+
+A visible caret marks the edit point, and the box is focusable, so keyboard and
+screen-reader users can edit it without focusing xterm's hidden textarea. On a
+touch device the box is a display surface: tapping it focuses the box, not the
+on-screen keyboard. Tap the **⌨** key or any key-bar key to return focus to the
+terminal before typing with the virtual keyboard.
+Pasting while Buffer is active inserts at the caret and converts CRLF/CR/LF to
+spaces; it never uses xterm's bracketed-paste path. The key bar's Esc, Tab,
+arrows, Home/End, `^C`, `^D`, and tmux keys remain explicit terminal actions and
+do not flush or send the buffer. If the socket is not open nothing is lost: the
+text stays and the mode stays on.
+
+The **→** button sends the whole box as one frame with no newline; Enter sends
+the text and the newline as separate frames, matching typed input, so a TUI
+composer such as OpenCode submits instead of treating the newline as pasted
+text. Both clear the box and leave Buffer on; the toggle is the only way off,
+and toggling it off sends the visible contents first. Empty Enter sends a bare
+newline; an empty arrow only focuses the terminal.
 
 The box holds at most 8,000 code points. The counter shows `used/8000`; at the
-cap it turns red and a status line says further text is not added, and appended
-text is truncated at a code-point boundary rather than auto-sent. A dictated
-segment that would leave room only for its separator is not added, and the
-status says the buffer is nearly full. The cap keeps one buffer frame well under
-the 64 KiB WebSocket read limit; it does not chunk large pastes or control
-payloads from other paths. The preference is off by default and stored in
-`localStorage` (a storage failure falls back to the session default instead of
-breaking the page).
+cap it turns red and a status line says further text is not added, and inserted
+text or a paste is truncated at a code-point boundary rather than auto-sent. A
+dictated segment that would leave room only for its separator is not added, and
+the status says the buffer is nearly full. The cap keeps one buffer frame well
+under the 64 KiB WebSocket read limit. The preference is off by default and
+stored in `localStorage` (a storage failure falls back to the session default
+instead of breaking the page).
 
 The remote Compose service sets OpenCode's documented inline CLI-settings
 override (`OPENCODE_CLI_CONFIG_CONTENT`) to `{"animations":false}`. `animations`
@@ -433,7 +466,9 @@ the terminal degrades cleanly on unsupported browsers.
 - **TTS:** the same toggle reads new assistant text for the current root
   OpenCode session, sentence by sentence, as it streams. The app subscribes
   read-only to the TUI's local OpenCode event API and relays only
-  `session.text.*` through authenticated `GET /api/voice/stream`. Shell
+  `session.text.delta` and `session.text.ended` events through authenticated
+  `GET /api/voice/stream`; `session.viewed` selects the root session and is not
+  spoken. Shell
   stdout/stderr, tool calls, reasoning, and subagent sessions are never
   spoken. TTS needs the TUI's OpenCode service; if it is not running the
   toggle still dictates and the title shows that it is waiting. Playback uses a
@@ -449,11 +484,22 @@ the terminal degrades cleanly on unsupported browsers.
   length and error-code logs; text is never logged. Nothing is stored or sent
   back to OpenCode, and there is no backend enable flag. Load the page with
   `?voice-debug=1` to show the same log in an on-screen panel (usable on a
-  phone). The client prefers a local TTS voice when one matches the page
-  language, because Chrome's remote voices truncate long utterances. If only
-  speech recognition is unavailable (for example, Brave blocks the recognition
-  service), the toggle stays on for TTS and the title says dictation is
-  unavailable instead of turning the mode off.
+  phone).
+- **On-device voices only:** TTS never falls back to a remote voice. If the
+  browser has no local voice matching the page language, reading is unavailable
+  (the toggle title says so) while dictation keeps working. Assistant text is
+  therefore not sent to the browser vendor for synthesis; recognition audio is
+  still governed by the browser's speech service and the first-enable prompt.
+  A single SSE stream is kept for the server (this deployment has one account),
+  and a new one replaces the previous.
+  The superseded page pauses voice and does not reconnect; taking the terminal
+  back resumes it, so two voice-enabled clients cannot fight over the stream.
+  The viewed root session is preserved across upstream and EventSource
+  reconnects, so an inactive session is not spoken just because it emitted text
+  first.
+- If only speech recognition is unavailable (for example, Brave blocks the
+  recognition service), the toggle stays on for TTS and the title says dictation
+  is unavailable instead of turning the mode off.
 
 ### Spoken punctuation (dictation)
 
@@ -641,9 +687,10 @@ tunnel, browser behavior, and the host-side guards. Supported browsers are
   ```
 
   Expected: `Valid configuration`.
-- **Pinned images:** `./remote-dev.sh status` must show `caddy`, `tunnel`, and
-  `remote-dev` healthy. Inspect the Caddy healthcheck (it uses
-  `wget --spider` from the pinned image):
+- **Pinned images:** `./remote-dev.sh status` must show `caddy` and
+  `remote-dev` healthy and `tunnel` running. The tunnel image has no healthcheck,
+  so `running` is the expected state there. Inspect the Caddy healthcheck (it
+  uses `wget --spider` from the pinned image):
 
   ```bash
   docker inspect --format '{{json .State.Health}}' \
@@ -681,18 +728,16 @@ In **Chrome on desktop**, verify:
 4. Open **Tabs**, switch windows, create one with **+**, and confirm the active
    tab and terminal focus; test `Escape` and an outside click close it.
 5. Start `opencode` in a tab and confirm it runs normally.
-6. Toggle **Buffer**, type several lines, correct with Backspace, and send with
-   the arrow and with Enter; each send clears the box, stays in Buffer mode, and
-   reaches the shell once. In OpenCode, confirm Enter submits the composer rather
-   than inserting a newline. A second empty Enter sends a bare newline. Type
-   another line, toggle Buffer off, and confirm that text is sent once.
-7. Toggle **Voice**: accept the privacy prompt, dictate into the shell and the
-   OpenCode composer, hear assistant prose sentence by sentence, confirm tool
-   and reasoning output is silent, and toggle off to stop.
+6. Toggle **Buffer**, type several lines, and verify the caret: `Ctrl-A`/`Ctrl-E`/`Ctrl-B`/`Ctrl-F`, Home/End, `Ctrl-K`/`Ctrl-U`/`Ctrl-W` cut, `Ctrl-Y` yanks, and Backspace/Delete edit at the caret. Paste a multi-line block and confirm it inserts at the caret as spaces and does not execute. Send with the arrow and with Enter; each send clears the box, stays in Buffer mode, and reaches the shell once. In OpenCode, confirm Enter submits the composer rather than inserting a newline. A second empty Enter sends a bare newline. Type another line, toggle Buffer off, and confirm that text is sent once.
+7. Toggle **Voice**: accept the privacy prompt, dictate into the shell and the OpenCode composer, hear assistant prose sentence by sentence, confirm tool and reasoning output is silent, and toggle off to stop. Confirm reading uses an on-device voice; if Chrome has no matching local voice, TTS is unavailable and dictation still works.
 8. With Voice on, dictate `first sentence period` with Buffer on and off;
    confirm the mark is inserted, `a period of time` is unchanged, and Buffer
    stays on. Repeat with `comma`, `question mark`, and `exclamation point`, and
    confirm an existing mark is not doubled.
+9. With Voice on, open a second tab and take over the terminal. Confirm the
+   first tab shows the takeover overlay, pauses voice, and does not reconnect
+   its voice stream; click **Take over** in the first tab and confirm voice
+   resumes without a reconnect loop.
 
 In **Chrome on Android** (not only desktop emulation), verify:
 
@@ -707,13 +752,18 @@ In **Chrome on Android** (not only desktop emulation), verify:
 5. Drag inside the TUI to scroll it; the page stays fixed. PgUp/PgDn works.
 6. Type with Gboard or SwiftKey, including a suggestion tap and fast typing;
    text is not duplicated or replayed after a reconnect.
-7. Toggle **Buffer**, type several lines, correct with Backspace, and send with
-   the arrow or Enter; each send clears the box and Buffer stays on. In OpenCode,
-   confirm Enter submits the composer rather than inserting a newline. Type
-   another line, toggle off, and confirm it is sent once. Dictate with Buffer on
-   across pauses and confirm the segments accumulate and are not submitted.
-   Lower the cap in a local build (or paste an at-cap string) and confirm the
-   counter, status, truncation, and responsiveness; restore the constant.
+7. Toggle **Buffer**, type several lines, and verify the caret with Gboard and,
+   if available, a hardware keyboard (`Ctrl-A/E/B/F`, `Ctrl-K/U/W`, `Ctrl-Y`,
+   Backspace/Delete). The key-bar arrows and Home/End are explicit terminal
+   keys, not caret movement. Use the key-bar Paste button with a multi-line
+   clipboard and confirm it inserts at the caret as spaces without executing.
+   Send with the arrow button or Enter; each send clears the box and Buffer
+   stays on. In OpenCode, confirm Enter submits the composer rather than
+   inserting a newline. Type another line, toggle off, and confirm it is sent
+   once. Dictate with Buffer on across pauses and confirm the segments
+   accumulate and are not submitted. Lower the cap in a local build (or paste an
+   at-cap string) and confirm the counter, status, truncation, and
+   responsiveness; restore the constant.
 8. Toggle **Voice**: accept the privacy prompt, dictate into the shell and the
    OpenCode composer, hear assistant prose sentence by sentence, confirm tool
    and reasoning output is silent, toggle off to stop, and background/foreground
@@ -741,7 +791,7 @@ In **Chrome on Android** (not only desktop emulation), verify:
 | `up` fails with a service not healthy, or a service exits right after start | `./remote-dev.sh status` lists stopped containers (`compose ps --all`), so an `exited` or `created` service is visible instead of hidden. Inspect it with `./remote-dev.sh logs <service>`. |
 | Tunnel hostname returns 502 | `./remote-dev.sh logs caddy tunnel`; confirm the dashboard service is `http://caddy:80`. |
 | Tunnel URL returns 530/524 or intermittently times out while the stack is healthy | Cloudflare reached the edge but could not complete the request through the tunnel; the app logs stay silent because the request never arrives. Confirm the app locally (`./remote-dev.sh shell`, then `curl -m 5 -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/login`) and Caddy→app (`docker exec <caddy> wget -qO- -T 5 http://remote-dev:8080/login`). Restart the tunnel container (`docker restart <tunnel>`). If you opted into `REMOTE_DEV_TUNNEL_PROTOCOL=quic`, a wedged QUIC connection can cause this; remove the override and recreate the tunnel. On the default HTTP/2 path, check the tunnel and edge configuration instead. |
-| Cannot write the workspace | The container runs as UID 1000. Check `stat -c %u .`; a future `REMOTE_DEV_UID`/`GID` build arg is not implemented. |
+| Cannot write the workspace | The container runs as UID 1000. Check `stat -c %u .` and make the bind mount writable by that UID. |
 | Account says banned or soft-deleted | The seed refuses to launder a deliberate ban or deletion. Resolve it in auth deliberately. |
 | `up` says `auth has N accounts` | More than one active account exists and the configured name is absent. The error lists them; remove the extra deliberately with [Extra accounts](#extra-accounts-left-by-an-older-seed), then rerun `up`. |
 | `remote-dev.sh` refuses to run | It is host-only; unset `REMOTE_CONTAINERS`/`CODESPACES`. |
@@ -757,7 +807,7 @@ In **Chrome on Android** (not only desktop emulation), verify:
 | Android types text twice or re-inserts text after a reconnect | xterm.js keeps a hidden textarea for IME input. A pasted value or a long-press selection (its `contextmenu` path) can stay there and be committed later. The app cancels the default paste insertion, suppresses touch `contextmenu`, and clears the textarea on socket open/close; touch long-press selection and the Copy key are disabled. Reload once after upgrading. |
 | Tapping a Gboard/SwiftKey suggestion or typing fast reprints the current line | xterm.js 6.0.0 assumes its hidden textarea is append-only, so an IME word replacement re-sends the whole line. `app.js` now mirrors keyCode 229 edits and sends only the difference. Rebuild the remote-dev image and reload once; the fixed asset is content-hashed. |
 | Mobile typing feels laggy but desktop is fine | This is client-side: the DOM renderer, full-screen OpenCode redraws, IME event work, keyboard/resize churn, and mobile RTT. The server logs show no `write_error`; output flow control applies backpressure rather than disconnecting. Mobile disables cursor blink and lowers scrollback. The DOM renderer was kept after real-device testing; WebGL is deliberately not shipped. If lag returns, profile the client renderer and redraw volume before changing the server. |
-| Voice reads a few words, then goes silent or stops mid-sentence | Enable diagnostics with `?voice-debug=1` (or `localStorage.setItem('rd-voice-debug','1')`) and reload; the on-screen panel logs lengths, the selected voice, and error codes, never text. The client aborts recognition before speaking, waits for the session to close, replays the unspoken tail after an interruption, and prefers a local TTS voice. If the panel shows `speak` with no `start`/`end`/`error`, the Android TTS engine is dropping the utterance and the selected voice or engine is the next thing to change. |
+| Voice reads a few words, then goes silent or stops mid-sentence | Enable diagnostics with `?voice-debug=1` (or `localStorage.setItem('rd-voice-debug','1')`) and reload; the on-screen panel logs lengths, the selected voice, and error codes, never text. The client aborts recognition before speaking, waits for the session to close, replays the unspoken tail after an interruption, and uses an on-device TTS voice only; if no local voice matches, reading is unavailable while dictation keeps working. If the panel shows `speak` with no `start`/`end`/`error`, the Android TTS engine is dropping the utterance and the selected voice or engine is the next thing to change. |
 | Dictation says the speech service is unavailable (Brave, some Chromium builds) | Brave blocks Chrome's speech-recognition service, and some builds report `network`. The Voice toggle now keeps working for TTS and only disables dictation; the button title says dictation is unavailable. Use Chrome for dictation, or use the terminal keyboard. |
 | A spoken `period` or `comma` is sent literally, or a word is replaced | Spoken punctuation is English-only and matches only the final word or phrase of a finalized segment. Check the recognition language; `a period of time` is intentionally unchanged. A sentence-final `period` is the known false positive: edit the buffer or say `full stop` when the word is literal. |
 | Voice stops when the phone screen locks or Chrome is backgrounded | Chrome on Android cancels synthesis and refuses `speak()` once the page is backgrounded; this is a browser limitation, not the app. Keep the page visible while listening. |
