@@ -32,6 +32,7 @@
   var csrf = body.dataset.csrf || '';
   var terminalElement = document.getElementById('terminal');
   var statusDot = document.getElementById('status-dot');
+  var statusText = document.getElementById('status-text');
   var overlay = document.getElementById('overlay');
   var overlayText = document.getElementById('overlay-text');
   var reconnectButton = document.getElementById('reconnect');
@@ -243,6 +244,21 @@
     }, true);
   }
 
+  // In Buffer mode xterm's bracketed-paste path must not run: the paste is text
+  // for the compose box, inserted at the caret. Capture on the terminal host so
+  // this runs before xterm's textarea listener.
+  terminalElement.addEventListener('paste', function (event) {
+    if (!fullBuffer) {
+      return;
+    }
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    var text = event.clipboardData && event.clipboardData.getData('text/plain');
+    if (text) {
+      insertPastedText(text);
+    }
+  }, true);
+
   // xterm.js handles `contextmenu` by copying the current selection into its
   // hidden textarea and selecting it (its desktop X11 primary-selection path).
   // A long-press on a touch screen fires the same event, and Android then
@@ -289,17 +305,24 @@
   var probing = false;
 
   function setStatus(state) {
-    if (!statusDot) {
-      return;
+    if (statusDot) {
+      statusDot.dataset.state = state;
+      statusDot.title = state;
     }
-    statusDot.dataset.state = state;
-    statusDot.title = state;
+    if (statusText) {
+      var label = state === 'online' ? 'Connected'
+        : (state === 'offline' ? 'Disconnected' : 'Connecting');
+      if (statusText.textContent !== label) {
+        statusText.textContent = label;
+      }
+    }
   }
 
   function showOverlay(text, showReconnect, showReset, reconnectLabel) {
     if (!overlay) {
       return;
     }
+    var wasHidden = overlay.hidden;
     overlay.hidden = false;
     if (overlayText) {
       overlayText.textContent = text;
@@ -311,11 +334,27 @@
     if (killButton) {
       killButton.hidden = !showReset;
     }
+    // Do not steal focus for the passive "Connecting…" overlay. A dialog with
+    // an action moves focus to that action so keyboard and screen-reader users
+    // can recover without hunting for it.
+    if (wasHidden && (showReconnect || showReset)) {
+      var target = reconnectButton && !reconnectButton.hidden
+        ? reconnectButton
+        : (killButton && !killButton.hidden ? killButton : overlay);
+      if (target && typeof target.focus === 'function') {
+        target.focus();
+      }
+    }
   }
 
   function hideOverlay() {
-    if (overlay) {
-      overlay.hidden = true;
+    if (!overlay) {
+      return;
+    }
+    var hadFocus = overlay.contains(document.activeElement);
+    overlay.hidden = true;
+    if (hadFocus) {
+      term.focus();
     }
   }
 
@@ -353,6 +392,8 @@
   var inputBuffer = '';
   var inputTimer = null;
   var bufferText = '';
+  var bufferCursor = 0;
+  var killBuffer = '';
 
   function flushInput() {
     if (inputTimer) {
@@ -371,8 +412,28 @@
     if (!bufferView) {
       return;
     }
-    bufferView.textContent = bufferText;
-    bufferView.scrollTop = bufferView.scrollHeight;
+    bufferCursor = clientLogic.snapCursor(bufferText, bufferCursor);
+    bufferView.textContent = '';
+    bufferView.dataset.empty = bufferText ? 'false' : 'true';
+    if (bufferCursor > 0) {
+      bufferView.appendChild(document.createTextNode(bufferText.substring(0, bufferCursor)));
+    }
+    var caret = document.createElement('span');
+    caret.className = 'buffer-caret';
+    caret.setAttribute('aria-hidden', 'true');
+    bufferView.appendChild(caret);
+    if (bufferCursor < bufferText.length) {
+      bufferView.appendChild(document.createTextNode(bufferText.substring(bufferCursor)));
+    }
+    if (bufferView.scrollHeight > bufferView.clientHeight) {
+      var top = caret.offsetTop;
+      var bottom = top + caret.offsetHeight;
+      if (top < bufferView.scrollTop) {
+        bufferView.scrollTop = top;
+      } else if (bottom > bufferView.scrollTop + bufferView.clientHeight) {
+        bufferView.scrollTop = bottom - bufferView.clientHeight;
+      }
+    }
     var length = clientLogic.bufferLength(bufferText);
     if (bufferCount) {
       bufferCount.textContent = clientLogic.bufferCountLabel(
@@ -414,12 +475,23 @@
       return false;
     }
     bufferText = '';
+    bufferCursor = 0;
     renderBufferView();
     return true;
   }
 
+  function applyBufferResult(result) {
+    bufferText = result.text;
+    bufferCursor = result.cursor;
+    killBuffer = result.kill;
+  }
+
   function handleFullBufferInput(data) {
-    var result = clientLogic.reduceFullBuffer(bufferText, data, FULL_BUFFER_MAX_CHARS);
+    var result = clientLogic.bufferEdit({
+      text: bufferText,
+      cursor: bufferCursor,
+      kill: killBuffer
+    }, data, FULL_BUFFER_MAX_CHARS);
     switch (result.action) {
       case 'send-stay':
         // Send the text and Enter as separate frames. A combined frame is
@@ -427,29 +499,103 @@
         // a newline instead of submitting.
         var frames = clientLogic.bufferSubmitFrames(result.payload);
         if (frames.text && !sendRaw(frames.text)) {
+          renderBufferView('Could not send — the buffer was kept.');
           return;
         }
-        bufferText = result.value;
+        applyBufferResult(result);
         renderBufferView();
         if (frames.enter) {
           sendRaw('\r');
         }
         return;
-      case 'send-then-action':
-        if (!sendRaw(result.payload)) {
-          return;
-        }
-        bufferText = result.value;
-        renderBufferView();
-        sendRaw(result.actionPayload);
-        return;
-      case 'action':
-        sendRaw(result.payload);
-        return;
       case 'limit':
+        applyBufferResult(result);
+        renderBufferView('Buffer full — further text is not added.');
+        return;
+      case 'none':
       default:
-        bufferText = result.value;
+        applyBufferResult(result);
         renderBufferView();
+    }
+  }
+
+  // Clipboard paste while Buffer is active inserts at the caret. Line breaks
+  // become spaces so a pasted block cannot submit the buffer by accident.
+  function insertPastedText(text) {
+    if (!text) {
+      return;
+    }
+    var result = clientLogic.pasteBuffer({
+      text: bufferText,
+      cursor: bufferCursor,
+      kill: killBuffer
+    }, text, FULL_BUFFER_MAX_CHARS);
+    applyBufferResult(result);
+    renderBufferView(result.action === 'limit'
+      ? 'Buffer full — the paste was truncated.'
+      : '');
+    term.focus();
+  }
+
+  function pasteRemote(text) {
+    if (!text) {
+      return;
+    }
+    if (fullBuffer) {
+      insertPastedText(text);
+      return;
+    }
+    sendInput(text);
+  }
+
+  // Key-bar keys are terminal actions, not buffer text. They flush the short
+  // coalescing window so ordering is preserved, but never send the buffer.
+  function sendKey(payload) {
+    if (!payload) {
+      return;
+    }
+    flushInput();
+    sendRaw(payload);
+  }
+
+  // Translate a keydown on the focusable buffer view into the same xterm-style
+  // input chunk the terminal path produces. This lets keyboard and screen
+  // reader users edit the buffer without focusing xterm's hidden textarea.
+  function bufferKeyData(event) {
+    if (!event || event.isComposing || event.metaKey || event.altKey) {
+      return '';
+    }
+    if (event.ctrlKey) {
+      var controls = {
+        a: '\u0001',
+        b: '\u0002',
+        d: '\u0004',
+        e: '\u0005',
+        f: '\u0006',
+        k: '\u000b',
+        u: '\u0015',
+        w: '\u0017',
+        y: '\u0019'
+      };
+      return controls[String(event.key || '').toLowerCase()] || '';
+    }
+    switch (event.key) {
+      case 'Enter':
+        return '\r';
+      case 'Backspace':
+        return '\u007f';
+      case 'Delete':
+        return '\u001b[3~';
+      case 'ArrowLeft':
+        return '\u001b[D';
+      case 'ArrowRight':
+        return '\u001b[C';
+      case 'Home':
+        return '\u001b[H';
+      case 'End':
+        return '\u001b[F';
+      default:
+        return event.key && event.key.length === 1 ? event.key : '';
     }
   }
 
@@ -490,6 +636,7 @@
         return;
       case 'replace':
         bufferText = decision.value;
+        bufferCursor = bufferText.length;
         renderBufferView();
         return;
       case 'pty':
@@ -510,8 +657,9 @@
     }
     if (bufferToggle) {
       bufferToggle.setAttribute('aria-pressed', fullBuffer ? 'true' : 'false');
+      bufferToggle.setAttribute('aria-expanded', fullBuffer ? 'true' : 'false');
       bufferToggle.title = fullBuffer
-        ? 'Buffer on: typed and dictated text collects here; Enter or → sends, the toggle turns it off'
+        ? 'Buffer on: ^A/^E/^B/^F move, ^K/^U/^W cut, ^Y yanks, Enter sends, → sends without a newline'
         : 'Coalesce typed text for 100 ms; tap to collect typed and dictated text in a buffer';
     }
     renderBufferView();
@@ -546,6 +694,30 @@
       // is the only way to turn the mode off.
       sendBufferedFrame();
       term.focus();
+    });
+  }
+  if (bufferView) {
+    bufferView.addEventListener('keydown', function (event) {
+      if (!fullBuffer) {
+        return;
+      }
+      var data = bufferKeyData(event);
+      if (!data) {
+        return;
+      }
+      event.preventDefault();
+      handleFullBufferInput(data);
+    });
+    bufferView.addEventListener('paste', function (event) {
+      if (!fullBuffer) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      var text = event.clipboardData && event.clipboardData.getData('text/plain');
+      if (text) {
+        insertPastedText(text);
+      }
     });
   }
 
@@ -1067,6 +1239,8 @@
   window.RemoteDev.term = term;
   window.RemoteDev.sendRaw = sendRaw;
   window.RemoteDev.sendInput = sendInput;
+  window.RemoteDev.sendKey = sendKey;
+  window.RemoteDev.pasteText = pasteRemote;
   window.RemoteDev.sendDictation = sendDictation;
   window.RemoteDev.sentCount = function () {
     return sentCount;

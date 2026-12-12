@@ -79,13 +79,22 @@
     document.body.removeChild(area);
   }
 
+  function routePaste(text) {
+    if (!text) {
+      return;
+    }
+    if (typeof window.RemoteDev.pasteText === 'function') {
+      window.RemoteDev.pasteText(text);
+    } else {
+      window.RemoteDev.sendInput(text);
+    }
+    focusTerminal();
+  }
+
   function pasteText() {
     if (navigator.clipboard && navigator.clipboard.readText) {
       navigator.clipboard.readText().then(function (text) {
-        if (text) {
-          window.RemoteDev.sendInput(text);
-          focusTerminal();
-        }
+        routePaste(text);
       }).catch(function () {
         promptPaste();
       });
@@ -96,10 +105,7 @@
 
   function promptPaste() {
     var text = window.prompt('Paste text to send to the terminal:');
-    if (text) {
-      window.RemoteDev.sendInput(text);
-      focusTerminal();
-    }
+    routePaste(text);
   }
 
   function copySelection() {
@@ -161,7 +167,11 @@
       if (key && keySequences[key]) {
         window.RemoteDev.setCtrl(false);
         window.RemoteDev.setAlt(false);
-        window.RemoteDev.sendInput(keySequences[key]);
+        if (typeof window.RemoteDev.sendKey === 'function') {
+          window.RemoteDev.sendKey(keySequences[key]);
+        } else {
+          window.RemoteDev.sendInput(keySequences[key]);
+        }
         focusTerminal();
       }
     });

@@ -6,21 +6,6 @@
 
   var RemoteDev = window.RemoteDev = window.RemoteDev || {};
 
-  function trimLastCodePoint(value) {
-    if (!value) {
-      return value;
-    }
-    var end = value.length;
-    var last = value.charCodeAt(end - 1);
-    if (last >= 0xdc00 && last <= 0xdfff && end >= 2) {
-      var previous = value.charCodeAt(end - 2);
-      if (previous >= 0xd800 && previous <= 0xdbff) {
-        return value.substring(0, end - 2);
-      }
-    }
-    return value.substring(0, end - 1);
-  }
-
   // Count UTF-16 surrogate pairs as one code point so the buffer cap and the
   // visible counter use the same metric.
   function bufferLength(value) {
@@ -37,6 +22,56 @@
       count += 1;
     }
     return count;
+  }
+
+  // Keep a cursor on a code-point boundary. A cursor between the two halves
+  // of a surrogate pair is moved before the pair.
+  function snapCursor(value, index) {
+    value = String(value == null ? '' : value);
+    var cursor = Math.floor(Number(index));
+    if (!isFinite(cursor) || cursor < 0) {
+      cursor = 0;
+    }
+    if (cursor > value.length) {
+      cursor = value.length;
+    }
+    if (cursor > 0 && cursor < value.length) {
+      var before = value.charCodeAt(cursor - 1);
+      var after = value.charCodeAt(cursor);
+      if (before >= 0xd800 && before <= 0xdbff &&
+        after >= 0xdc00 && after <= 0xdfff) {
+        cursor -= 1;
+      }
+    }
+    return cursor;
+  }
+
+  function previousCursor(value, cursor) {
+    if (cursor <= 0) {
+      return 0;
+    }
+    var code = value.charCodeAt(cursor - 1);
+    if (code >= 0xdc00 && code <= 0xdfff && cursor >= 2) {
+      var high = value.charCodeAt(cursor - 2);
+      if (high >= 0xd800 && high <= 0xdbff) {
+        return cursor - 2;
+      }
+    }
+    return cursor - 1;
+  }
+
+  function nextCursor(value, cursor) {
+    if (cursor >= value.length) {
+      return value.length;
+    }
+    var code = value.charCodeAt(cursor);
+    if (code >= 0xd800 && code <= 0xdbff && cursor + 1 < value.length) {
+      var low = value.charCodeAt(cursor + 1);
+      if (low >= 0xdc00 && low <= 0xdfff) {
+        return cursor + 2;
+      }
+    }
+    return cursor + 1;
   }
 
   // Trim to at most maxCodePoints code points without splitting a surrogate
@@ -259,82 +294,342 @@
     return { action: 'buffer', data: separator + clean };
   }
 
-  // reduceFullBuffer applies one xterm input chunk to the visible full-buffer
-  // value. Actions:
-  //   none             update the box only
-  //   send-stay        send payload, clear the box, stay in full-buffer mode
-  //   send-then-action send payload, then actionPayload, clear the box
-  //   action           send payload as an action, leave the box unchanged
-  //   limit            show the truncated value and warn; never send
-  function reduceFullBuffer(value, data, maxChars) {
-    value = value || '';
-    data = data || '';
+  // A buffer state is {text, cursor, kill}. The cursor is a UTF-16 index
+  // snapped to a code-point boundary; kill is the most recent cut for Ctrl-Y.
+  function normalizeBufferState(state) {
+    var text = String(state && state.text != null ? state.text : '');
+    var cursor = state && state.cursor != null ? state.cursor : text.length;
+    var kill = String(state && state.kill != null ? state.kill : '');
+    return {
+      text: text,
+      cursor: snapCursor(text, cursor),
+      kill: kill
+    };
+  }
+
+  function bufferCap(maxChars) {
     var cap = Math.floor(Number(maxChars));
-    if (!isFinite(cap)) {
+    if (!isFinite(cap) || cap < 0) {
       cap = 0;
     }
-    if (!data) {
-      return { value: value, action: 'none' };
-    }
+    return cap;
+  }
 
-    // IME mirror and backspace arrive as one or more \u007f followed by
-    // replacement text. Apply them to the box, not the PTY, and cap the
-    // replacement so this path cannot bypass the buffer limit.
-    var erase = 0;
-    while (erase < data.length && data.charAt(erase) === '\u007f') {
-      erase += 1;
-    }
-    if (erase > 0) {
-      var next = value;
-      for (var index = 0; index < erase; index += 1) {
-        next = trimLastCodePoint(next);
-      }
-      var remainder = data.substring(erase);
-      if (!remainder) {
-        return { value: next, action: 'none' };
-      }
-      var room = cap - bufferLength(next);
-      if (room <= 0) {
-        return { value: next, action: 'limit' };
-      }
-      var replacement = truncateCodePoints(remainder, room);
-      if (replacement.length < remainder.length) {
-        return { value: next + replacement, action: 'limit' };
-      }
-      return { value: next + remainder, action: 'none' };
-    }
+  // Line breaks and C0/DEL/C1 controls in pasted text become spaces. Line
+  // breaks must not turn an explicit send into an implicit Enter; control
+  // bytes must not reach the PTY when the buffer is sent.
+  function normalizePaste(value) {
+    return String(value == null ? '' : value)
+      .replace(/\r\n|\r|\n/g, ' ')
+      .replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ');
+  }
 
-    if (data === '\r' || data === '\n') {
+  // Insert literal text at the cursor. Unlike bufferEdit, this never interprets
+  // control bytes; paste normalizes line breaks and controls before calling it.
+  function insertBufferText(state, insertion, maxChars) {
+    var current = normalizeBufferState(state);
+    insertion = String(insertion == null ? '' : insertion);
+    if (!insertion) {
       return {
-        value: '',
-        action: 'send-stay',
-        payload: value ? value + '\r' : '\r'
+        text: current.text,
+        cursor: current.cursor,
+        kill: current.kill,
+        action: 'none'
       };
     }
+    var cap = bufferCap(maxChars);
+    var room = cap - bufferLength(current.text);
+    if (room <= 0) {
+      return {
+        text: current.text,
+        cursor: current.cursor,
+        kill: current.kill,
+        action: 'limit'
+      };
+    }
+    var fitted = truncateCodePoints(insertion, room);
+    if (!fitted) {
+      return {
+        text: current.text,
+        cursor: current.cursor,
+        kill: current.kill,
+        action: 'limit'
+      };
+    }
+    return {
+      text: current.text.substring(0, current.cursor) + fitted +
+        current.text.substring(current.cursor),
+      cursor: current.cursor + fitted.length,
+      kill: current.kill,
+      action: fitted.length < insertion.length ? 'limit' : 'none'
+    };
+  }
 
-    // Other control/escape sequences are actions: send the visible text first,
-    // then the action, so ordering is preserved.
-    if (/[\x00-\x1f\x7f]/.test(data)) {
-      if (value) {
+  function deleteBeforeCursor(state) {
+    var current = normalizeBufferState(state);
+    if (current.cursor <= 0) {
+      return { text: current.text, cursor: 0, kill: current.kill, action: 'none' };
+    }
+    var start = previousCursor(current.text, current.cursor);
+    return {
+      text: current.text.substring(0, start) + current.text.substring(current.cursor),
+      cursor: start,
+      kill: current.kill,
+      action: 'none'
+    };
+  }
+
+  function deleteAtCursor(state) {
+    var current = normalizeBufferState(state);
+    if (current.cursor >= current.text.length) {
+      return {
+        text: current.text,
+        cursor: current.cursor,
+        kill: current.kill,
+        action: 'none'
+      };
+    }
+    var end = nextCursor(current.text, current.cursor);
+    return {
+      text: current.text.substring(0, current.cursor) + current.text.substring(end),
+      cursor: current.cursor,
+      kill: current.kill,
+      action: 'none'
+    };
+  }
+
+  function cutToEnd(state) {
+    var current = normalizeBufferState(state);
+    if (current.cursor >= current.text.length) {
+      return {
+        text: current.text,
+        cursor: current.cursor,
+        kill: current.kill,
+        action: 'none'
+      };
+    }
+    return {
+      text: current.text.substring(0, current.cursor),
+      cursor: current.cursor,
+      kill: current.text.substring(current.cursor),
+      action: 'none'
+    };
+  }
+
+  function cutToStart(state) {
+    var current = normalizeBufferState(state);
+    if (current.cursor <= 0) {
+      return { text: current.text, cursor: 0, kill: current.kill, action: 'none' };
+    }
+    return {
+      text: current.text.substring(current.cursor),
+      cursor: 0,
+      kill: current.text.substring(0, current.cursor),
+      action: 'none'
+    };
+  }
+
+  // Cut the previous word and any whitespace before it. A cursor at the start,
+  // or after only whitespace, cuts that whitespace without failing.
+  function cutPreviousWord(state) {
+    var current = normalizeBufferState(state);
+    if (current.cursor <= 0) {
+      return { text: current.text, cursor: 0, kill: current.kill, action: 'none' };
+    }
+    var start = current.cursor;
+    while (start > 0 && /\s/.test(current.text.charAt(start - 1))) {
+      start -= 1;
+    }
+    while (start > 0 && !/\s/.test(current.text.charAt(start - 1))) {
+      start -= 1;
+    }
+    if (start === current.cursor) {
+      return {
+        text: current.text,
+        cursor: current.cursor,
+        kill: current.kill,
+        action: 'none'
+      };
+    }
+    return {
+      text: current.text.substring(0, start) + current.text.substring(current.cursor),
+      cursor: start,
+      kill: current.text.substring(start, current.cursor),
+      action: 'none'
+    };
+  }
+
+  // Exact escape sequences that move the buffer cursor. Unknown sequences are
+  // swallowed by escapeSequenceLength so their payload never becomes text.
+  var ESCAPE_ACTIONS = {
+    '\u001b[D': 'left',
+    '\u001bOD': 'left',
+    '\u001b[C': 'right',
+    '\u001bOC': 'right',
+    '\u001b[H': 'start',
+    '\u001bOH': 'start',
+    '\u001b[1~': 'start',
+    '\u001b[7~': 'start',
+    '\u001b[F': 'end',
+    '\u001bOF': 'end',
+    '\u001b[4~': 'end',
+    '\u001b[8~': 'end',
+    '\u001b[3~': 'delete'
+  };
+
+  function escapeSequenceLength(data, index) {
+    var length = data.length;
+    if (index + 1 >= length) {
+      return 1;
+    }
+    var kind = data.charAt(index + 1);
+    if (kind === '[') {
+      var cursor = index + 2;
+      while (cursor < length) {
+        var code = data.charCodeAt(cursor);
+        if (code >= 0x40 && code <= 0x7e) {
+          return cursor - index + 1;
+        }
+        cursor += 1;
+        if (cursor - index > 32) {
+          return cursor - index;
+        }
+      }
+      return length - index;
+    }
+    if (kind === 'O') {
+      return Math.min(3, length - index);
+    }
+    return Math.min(2, length - index);
+  }
+
+  // bufferEdit applies one xterm input chunk to the visible buffer state.
+  // Printable text is inserted at the cursor. Readline controls edit locally;
+  // every other control key is a no-op. Only Enter emits a send.
+  function bufferEdit(state, data, maxChars) {
+    var current = normalizeBufferState(state);
+    data = String(data == null ? '' : data);
+    if (!data) {
+      return {
+        text: current.text,
+        cursor: current.cursor,
+        kill: current.kill,
+        action: 'none'
+      };
+    }
+    var limited = false;
+    var index = 0;
+    while (index < data.length) {
+      var code = data.charCodeAt(index);
+      var character = data.charAt(index);
+
+      if (character === '\r' || character === '\n') {
         return {
-          value: '',
-          action: 'send-then-action',
-          payload: value,
-          actionPayload: data
+          text: '',
+          cursor: 0,
+          kill: current.kill,
+          action: 'send-stay',
+          payload: current.text + '\r'
         };
       }
-      return { value: '', action: 'action', payload: data };
-    }
+      if (character === '\u007f' || character === '\b') {
+        current = deleteBeforeCursor(current);
+        index += 1;
+        continue;
+      }
+      if (code === 0x1b) {
+        var length = escapeSequenceLength(data, index);
+        var action = ESCAPE_ACTIONS[data.substring(index, index + length)] || 'none';
+        if (action === 'left') {
+          current.cursor = previousCursor(current.text, current.cursor);
+        } else if (action === 'right') {
+          current.cursor = nextCursor(current.text, current.cursor);
+        } else if (action === 'start') {
+          current.cursor = 0;
+        } else if (action === 'end') {
+          current.cursor = current.text.length;
+        } else if (action === 'delete') {
+          current = deleteAtCursor(current);
+        }
+        index += length;
+        continue;
+      }
+      if (code < 0x20) {
+        switch (code) {
+          case 0x01:
+            current.cursor = 0;
+            break;
+          case 0x02:
+            current.cursor = previousCursor(current.text, current.cursor);
+            break;
+          case 0x04:
+            current = deleteAtCursor(current);
+            break;
+          case 0x05:
+            current.cursor = current.text.length;
+            break;
+          case 0x06:
+            current.cursor = nextCursor(current.text, current.cursor);
+            break;
+          case 0x0b:
+            current = cutToEnd(current);
+            break;
+          case 0x15:
+            current = cutToStart(current);
+            break;
+          case 0x17:
+            current = cutPreviousWord(current);
+            break;
+          case 0x19:
+            var yanked = insertBufferText(current, current.kill, maxChars);
+            current = {
+              text: yanked.text,
+              cursor: yanked.cursor,
+              kill: yanked.kill
+            };
+            if (yanked.action === 'limit') {
+              limited = true;
+            }
+            break;
+          default:
+            break;
+        }
+        index += 1;
+        continue;
+      }
+      if (code >= 0x7f && code <= 0x9f) {
+        index += 1;
+        continue;
+      }
 
-    var capacity = cap - bufferLength(value);
-    if (capacity <= 0) {
-      return { value: value, action: 'limit' };
+      var start = index;
+      while (index < data.length) {
+        var next = data.charCodeAt(index);
+        if (next < 0x20 || (next >= 0x7f && next <= 0x9f)) {
+          break;
+        }
+        index += 1;
+      }
+      var inserted = insertBufferText(current, data.substring(start, index), maxChars);
+      current = {
+        text: inserted.text,
+        cursor: inserted.cursor,
+        kill: inserted.kill
+      };
+      if (inserted.action === 'limit') {
+        limited = true;
+      }
     }
-    var fitted = truncateCodePoints(data, capacity);
-    if (fitted.length < data.length) {
-      return { value: value + fitted, action: 'limit' };
-    }
-    return { value: value + data, action: 'none' };
+    return {
+      text: current.text,
+      cursor: current.cursor,
+      kill: current.kill,
+      action: limited ? 'limit' : 'none'
+    };
+  }
+
+  function pasteBuffer(state, pasted, maxChars) {
+    return insertBufferText(state, normalizePaste(pasted), maxChars);
   }
 
   // Split a send-stay payload into the visible text and the Enter key. The
@@ -483,15 +778,18 @@
   }
 
   RemoteDev.logic = {
-    trimLastCodePoint: trimLastCodePoint,
     bufferLength: bufferLength,
+    snapCursor: snapCursor,
     truncateCodePoints: truncateCodePoints,
     dictationJoiner: dictationJoiner,
     sanitizeTranscript: sanitizeTranscript,
     punctuateTranscript: punctuateTranscript,
     bufferCountLabel: bufferCountLabel,
     dictationAction: dictationAction,
-    reduceFullBuffer: reduceFullBuffer,
+    normalizePaste: normalizePaste,
+    insertBufferText: insertBufferText,
+    bufferEdit: bufferEdit,
+    pasteBuffer: pasteBuffer,
     bufferSubmitFrames: bufferSubmitFrames,
     closeOutcome: closeOutcome,
     utteranceTimeout: utteranceTimeout,

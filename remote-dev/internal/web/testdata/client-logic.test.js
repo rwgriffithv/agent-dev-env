@@ -201,19 +201,11 @@ test('dictationAction applies spoken punctuation before routing and cap checks',
     action: 'buffer',
     data: ' y.'
   });
-  assert.deepEqual(shape(logic.reduceFullBuffer(exact, ' y.', 8000)), {
-    value: exact + ' y.',
-    action: 'none'
-  });
 
   const near = 'x'.repeat(7998);
   assert.deepEqual(shape(logic.dictationAction('y period', near, true, 8000, 'en-US')), {
     action: 'buffer',
     data: ' y.'
-  });
-  assert.deepEqual(shape(logic.reduceFullBuffer(near, ' y.', 8000)), {
-    value: near + ' y',
-    action: 'limit'
   });
 
   const separatorOnly = 'x'.repeat(7999);
@@ -223,25 +215,17 @@ test('dictationAction applies spoken punctuation before routing and cap checks',
   );
 });
 
-test('dictationAction and reduceFullBuffer handle a punctuation-only tail at the cap', () => {
+test('dictationAction handles a punctuation-only tail at the cap', () => {
   const almost = 'x'.repeat(7999);
   assert.deepEqual(shape(logic.dictationAction('period', almost, true, 8000, 'en-US')), {
     action: 'buffer',
     data: '.'
-  });
-  assert.deepEqual(shape(logic.reduceFullBuffer(almost, '.', 8000)), {
-    value: almost + '.',
-    action: 'none'
   });
 
   const full = 'x'.repeat(8000);
   assert.deepEqual(shape(logic.dictationAction('period', full, true, 8000, 'en-US')), {
     action: 'buffer',
     data: '.'
-  });
-  assert.deepEqual(shape(logic.reduceFullBuffer(full, '.', 8000)), {
-    value: full,
-    action: 'limit'
   });
 });
 
@@ -286,34 +270,39 @@ test('the buffer cap stays within the WebSocket read limit it mirrors', () => {
   );
 });
 
-test('reduceFullBuffer appends printable text', () => {
-  assert.deepEqual(shape(logic.reduceFullBuffer('', 'hello', 8000)), {
-    value: 'hello',
-    action: 'none'
+test('bufferEdit appends printable text and enforces the cap', () => {
+  assert.deepEqual(shape(logic.bufferEdit({ text: '', cursor: 0, kill: '' }, 'hello', 8000)), {
+    text: 'hello', cursor: 5, kill: '', action: 'none'
+  });
+  assert.deepEqual(shape(logic.bufferEdit({ text: 'abc', cursor: 3, kill: '' }, 'de', 5)), {
+    text: 'abcde', cursor: 5, kill: '', action: 'none'
+  });
+  assert.deepEqual(shape(logic.bufferEdit({ text: 'abc', cursor: 3, kill: '' }, 'def', 5)), {
+    text: 'abcde', cursor: 5, kill: '', action: 'limit'
+  });
+  assert.deepEqual(shape(logic.bufferEdit({ text: '', cursor: 0, kill: '' }, 'a\u{1F600}b', 1)), {
+    text: 'a', cursor: 1, kill: '', action: 'limit'
+  });
+  assert.deepEqual(shape(logic.bufferEdit({ text: 'a', cursor: 1, kill: '' }, '\u{1F600}', 2)), {
+    text: 'a\u{1F600}', cursor: 3, kill: '', action: 'none'
   });
 });
 
-test('reduceFullBuffer backspaces one code point, including a surrogate pair', () => {
-  assert.deepEqual(shape(logic.reduceFullBuffer('ab', '\u007fc', 8000)), {
-    value: 'ac',
-    action: 'none'
+test('bufferEdit caps backspace replacement and non-positive caps', () => {
+  assert.deepEqual(shape(logic.bufferEdit({ text: 'abc', cursor: 3, kill: '' }, '\u007fde', 3)), {
+    text: 'abd', cursor: 3, kill: '', action: 'limit'
   });
-  assert.deepEqual(shape(logic.reduceFullBuffer('a\u{1F600}', '\u007f', 8000)), {
-    value: 'a',
-    action: 'none'
+  assert.deepEqual(shape(logic.bufferEdit({ text: 'abc', cursor: 3, kill: '' }, '\u007fde', 4)), {
+    text: 'abde', cursor: 4, kill: '', action: 'none'
   });
-});
-
-test('reduceFullBuffer sends and stays in the buffer on Enter', () => {
-  assert.deepEqual(shape(logic.reduceFullBuffer('hello', '\r', 8000)), {
-    value: '',
-    action: 'send-stay',
-    payload: 'hello\r'
+  assert.deepEqual(shape(logic.bufferEdit({ text: 'abc', cursor: 3, kill: '' }, 'd', 0)), {
+    text: 'abc', cursor: 3, kill: '', action: 'limit'
   });
-  assert.deepEqual(shape(logic.reduceFullBuffer('', '\r', 8000)), {
-    value: '',
-    action: 'send-stay',
-    payload: '\r'
+  assert.deepEqual(shape(logic.bufferEdit({ text: 'abc', cursor: 3, kill: '' }, 'd', -1)), {
+    text: 'abc', cursor: 3, kill: '', action: 'limit'
+  });
+  assert.deepEqual(shape(logic.bufferEdit({ text: 'abc', cursor: 3, kill: '' }, '\r', 0)), {
+    text: '', cursor: 0, kill: '', action: 'send-stay', payload: 'abc\r'
   });
 });
 
@@ -340,63 +329,144 @@ test('bufferSubmitFrames separates text from the Enter key', () => {
   });
 });
 
-test('reduceFullBuffer flushes the box before a control sequence', () => {
-  assert.deepEqual(shape(logic.reduceFullBuffer('hello', '\u0003', 8000)), {
-    value: '',
-    action: 'send-then-action',
-    payload: 'hello',
-    actionPayload: '\u0003'
+test('bufferEdit never transmits the buffer on control input', () => {
+  const state = { text: 'hello', cursor: 5, kill: '' };
+  for (const data of ['\u0003', '\u0009', '\u001b', '\u001b[A', '\u001b[Z']) {
+    assert.deepEqual(shape(logic.bufferEdit(state, data, 8000)), {
+      text: 'hello',
+      cursor: 5,
+      kill: '',
+      action: 'none'
+    }, JSON.stringify(data));
+  }
+});
+
+test('bufferEdit moves the caret with Readline controls and arrows', () => {
+  const start = { text: 'abc', cursor: 3, kill: '' };
+  assert.deepEqual(shape(logic.bufferEdit(start, '\u0001', 8000)), {
+    text: 'abc', cursor: 0, kill: '', action: 'none'
   });
-  assert.deepEqual(shape(logic.reduceFullBuffer('', '\u001b[A', 8000)), {
-    value: '',
-    action: 'action',
-    payload: '\u001b[A'
+  assert.deepEqual(shape(logic.bufferEdit(start, '\u0002', 8000)), {
+    text: 'abc', cursor: 2, kill: '', action: 'none'
+  });
+  assert.deepEqual(shape(logic.bufferEdit({ text: 'abc', cursor: 0, kill: '' }, '\u0006', 8000)), {
+    text: 'abc', cursor: 1, kill: '', action: 'none'
+  });
+  assert.deepEqual(shape(logic.bufferEdit(start, '\u0005', 8000)), {
+    text: 'abc', cursor: 3, kill: '', action: 'none'
+  });
+  assert.deepEqual(shape(logic.bufferEdit(start, '\u001b[D', 8000)), {
+    text: 'abc', cursor: 2, kill: '', action: 'none'
+  });
+  assert.deepEqual(shape(logic.bufferEdit({ text: 'abc', cursor: 0, kill: '' }, '\u001b[C', 8000)), {
+    text: 'abc', cursor: 1, kill: '', action: 'none'
+  });
+  assert.deepEqual(shape(logic.bufferEdit(start, '\u001b[H', 8000)), {
+    text: 'abc', cursor: 0, kill: '', action: 'none'
+  });
+  assert.deepEqual(shape(logic.bufferEdit({ text: 'abc', cursor: 0, kill: '' }, '\u001b[F', 8000)), {
+    text: 'abc', cursor: 3, kill: '', action: 'none'
   });
 });
 
-test('reduceFullBuffer truncates at the cap instead of auto-sending', () => {
-  assert.deepEqual(shape(logic.reduceFullBuffer('abc', 'de', 5)), {
-    value: 'abcde',
-    action: 'none'
+test('bufferEdit treats surrogate pairs as one caret step', () => {
+  const text = 'a\u{1F600}b';
+  const between = logic.bufferEdit({ text: text, cursor: 2, kill: '' }, '\u0006', 8000);
+  assert.equal(between.cursor, 3);
+  const left = logic.bufferEdit({ text: text, cursor: 3, kill: '' }, '\u0002', 8000);
+  assert.equal(left.cursor, 1);
+  const right = logic.bufferEdit({ text: text, cursor: 1, kill: '' }, '\u0006', 8000);
+  assert.equal(right.cursor, 3);
+});
+
+test('bufferEdit deletes at the caret, including a backward surrogate pair', () => {
+  assert.deepEqual(shape(logic.bufferEdit({ text: 'a\u{1F600}b', cursor: 1, kill: '' }, '\u0004', 8000)), {
+    text: 'ab', cursor: 1, kill: '', action: 'none'
   });
-  assert.deepEqual(shape(logic.reduceFullBuffer('abc', 'def', 5)), {
-    value: 'abcde',
-    action: 'limit'
+  assert.deepEqual(shape(logic.bufferEdit({ text: 'a\u{1F600}b', cursor: 3, kill: '' }, '\u007f', 8000)), {
+    text: 'ab', cursor: 1, kill: '', action: 'none'
   });
-  assert.deepEqual(shape(logic.reduceFullBuffer('', 'a\u{1F600}b', 1)), {
-    value: 'a',
-    action: 'limit'
-  });
-  assert.deepEqual(shape(logic.reduceFullBuffer('a', '\u{1F600}', 2)), {
-    value: 'a\u{1F600}',
-    action: 'none'
+  assert.deepEqual(shape(logic.bufferEdit({ text: 'abc', cursor: 3, kill: '' }, '\u0004', 8000)), {
+    text: 'abc', cursor: 3, kill: '', action: 'none'
   });
 });
 
-test('reduceFullBuffer caps backspace replacement without shrinking existing text', () => {
-  assert.deepEqual(shape(logic.reduceFullBuffer('abc', '\u007fde', 3)), {
-    value: 'abd',
-    action: 'limit'
+test('bufferEdit cuts to end, start, and the previous word, then yanks', () => {
+  let result = logic.bufferEdit({ text: 'hello world', cursor: 5, kill: '' }, '\u000b', 8000);
+  assert.deepEqual(shape(result), {
+    text: 'hello', cursor: 5, kill: ' world', action: 'none'
   });
-  assert.deepEqual(shape(logic.reduceFullBuffer('abc', '\u007fde', 4)), {
-    value: 'abde',
-    action: 'none'
+
+  result = logic.bufferEdit(result, '\u0001', 8000);
+  result = logic.bufferEdit(result, '\u0019', 8000);
+  assert.deepEqual(shape(result), {
+    text: ' worldhello', cursor: 6, kill: ' world', action: 'none'
+  });
+
+  assert.deepEqual(shape(logic.bufferEdit({ text: 'hello world', cursor: 5, kill: '' }, '\u0015', 8000)), {
+    text: ' world', cursor: 0, kill: 'hello', action: 'none'
+  });
+
+  let words = logic.bufferEdit({ text: 'hello brave world', cursor: 17, kill: '' }, '\u0017', 8000);
+  assert.deepEqual(shape(words), {
+    text: 'hello brave ', cursor: 12, kill: 'world', action: 'none'
+  });
+  words = logic.bufferEdit(words, '\u0017', 8000);
+  assert.deepEqual(shape(words), {
+    text: 'hello ', cursor: 6, kill: 'brave ', action: 'none'
   });
 });
 
-test('reduceFullBuffer refuses growth for a non-positive cap but still sends Enter', () => {
-  assert.deepEqual(shape(logic.reduceFullBuffer('abc', 'd', 0)), {
-    value: 'abc',
-    action: 'limit'
+test('bufferEdit leaves the kill buffer alone when a cut is empty', () => {
+  const result = logic.bufferEdit({ text: 'abc', cursor: 3, kill: 'old' }, '\u000b', 8000);
+  assert.equal(result.kill, 'old');
+  assert.equal(result.text, 'abc');
+});
+
+test('bufferEdit sends the whole buffer on Enter, not just the visible tail', () => {
+  assert.deepEqual(shape(logic.bufferEdit({ text: 'hello', cursor: 2, kill: 'x' }, '\r', 8000)), {
+    text: '', cursor: 0, kill: 'x', action: 'send-stay', payload: 'hello\r'
   });
-  assert.deepEqual(shape(logic.reduceFullBuffer('abc', 'd', -1)), {
-    value: 'abc',
-    action: 'limit'
+});
+
+test('bufferEdit swallows an unknown escape sequence instead of inserting it', () => {
+  assert.deepEqual(shape(logic.bufferEdit({ text: '', cursor: 0, kill: '' }, '\u001b[99~x', 8000)), {
+    text: 'x', cursor: 1, kill: '', action: 'none'
   });
-  assert.deepEqual(shape(logic.reduceFullBuffer('abc', '\r', 0)), {
-    value: '',
-    action: 'send-stay',
-    payload: 'abc\r'
+});
+
+test('pasteBuffer normalizes line breaks and controls, then inserts at the caret', () => {
+  assert.equal(logic.normalizePaste('a\r\nb\rc\nd'), 'a b c d');
+  assert.equal(logic.normalizePaste(null), '');
+  assert.equal(
+    logic.normalizePaste('a\u001b[Ab\u0003c\u0000d\u0009e\u0085f'),
+    'a [Ab c d e f'
+  );
+  assert.deepEqual(shape(logic.pasteBuffer(
+    { text: 'hello world', cursor: 6, kill: 'x' },
+    'a\r\nb\rc\nd',
+    8000
+  )), {
+    text: 'hello a b c dworld',
+    cursor: 13,
+    kill: 'x',
+    action: 'none'
+  });
+  const pasted = logic.pasteBuffer(
+    { text: '', cursor: 0, kill: '' },
+    'echo\u0003done\r\nnext\u009b',
+    8000
+  );
+  assert.equal(pasted.text, 'echo done next ');
+  assert.ok(!/[\u0000-\u001f\u007f-\u009f]/.test(pasted.text));
+});
+
+test('pasteBuffer truncates at the cap without transmitting', () => {
+  assert.deepEqual(shape(logic.pasteBuffer({ text: 'ab', cursor: 2, kill: '' }, 'cdef', 4)), {
+    text: 'abcd', cursor: 4, kill: '', action: 'limit'
+  });
+  assert.deepEqual(shape(logic.pasteBuffer({ text: 'abcd', cursor: 4, kill: '' }, 'e', 4)), {
+    text: 'abcd', cursor: 4, kill: '', action: 'limit'
   });
 });
 
@@ -433,10 +503,7 @@ test('utteranceTimeout is a generous stall budget, not a duration estimate', () 
   assert.equal(logic.utteranceTimeout('a'.repeat(10000), 250, 15000, 120000), 120000);
 });
 
-test('trimLastCodePoint removes a whole surrogate pair', () => {
-  assert.equal(logic.trimLastCodePoint('a\u{1F600}'), 'a');
-  assert.equal(logic.trimLastCodePoint('ab'), 'a');
-});
+
 
 test('speechResumeOffset resumes after the spoken word', () => {
   const text = 'one two three four';

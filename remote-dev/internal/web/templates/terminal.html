@@ -16,6 +16,7 @@
     <div class="brand" aria-label="Remote Dev">
       <span id="status-dot" class="status-dot" aria-hidden="true"></span>
       <span class="brand-title">Remote Dev</span>
+      <span id="status-text" class="visually-hidden" role="status" aria-live="polite"></span>
     </div>
     <div class="topbar-actions">
       <button id="tabs-toggle" type="button" class="icon-button"
@@ -23,7 +24,7 @@
               aria-controls="tabs-panel">Tabs</button>
       <button id="buffer-toggle" type="button" class="icon-button"
               aria-label="Buffer: collect typed and dictated text; Enter or arrow sends"
-              aria-pressed="false"
+              aria-pressed="false" aria-controls="buffer-panel" aria-expanded="false"
               title="Collect typed and dictated text in a buffer">Buffer</button>
       <button id="voice-toggle" type="button" class="icon-button" hidden
               aria-label="Voice" aria-pressed="false"
@@ -41,11 +42,16 @@
 
   <main id="terminal-wrap">
     <div id="terminal" aria-label="Remote terminal"></div>
-    <div id="buffer-panel" class="buffer-panel" hidden>
+    <div id="buffer-panel" class="buffer-panel" hidden role="group" aria-label="Buffer editor">
       <div class="buffer-field">
         <div id="buffer-count" class="buffer-count" aria-hidden="true"></div>
         <div id="buffer-status" class="buffer-status" role="status" aria-live="polite"></div>
-        <div id="buffer-view" class="buffer-view" aria-label="Buffered input"></div>
+        <p id="buffer-help" class="visually-hidden">Buffer mode collects typed and dictated text.
+          Ctrl-A, Ctrl-E, Ctrl-B, and Ctrl-F move the caret. Ctrl-K, Ctrl-U, and Ctrl-W cut text;
+          Ctrl-Y yanks the last cut. Enter sends the text and a newline; the arrow button sends
+          without a newline.</p>
+        <div id="buffer-view" class="buffer-view" role="textbox" aria-multiline="true"
+             aria-label="Buffered input" aria-describedby="buffer-help" tabindex="0"></div>
       </div>
       <button id="buffer-send" type="button" class="buffer-send"
               aria-label="Send buffered text without a newline">&rarr;</button>
@@ -54,8 +60,9 @@
       <div id="tabs-list" class="tabs-list" role="group" aria-label="Tmux tabs"></div>
       <p id="tabs-status" class="tabs-status" role="status" hidden></p>
     </div>
-    <div id="overlay" class="overlay" hidden>
-      <p id="overlay-text">Reconnecting…</p>
+    <div id="overlay" class="overlay" hidden role="dialog"
+         aria-labelledby="overlay-text" tabindex="-1">
+      <p id="overlay-text" aria-live="assertive" aria-atomic="true">Reconnecting…</p>
       <button id="reconnect" type="button" class="secondary" hidden>Reconnect</button>
       <button id="kill-session" type="button" class="secondary" hidden>Reset session</button>
     </div>
