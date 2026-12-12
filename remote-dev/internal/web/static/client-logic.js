@@ -783,7 +783,6 @@
     bufferCountLabel: bufferCountLabel,
     dictationAction: dictationAction,
     normalizePaste: normalizePaste,
-    insertBufferText: insertBufferText,
     bufferEdit: bufferEdit,
     pasteBuffer: pasteBuffer,
     bufferSubmitFrames: bufferSubmitFrames,
