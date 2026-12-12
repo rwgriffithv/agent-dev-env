@@ -899,6 +899,9 @@
       fit();
       clearInputResidue();
       term.focus();
+      if (window.RemoteDev.voiceResume) {
+        window.RemoteDev.voiceResume();
+      }
     };
 
     current.onmessage = function (event) {
@@ -923,6 +926,9 @@
       var outcome = clientLogic.closeOutcome(event.code, reconnectAttempt, MAX_HANDSHAKE_RETRIES);
       reconnectAttempt = outcome.attempt;
       showOverlay(outcome.text, outcome.showReconnect, outcome.showReset, outcome.reconnectLabel);
+      if (outcome.takeover && window.RemoteDev.voiceTakeover) {
+        window.RemoteDev.voiceTakeover();
+      }
       if (outcome.login) {
         window.setTimeout(function () {
           window.location.href = '/login';

@@ -654,13 +654,15 @@
       reconnectLabel: '',
       login: false,
       probe: false,
-      schedule: false
+      schedule: false,
+      takeover: false
     };
 
     if (code === 4001) {
       outcome.text = 'Another tab or device took over this session.';
       outcome.showReconnect = true;
       outcome.reconnectLabel = 'Take over';
+      outcome.takeover = true;
       return outcome;
     }
     if (code === 4000) {
@@ -747,34 +749,28 @@
       error === 'audio-busy' || error === 'synthesis-failed';
   }
 
-  // chooseVoice prefers a local (on-device) voice for the page language.
-  // Chrome's remote voices stop mid-utterance after roughly 15 s and are the
-  // common source of truncated speech. Returns null to use the browser default.
+  // chooseVoice selects an on-device voice for the page language and never
+  // falls back to a remote one. Chrome's remote voices stop mid-utterance
+  // after roughly 15 s, and the privacy policy is local synthesis only; a null
+  // result means TTS is unavailable while dictation can continue.
   function chooseVoice(voices, lang) {
     if (!Array.isArray(voices) || voices.length === 0) {
       return null;
     }
     var wanted = String(lang || '').toLowerCase();
     var base = wanted.split('-')[0];
-    var fallback = null;
     for (var index = 0; index < voices.length; index += 1) {
       var voice = voices[index];
-      if (!voice) {
+      if (!voice || !voice.localService) {
         continue;
       }
       var language = String(voice.lang || '').toLowerCase();
       var matches = !base || !language || language.indexOf(base) === 0;
-      if (!matches) {
-        continue;
-      }
-      if (!fallback) {
-        fallback = voice;
-      }
-      if (voice.localService) {
+      if (matches) {
         return voice;
       }
     }
-    return fallback;
+    return null;
   }
 
   RemoteDev.logic = {

@@ -472,6 +472,8 @@ test('pasteBuffer truncates at the cap without transmitting', () => {
 
 test('closeOutcome keeps replacement and reset actions distinct', () => {
   assert.equal(logic.closeOutcome(4001, 0, 3).reconnectLabel, 'Take over');
+  assert.equal(logic.closeOutcome(4001, 0, 3).takeover, true);
+  assert.equal(logic.closeOutcome(4000, 0, 3).takeover, false);
   assert.equal(logic.closeOutcome(4000, 0, 3).showReset, true);
   assert.equal(logic.closeOutcome(4002, 0, 3).showReconnect, false);
   assert.equal(logic.closeOutcome(4002, 0, 3).showReset, true);
@@ -535,13 +537,17 @@ test('chooseVoice prefers a local voice for the page language', () => {
   assert.equal(logic.chooseVoice(voices, 'en-US').name, 'local en');
 });
 
-test('chooseVoice falls back to the first language match then null', () => {
+test('chooseVoice never falls back to a remote voice', () => {
   const voices = [
     { name: 'remote de', lang: 'de-DE', localService: false },
     { name: 'remote en', lang: 'en-US', localService: false }
   ];
-  assert.equal(logic.chooseVoice(voices, 'en-US').name, 'remote en');
+  assert.equal(logic.chooseVoice(voices, 'en-US'), null);
   assert.equal(logic.chooseVoice(voices, 'fr-FR'), null);
+  assert.equal(
+    logic.chooseVoice([{ name: 'local de', lang: 'de-DE', localService: true }], 'en-US'),
+    null
+  );
   assert.equal(logic.chooseVoice([], 'en-US'), null);
   assert.equal(logic.chooseVoice(null, 'en-US'), null);
 });

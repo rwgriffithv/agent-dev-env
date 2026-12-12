@@ -62,6 +62,22 @@ test('SpeechStream speaks a mid-message delta without waiting for ordinal 0', ()
   assert.deepEqual(spoken, ['Resumed here.', 'And more.']);
 });
 
+test('SpeechStream flushes a partial part when the ordinal changes', () => {
+  const { spoken, stream } = collect();
+  stream.delta(0, 'First part without punctuation');
+  stream.delta(1, 'Second part.');
+  stream.end();
+  assert.deepEqual(spoken, ['First part without punctuation', 'Second part.']);
+});
+
+test('SpeechStream resets an open fence when the ordinal changes', () => {
+  const { spoken, stream } = collect();
+  stream.delta(0, '```js\nconst x = 1;');
+  stream.delta(1, 'Next part prose.');
+  stream.end();
+  assert.deepEqual(spoken, ['Next part prose.']);
+});
+
 test('SpeechStream splits sentences across deltas', () => {
   const { spoken, stream } = collect();
   stream.delta(0, 'One. Two');

@@ -32,7 +32,15 @@
     if (typeof text !== 'string') {
       return;
     }
-    // Track the part only for diagnostics; text is appended in arrival order.
+    // OpenCode's ordinal is the text-part index. A change means a new part
+    // starts, so flush the tail of the previous part instead of splicing two
+    // unrelated parts into one sentence.
+    if (typeof ordinal === 'number' && this.ordinal !== -1 && ordinal !== this.ordinal) {
+      this.extract(true);
+      // Fence markers belong to one text part. A new part must not inherit an
+      // unclosed fence from the previous part, or all of its prose is skipped.
+      this.resetFence();
+    }
     if (typeof ordinal === 'number') {
       this.ordinal = ordinal;
     }
@@ -41,6 +49,12 @@
 
   SpeechStream.prototype.end = function () {
     this.extract(true);
+  };
+
+  SpeechStream.prototype.resetFence = function () {
+    this.inFence = false;
+    this.fenceChar = '';
+    this.fenceLength = 0;
   };
 
   SpeechStream.prototype.feed = function (chunk) {
@@ -62,7 +76,8 @@
   };
 
   // Commit complete lines and sentences from the pending buffer. Fenced code
-  // is skipped line by line; fence state is carried per message.
+  // is skipped line by line; fence state is carried across deltas of one text
+  // part and reset when the part changes.
   SpeechStream.prototype.extract = function (final) {
     var buffer = this.pending;
     var consumed = 0;

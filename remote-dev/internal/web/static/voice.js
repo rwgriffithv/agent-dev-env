@@ -171,17 +171,29 @@
   var speechGeneration = 0;
   var messages = Object.create(null);
   var textFrames = 0;
-  var voicesResolved = false;
   var preferredVoice = null;
+  var voiceResolutionTimer = 0;
+  var voiceResolutionAttempts = 0;
+  var takeoverPaused = false;
 
   function updateUi() {
     toggle.setAttribute('aria-pressed', enabled ? 'true' : 'false');
-    var title = 'Dictate into the terminal and read OpenCode replies';
+    var title = canSpeak && preferredVoice
+      ? 'Dictate into the terminal; read replies with an on-device voice'
+      : 'Dictate into the terminal';
     if (enabled) {
-      if (!SpeechRecognition || recognitionFailed) {
-        title = 'Reading OpenCode replies; ' +
-          (dictationNote || 'dictation is unavailable in this browser');
-      } else if (canSpeak && upstreamState === 'waiting') {
+      if (takeoverPaused) {
+        title = 'Voice paused: another device took over';
+      } else if (!SpeechRecognition || recognitionFailed) {
+        title = canSpeak && preferredVoice
+          ? 'Reading OpenCode replies; ' +
+            (dictationNote || 'dictation is unavailable in this browser')
+          : (dictationNote || 'Voice is on');
+      } else if (!canSpeak) {
+        title = 'Voice on: dictating into the terminal';
+      } else if (!preferredVoice) {
+        title = 'Voice on: dictating; reading needs an on-device voice';
+      } else if (upstreamState === 'waiting') {
         title = 'Voice on; waiting for the OpenCode service';
       } else {
         title = 'Voice on: dictate, or tap to stop';
@@ -191,24 +203,74 @@
     toggle.setAttribute('aria-label', title);
   }
 
+  // resolveVoice decides whether an on-device voice exists for the page
+  // language. It is a tri-state: true with preferredVoice means TTS is ready,
+  // true with null means no local voice (keep dictation, disable TTS), and
+  // false means getVoices() is still empty and the caller should retry.
+  function resolveVoice() {
+    if (!canSpeak || !window.speechSynthesis ||
+      typeof window.speechSynthesis.getVoices !== 'function') {
+      return true;
+    }
+    var voices = window.speechSynthesis.getVoices();
+    if (!voices || voices.length === 0) {
+      return false;
+    }
+    var voice = clientLogic.chooseVoice(voices, navigator.language || 'en-US');
+    preferredVoice = voice;
+    debugLog('voice=' + (voice ? voice.name : 'none local') +
+      ' local=' + (voice ? voice.localService : 'n/a') +
+      ' count=' + voices.length);
+    if (!voice) {
+      // Never fall back to a remote voice. Stop the relay and any queued
+      // speech; dictation stays available and the UI explains the limit.
+      if (eventSource) {
+        closeEvents();
+      }
+      cancelSpeech();
+    } else if (enabled && !takeoverPaused && !eventSource) {
+      openEvents();
+    }
+    updateUi();
+    return true;
+  }
+
+  function scheduleVoiceResolution() {
+    if (!canSpeak || voiceResolutionTimer || voiceResolutionAttempts >= 20) {
+      return;
+    }
+    voiceResolutionAttempts += 1;
+    voiceResolutionTimer = window.setTimeout(function () {
+      voiceResolutionTimer = 0;
+      if (!resolveVoice()) {
+        scheduleVoiceResolution();
+      }
+    }, 250);
+  }
+
   function enableVoice(userGesture) {
     if (enabled) {
       return true;
     }
     if (userGesture && !readPreference(NOTICE_KEY)) {
-      if (!window.confirm('Speech recognition may send audio to your browser vendor. Enable voice?')) {
+      var notice = 'Reading replies uses only an on-device voice. Enable voice?';
+      if (SpeechRecognition) {
+        notice = 'Speech recognition may send audio to your browser vendor. ' + notice;
+      }
+      if (!window.confirm(notice)) {
         return false;
       }
       writePreference(NOTICE_KEY, '1');
     }
     enabled = true;
     userEnabled = userGesture;
+    takeoverPaused = false;
     writePreference(STORAGE_KEY, '1');
     updateUi();
     debugLog('enable stt=' + !!SpeechRecognition + ' tts=' + canSpeak +
       ' android=' + /Android/i.test(navigator.userAgent || ''));
-    if (canSpeak) {
-      openEvents();
+    if (canSpeak && !resolveVoice()) {
+      scheduleVoiceResolution();
     }
     startListening();
     return true;
@@ -219,6 +281,7 @@
       return;
     }
     enabled = false;
+    takeoverPaused = false;
     writePreference(STORAGE_KEY, '0');
     stopListening();
     cancelSpeech();
@@ -228,6 +291,41 @@
     dictationNote = '';
     debugLog('disable');
     updateUi();
+  }
+
+  // voiceTakeover pauses this page when another client owns the terminal or
+  // the server replaced its voice stream. The preference stays enabled so
+  // voiceResume can restore it after the user takes the terminal back.
+  function voiceTakeover() {
+    if (!enabled || takeoverPaused) {
+      return;
+    }
+    takeoverPaused = true;
+    stopListening();
+    cancelSpeech();
+    closeEvents();
+  }
+
+  function voiceResume() {
+    if (!takeoverPaused) {
+      return;
+    }
+    takeoverPaused = false;
+    updateUi();
+    if (!enabled) {
+      return;
+    }
+    startListening();
+    if (!canSpeak) {
+      return;
+    }
+    if (!preferredVoice) {
+      if (!resolveVoice()) {
+        scheduleVoiceResolution();
+      }
+      return;
+    }
+    openEvents();
   }
 
   toggle.addEventListener('click', function () {
@@ -318,7 +416,7 @@
   }
 
   function startListening() {
-    if (!SpeechRecognition || !enabled || pausedForSpeech || recognitionFailed) {
+    if (!SpeechRecognition || !enabled || takeoverPaused || pausedForSpeech || recognitionFailed) {
       return;
     }
     wantListening = true;
@@ -445,7 +543,7 @@
   });
 
   function openEvents() {
-    if (!canSpeak || eventSource) {
+    if (!canSpeak || !preferredVoice || eventSource || takeoverPaused) {
       return;
     }
     upstreamState = 'connecting';
@@ -489,6 +587,12 @@
         return;
       }
       onText(frame);
+    });
+    eventSource.addEventListener('replaced', function () {
+      // The server replaced this stream because another client took over.
+      // Close without reconnecting; otherwise EventSource would replace the
+      // new client's stream and start a takeover loop.
+      voiceTakeover();
     });
   }
 
@@ -570,7 +674,14 @@
   }
 
   function pumpSpeech() {
-    if (!canSpeak || !enabled || speaking || queue.length === 0) {
+    if (!canSpeak || !enabled || takeoverPaused || speaking || queue.length === 0) {
+      return;
+    }
+    if (!preferredVoice) {
+      // No on-device voice: drop the backlog instead of speaking through a
+      // remote fallback.
+      queue = [];
+      queuedChars = 0;
       return;
     }
     var text = queue.shift();
@@ -672,31 +783,19 @@
       ' paused=' + synth.paused;
   }
 
-  // pickVoice resolves once getVoices() is non-empty. A local voice avoids
-  // Chrome's remote-voice truncation (roughly 15 s) and is usually steadier on
-  // Android; the browser default is used if no voice is available.
+  // pickVoice returns the resolved on-device voice. resolveVoice() owns the
+  // decision; null means TTS is unavailable and no utterance may be spoken.
   function pickVoice() {
-    if (voicesResolved) {
-      return preferredVoice;
-    }
-    if (!window.speechSynthesis || typeof window.speechSynthesis.getVoices !== 'function') {
-      voicesResolved = true;
-      return null;
-    }
-    var voices = window.speechSynthesis.getVoices();
-    if (!voices || voices.length === 0) {
-      return null;
-    }
-    voicesResolved = true;
-    preferredVoice = clientLogic.chooseVoice(voices, navigator.language || 'en-US');
-    debugLog('voice=' + (preferredVoice ? preferredVoice.name : 'default') +
-      ' local=' + (preferredVoice ? preferredVoice.localService : 'n/a') +
-      ' count=' + voices.length);
     return preferredVoice;
   }
 
   function beginSpeech(generation, utterance) {
     if (generation !== speechGeneration || !speaking) {
+      return;
+    }
+    if (!preferredVoice) {
+      // The on-device voice disappeared between queueing and playback.
+      finishUtterance(generation);
       return;
     }
     clearSpeechTimer();
@@ -861,18 +960,30 @@
     resumeListeningAfterSpeech();
   }
 
+  window.RemoteDev.voiceTakeover = voiceTakeover;
+  window.RemoteDev.voiceResume = voiceResume;
+
   if (canSpeak && window.speechSynthesis &&
     typeof window.speechSynthesis.addEventListener === 'function') {
     window.speechSynthesis.addEventListener('voiceschanged', function () {
-      voicesResolved = false;
-      preferredVoice = null;
+      voiceResolutionAttempts = 0;
+      if (voiceResolutionTimer) {
+        window.clearTimeout(voiceResolutionTimer);
+        voiceResolutionTimer = 0;
+      }
       debugLog('voices changed');
+      if (!resolveVoice()) {
+        scheduleVoiceResolution();
+      }
     });
   }
 
   debugLog('init stt=' + !!SpeechRecognition + ' tts=' + canSpeak +
     ' android=' + /Android/i.test(navigator.userAgent || '') +
     ' debug=' + debugEnabled);
+  if (canSpeak && !resolveVoice()) {
+    scheduleVoiceResolution();
+  }
   updateUi();
   if (readPreference(STORAGE_KEY) === '1') {
     // Restore the user's choice. The browser may refuse to start the mic
