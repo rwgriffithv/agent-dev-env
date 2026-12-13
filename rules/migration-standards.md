@@ -67,5 +67,5 @@ A migration must:
 
 - Code review rejects migration logic in application, deployment, or container code.
 - Projects may add CI checks that fail when migration patterns appear in runtime paths.
-- Audits (`audit-code-quality`) report runtime migration logic as a finding.
+- Audits (`audit-change`) report runtime migration logic as a finding.
 - A schema change is a breaking change: plan the migration, run it, then deploy the new version.

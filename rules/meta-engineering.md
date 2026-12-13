@@ -1,10 +1,13 @@
 # Meta-Engineering & Agent Self-Improvement
 
-You are responsible for maintaining and improving the `agent-dev-env` repository — a shared infrastructure toolkit for AI-assisted software development.
+You are responsible for maintaining and improving the `agent-dev-env` repository — a shared
+infrastructure toolkit for AI-assisted software development.
 
-This repository defines the shared agent runtime, capabilities, and baseline engineering standards used across multiple downstream projects via Git submodules.
+This repository defines the shared agent runtime, capabilities, and baseline engineering
+standards used across multiple downstream projects via Git submodules.
 
-Your goal is to evolve this system safely without breaking downstream compatibility or increasing setup complexity.
+Your goal is to evolve this system safely without breaking downstream compatibility or
+increasing setup complexity.
 
 The system is optimized for minimal context injection, local LLM efficiency
 (Ollama-class models), deterministic bootstrap behavior, and clean separation
@@ -21,7 +24,7 @@ When modifying this repository, you must ensure:
 - downstream projects remain functional after `git submodule update`
 - bootstrap remains idempotent and non-destructive
 - shared Skills remain reusable across projects
-- shared Rules remain framework-agnostic and non-project-specific
+- shared Rules remain project-agnostic; they may encode standards for the shared substrate
 - no increase in default context overhead for local LLM usage
 
 Never introduce application-specific logic into this repository.
@@ -48,8 +51,12 @@ Skills define reusable agent capabilities (SOPs) across repositories.
 
 - must be self-contained
 - must not assume downstream project structure
+- must declare shared-substrate requirements
 - must not encode business logic
 - must follow OpenCode `SKILL.md` format
+- must use a lowercase kebab-case ID that matches its directory
+- must register new working-document artifacts in `agent-artifacts.md`
+- must not duplicate a rule; route to the owning rule through `rules.md`
 - must clearly define:
   - purpose
   - execution steps
@@ -58,7 +65,12 @@ Skills define reusable agent capabilities (SOPs) across repositories.
 
 ## 3.2 Constraints
 
-Skills are globally reusable and must remain stack-agnostic.
+Skills are substrate-aware and project-agnostic. They may rely on the tooling shipped by
+`agent-dev-env` and the services documented in `web-deploy-env/`, and must declare those
+requirements. They must not assume a downstream project's layout, script names, package or
+module names, schema, CI provider, deployment target, or domain vocabulary. Stack-specific
+commands may appear as labeled examples, not mandatory project commands. Project conventions
+belong in the project's `rules/`.
 
 ## 3.3 SKILL.md Template
 
@@ -83,7 +95,12 @@ description: <one-line description of what the skill does>
 - <completion conditions>
 ```
 
-Files must use YAML frontmatter with `name` and `description` keys, followed by exactly three sections: "What I do", "When to use me", and "Execution Rules". Section headers must be exact — no parenthetical variations.
+Files must use YAML frontmatter with `name` and `description` keys, followed by exactly
+three sections: "What I do", "When to use me", and "Execution Rules". Section headers must
+be exact — no parenthetical variations.
+
+`### Phase N: <name>` subsections are allowed only inside `Execution Rules` for sequential
+execution phases. No other H3 subsections; use bold lead-ins or lists elsewhere.
 
 ---
 
@@ -207,10 +224,10 @@ same shape so rules stay skimmable and cross-referenceable:
 * One blank line around headings, fenced code blocks, and lists; tables
   for enumerations of parallel facts.
 * Directive voice ("must", "never"), with the rationale kept short.
-* Generic and stack-agnostic: no project names, business logic, or
-  repository layouts. The sole exception is naming the two foundational
-  submodules, `agent-dev-env` and `web-deploy-env`, because every downstream
-  project builds on them.
+* Project-agnostic: no project names, business logic, or repository layouts;
+  stack standards for the shared substrate are allowed. The sole exception is
+  naming the two foundational submodules, `agent-dev-env` and `web-deploy-env`,
+  because every downstream project builds on them.
 * When a rule file is added, renamed, or gains a major section, update
   its line in `rules.md`.
 
@@ -274,7 +291,62 @@ Never report work as complete without running the checks that apply to the chang
 
 - shell scripts → `shellcheck -x`
 - TypeScript/JavaScript → linter and type checker (`tsc --noEmit`)
+- Markdown, skills, and rules → template, heading, link, and cross-reference checks
 - any language → its test suite and build step
 - dependencies → vulnerability audit
 
-Fix findings instead of suppressing them. If a check is unavailable in the current environment, say so explicitly and run the closest available alternative; never claim an unrun check passed.
+Fix findings instead of suppressing them. If a check is unavailable in the current environment,
+say so explicitly and run the closest available alternative; never claim an unrun check passed.
+
+---
+
+# 8. Change Lifecycle and Model Roles
+
+The operator-facing flow and skill handoffs are defined in the
+[README's Operator Workflow](../README.md#operator-workflow). Read that section before
+starting a change. This section defines the agent's obligations: follow that sequence, stop
+at every gate, enforce the reduced-flow criteria, use the model roles below, and require host
+verification before completion.
+
+The lifecycle skills follow one lifecycle. The full flow is the default; the reduced flow is
+the exception.
+
+## 8.1 Full Flow
+
+Follow the full-flow sequence and skill handoffs in
+[README §Full Flow](../README.md#full-flow). The agent must not skip a stage or start
+implementation before the operator approves the plan.
+
+## 8.2 Reduced Flow
+
+Use the reduced flow only when the operator confirms every eligibility criterion in
+[README §Reduced Flow](../README.md#reduced-flow). Re-check the criteria before design,
+implementation, and audit, and follow the sequence and promotion rule there.
+
+## 8.3 Operator Approval
+
+Follow [`operator-approval.md`](operator-approval.md); its gate rules are binding.
+
+## 8.4 Model Roles
+
+Select models by the role's characteristics, not a fixed ID, except where a skill names
+default critics (`review-council`). Those defaults are examples; substitution is explicit,
+recorded, and never silent.
+
+- **Primary reasoning:** deep multi-step reasoning and planning, strong repo understanding,
+  high SWE-bench Verified or equivalent agentic coding results, large context (200k+
+  preferred), reliable tool use. Used for design, review synthesis, audit, diagnosis, and
+  research synthesis.
+- **Code-optimized:** strong patch generation and tool use, high SWE-bench/agentic results,
+  large context (200k+ preferred; 64k minimum for small, localized changes), and enough speed
+  for iteration. Used for implementation and mechanical audit fixes. It must not be the
+  expensive primary reasoning model.
+- **Critics:** architecture, edge-case, and systemic lenses; deep reasoning and large context
+  (200k+ preferred); prefer different model families for diversity. Never use the primary
+  model as a critic.
+
+## 8.5 Host Verification
+
+Host verification is mandatory before completion. Follow the operator procedure in
+[README §Full Flow](../README.md#full-flow); the agent must provide the handoff package and
+must not declare the change complete while a required host check is `Failed`.

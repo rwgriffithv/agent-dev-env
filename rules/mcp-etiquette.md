@@ -1,6 +1,6 @@
 # MCP Etiquette & Tool Usage Guidelines
 
-This document defines how to efficiently use MCP tools (memory, search, web-fetch, playwright).
+This document defines how to efficiently use MCP tools (search, web-fetch, playwright).
 
 MCP tools are expensive external system calls. Skills are the preferred
 abstraction layer; every call must be purposeful, minimal in scope, and
@@ -24,13 +24,15 @@ Skills are the primary orchestration layer over MCP tools.
 
 ---
 
-## 1.2 Local State (Preferred fallback)
+## 1.2 Local Documentation (Preferred fallback)
 
-- `memory`
+- `docs/` and `docs/tmp/`
 
 Use when:
-- required information already exists in system memory or database
+- the information belongs to the project and should already be documented
 - continuing prior work
+
+Prefer the source of truth over a summary.
 
 ---
 
@@ -78,11 +80,12 @@ Do NOT use for speculation.
 When information is missing:
 
 1. Check if a relevant **Skill** exists → use it if available
-2. Use web search (`websearch`) for precise discovery if needed
-3. Select a single authoritative URL
-4. Use `web-fetch` on that URL
-5. Extract only required information
-6. Proceed with implementation
+2. Check `docs/` and `docs/tmp/` for the answer
+3. Use web search (`websearch`) for precise discovery if needed
+4. Select a single authoritative URL
+5. Use `web-fetch` on that URL
+6. Extract only required information
+7. Proceed with implementation
 
 Do not skip directly to raw tool usage when Skills exist.
 

@@ -48,9 +48,10 @@ in `/tmp`, and do not use the repository tree as scratch space.
   artifacts, and large tool output in `/tmp/opencode/`.
 - The image creates the directory for the runtime user; it is container-local
   and discarded when the container is rebuilt.
-- Never reference a `/tmp/opencode/` path from committed code, documentation,
-  or a plan. If another session, a later build, or the user must read it, it
-  belongs in the workspace instead.
+- Never reference a specific file or subdirectory under `/tmp/opencode/` from committed
+  code, documentation, or a plan; naming the scratch directory itself is allowed. If another
+  session, a later build, or the user must read a specific artifact, it belongs in the
+  workspace instead.
 - Keep the working tree clean: no untracked probe scripts, fixtures, or logs in
   the repository root.
 
@@ -63,13 +64,19 @@ in `/tmp`, and do not use the repository tree as scratch space.
 - `docs/tmp/` lives in the workspace, so these documents persist across
   devcontainer launches and rebuilds. Projects gitignore it; treat it as local
   working material, not published documentation.
-- The skill that creates the document owns its exact filename and template:
+- The skill that creates the document owns its exact filename and template. This table
+  delegates to the owner; follow the skill:
 
-| Skill | Artifact |
+| Artifact | Owner |
 |---|---|
-| `architect-feature` | `docs/tmp/PLAN-<title>.md` |
-| `audit-code-quality` | `docs/tmp/YYYY-MM-DD-audit-report.md` |
-| `debug-failure-log` | `docs/tmp/YYYY-MM-DD-<issue-summary>-post-mortem.md` |
+| Plan | [`design-change`](../skills/design-change/SKILL.md) |
+| Audit report | [`audit-change`](../skills/audit-change/SKILL.md) |
+| Post-mortem | [`diagnose-failure`](../skills/diagnose-failure/SKILL.md) |
+| Research note | [`web-research`](../skills/web-research/SKILL.md) |
+
+`review-council` and `implement-change` work from the existing plan; see their skills for how
+they record decisions and implementation status. Neither creates a new artifact. Other
+persisted notes use `docs/tmp/` or another gitignored directory, preferring `docs/tmp/`.
 
 - Permanent documentation (architecture, decisions, reference) does not belong
   in `docs/tmp/`. Follow `documentation-standards.md` and the project's own

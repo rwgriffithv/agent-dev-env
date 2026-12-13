@@ -179,7 +179,8 @@ To use Ollama:
 
    The shared config already defines the Ollama provider endpoint, so you only add the model you pulled.
 
-See [`skills/local-ollama/SKILL.md`](skills/local-ollama/SKILL.md) for the full agent recipe and guardrails. Ollama has no authentication: never expose port `11434` publicly.
+See [`skills/local-ollama/SKILL.md`](skills/local-ollama/SKILL.md) for the agent-specific
+guardrails. Ollama has no authentication: never expose port `11434` publicly.
 
 ---
 
@@ -248,16 +249,84 @@ This gives the agent repository-specific context without modifying the shared to
 
 # Skills
 
-The `skills/` directory contains reusable capabilities that are intended to work across many repositories.
+The `skills/` directory contains reusable capabilities shared across repositories. Skills
+are substrate-aware: they may rely on the tooling in `agent-dev-env` and services documented
+in `web-deploy-env`, but project-specific conventions belong in the project's `rules/`.
 
-Examples include:
+The operator-gated flow in [Operator Workflow](#operator-workflow) applies to the core
+lifecycle skills: `design-change`, `review-council`, `implement-change`, and `audit-change`.
+Supporting skills are used within a stage or independently. Agent obligations and model roles
+are in [`rules/meta-engineering.md`](rules/meta-engineering.md) §8.
 
-* researching APIs or libraries
-* scaffolding new features
-* performing dependency updates
-* running Playwright-based UI verification
+Supporting skills: [`explore-code`](skills/explore-code/SKILL.md),
+[`web-research`](skills/web-research/SKILL.md),
+[`diagnose-failure`](skills/diagnose-failure/SKILL.md),
+[`verify-ui`](skills/verify-ui/SKILL.md),
+[`update-dependencies`](skills/update-dependencies/SKILL.md), and
+[`local-ollama`](skills/local-ollama/SKILL.md).
 
-Unlike rules, skills are generally shared between projects rather than customized per repository.
+---
+
+# Operator Workflow
+
+This is the operator-facing procedure for the skill lifecycle. The agent's obligations and
+model roles are in [`rules/meta-engineering.md`](rules/meta-engineering.md) §8; approval
+recording is in [`rules/operator-approval.md`](rules/operator-approval.md); working artifact
+locations are in [`rules/agent-artifacts.md`](rules/agent-artifacts.md). The agent can carry
+work between stages in a session, but it must stop at every gate. There is no fully
+automated design-to-audit pipeline.
+
+## Full Flow
+
+The full flow is the default. The sequence is
+[`design-change`](skills/design-change/SKILL.md),
+[`review-council`](skills/review-council/SKILL.md) for complex changes, operator approval,
+[`implement-change`](skills/implement-change/SKILL.md),
+[`audit-change`](skills/audit-change/SKILL.md), and host verification. Each stage hands its
+artifact to the next: the plan is reviewed and approved, then implemented, then audited,
+then verified on the host.
+
+As the operator:
+
+1. Review the plan from `design-change`; for a complex change, review the synthesized plan
+   after `review-council` and resolve contested choices.
+2. Answer every required item in `Operator Approval Required` using
+   [`rules/operator-approval.md`](rules/operator-approval.md).
+3. Review the handoff from `implement-change`; stop if scope or design drifted.
+4. Review the audit report from `audit-change` and dispose of findings per that skill.
+5. Run the host verification using `implement-change`'s handoff; record the result per
+   `audit-change`.
+6. Approve the commit when ready.
+
+## Reduced Flow
+
+Use the reduced flow only when all of these hold:
+
+- one logical change with a small, localized diff, typically one or two files;
+- no public API, schema, auth or security, deployment, infrastructure, dependency, migration,
+  or cross-service change;
+- no material design trade-off; the change is obvious and reversible;
+- existing checks cover the behavior and no new test harness is needed;
+- requirements are clear;
+- you confirm the task is lightweight.
+
+The sequence is `design-change`, operator approval, `implement-change`, one `audit-change`
+pass, and host verification. It skips `review-council`; each stage still hands its artifact
+to the next.
+
+As the operator:
+
+1. Review the lightweight plan from `design-change`; it records the reduced-flow decision
+   and keeps the approval gate.
+2. Answer the approval items and confirm the reduced flow is still appropriate.
+3. Review the handoff from `implement-change`; stop if the diff outgrows the reduced flow.
+4. Review the single audit pass per `audit-change`; decide whether to run another pass or
+   promote to the full flow.
+5. Run the host verification as in the full flow.
+6. Approve the commit when ready.
+
+If the change outgrows these criteria, or `audit-change` reports a High/Medium/Low or
+structural finding, stop and decide whether to run another pass or promote.
 
 ---
 

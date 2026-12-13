@@ -1,0 +1,79 @@
+---
+name: design-change
+description: Design a change and produce an operator-approved blueprint before implementation.
+---
+
+## What I do
+- Frame the problem, goals, non-goals, acceptance criteria, and constraints.
+- Research existing patterns and external unknowns only when they affect the design.
+- Compare at least two viable options with trade-offs and select one.
+- Map affected files, data and API changes, risks, validation, rollback, and host verification.
+- Write the working blueprint in `docs/tmp/PLAN-<title>.md` with an `Operator Approval Required`
+  section.
+- Stop for operator approval; hand complex plans to `review-council`.
+
+## When to use me
+Use before a feature, refactor, migration, or infrastructure change that needs a design
+decision and an approved blueprint. Do not use for trivial edits or when an approved plan
+already exists.
+
+## Execution Rules
+
+### Phase 1: Frame and Research
+- **Input:** restate the problem, goals, non-goals, acceptance criteria, and constraints.
+- **Ambiguity:** if requirements are contradictory, incomplete, or unclear, apply
+  `operator-approval.md` before designing.
+- **Approval triggers:** apply `operator-approval.md` when a design choice is controversial,
+  structure or ownership is unclear, or the change touches a high-impact boundary.
+- **Rule routing:** start from `agent-dev-env/rules/rules.md`; load only the rules the
+  routing policy selects for the task type and scope. List the selected rules in the plan.
+- **Research:** use `explore-code` when existing patterns or boundaries matter. Use
+  `web-research` only for external APIs, versions, or unknowns that change the design.
+- **Substrate:** the shared rule router and the `docs/tmp/` plan; name any shared tooling,
+  services, or project rules the change depends on.
+
+### Phase 2: Compare Options
+- **Options:** for any non-trivial change, present at least two viable approaches with
+  trade-offs, cost, risk, and reversibility.
+- **YAGNI:** remove speculative mechanisms; prefer the smallest design that meets the
+  acceptance criteria.
+- **Decision:** select one option and record why the alternatives were rejected.
+- **Lightweight mode:** use the short plan only when every reduced-flow criterion in
+  `agent-dev-env/rules/meta-engineering.md` §8.2 holds. Skip the full option analysis and
+  `review-council`; record the reduced-flow decision in the blueprint. If any criterion
+  fails, use the full flow.
+
+### Phase 3: Write the Blueprint
+- **Path:** `docs/tmp/PLAN-<title>.md`; this is working material, not published documentation.
+- **Required sections:** context; goals and non-goals; acceptance criteria; options;
+  decision; file map; data and API changes; risks; validation plan; rollback; host
+  verification; rules applied; `Operator Approval Required`.
+- **File map:** use relevant source paths; never assume a framework layout such as `app/`.
+- **Host verification:** when the change affects deployment, runtime configuration,
+  containers, services, or behavior not observable in the dev environment, define the
+  prerequisites, build/deploy/run commands, expected results, rollback, and environment
+  differences. Mark it not applicable with a reason otherwise.
+- **Approval record:** apply `operator-approval.md`; record every item needing direction with
+  options, recommendation, impact, and `Pending` status.
+- **Model role:** use the primary reasoning model; prefer deep reasoning and large context
+  (200k+).
+
+### Phase 4: Approve and Hand Off
+- **Complex changes:** hand the blueprint to `review-council` for adversarial review. The
+  final approval gate is after `review-council` synthesis.
+- **Simple changes:** present the blueprint for operator approval before implementation.
+- **Stop:** do not write implementation code before the operator approves the plan.
+- **Durable record:** after approval, summarize accepted decisions in the project's
+  documentation layout per `documentation-standards.md`. Not every change needs a permanent
+  record: update an existing design document when one covers the area, and create a new one
+  only when the decision needs a permanent reference. Use a stable kebab-case filename
+  without a date prefix and put the date in the header. Link durable source paths, not the
+  working blueprint in `docs/tmp/`.
+
+**Validation and completion**
+- The blueprint contains every required section and lists the selected rules.
+- At least two options were compared, or the reduced-flow criteria are met.
+- Every required approval item has a status and an operator answer, or is explicitly deferred.
+- The host-verification plan is present or marked not applicable.
+- No implementation code was written.
+- The blueprint is handed to `review-council` or presented for approval.

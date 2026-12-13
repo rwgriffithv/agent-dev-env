@@ -102,8 +102,9 @@ The shared rules directory contains:
 | `git-workflow.md` | Branch, commit, ignore-pattern, and review conventions |
 | `go-standards.md` | Go backend services: stdlib-first, explicit error wrapping, context propagation, dependency injection, package design, concurrency and shutdown, table-driven tests |
 | `mcp-etiquette.md` | Using MCP tools and external tool servers |
-| `meta-engineering.md` | Maintaining the toolkit: rule-system architecture and rule-file format; Skills requirements and `SKILL.md` template; OpenCode integration, bootstrap safety, and verification |
+| `meta-engineering.md` | Maintaining the toolkit: rule-system architecture and rule-file format; Skills requirements and `SKILL.md` template; change lifecycle, operator approval, and model roles; OpenCode integration, bootstrap safety, and verification |
 | `migration-standards.md` | Migrations as temporary tooling outside the application lifecycle: never in app code, scripts, or containers; the parent project owns migration tooling |
+| `operator-approval.md` | Operator approval gates: stop conditions, question format, approval records, and statuses for design, review, implementation, and audit |
 | `scripting-standards.md` | Shell scripts: strict mode, ShellCheck, idempotency, safety guards |
 | `seeding-standards.md` | General service initialization: schema/settings self-init, initial content/accounts, idempotency, one-shot jobs, credentials, failure semantics, no migration, storage, testing |
 | `simplicity-standards.md` | Simplicity and lifecycle: match guarantees to teardown, best-effort operations, one owner per cleanup, dead code and compatibility shims, speculative machinery, defensive-check boundaries |

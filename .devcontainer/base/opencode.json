@@ -42,14 +42,6 @@
           "mcp-server-fetch-typescript@0.1.1"
         ]
       },
-      "memory": {
-        "type": "local",
-        "command": [
-          "npx",
-          "-y",
-          "@modelcontextprotocol/server-memory@2.2.2"
-        ]
-      },
       "playwright": {
         "type": "local",
         "command": [
