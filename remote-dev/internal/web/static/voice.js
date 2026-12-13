@@ -176,11 +176,15 @@
   var voiceResolutionAttempts = 0;
   var takeoverPaused = false;
 
+  // Shared title hint. The Buffer toggle owns the buffering explanation; this
+  // only names the words that submit.
+  var SEND_HINT = 'say enter, send, or submit to send';
+
   function updateUi() {
     toggle.setAttribute('aria-pressed', enabled ? 'true' : 'false');
     var title = canSpeak && preferredVoice
-      ? 'Dictate into the terminal; read replies with an on-device voice'
-      : 'Dictate into the terminal';
+      ? 'Dictate or read replies with an on-device voice; ' + SEND_HINT
+      : 'Dictate into the terminal; ' + SEND_HINT;
     if (enabled) {
       if (takeoverPaused) {
         title = 'Voice paused: another device took over';
@@ -190,13 +194,14 @@
             (dictationNote || 'dictation is unavailable in this browser')
           : (dictationNote || 'Voice is on');
       } else if (!canSpeak) {
-        title = 'Voice on: dictating into the terminal';
+        title = 'Voice on: dictating; ' + SEND_HINT;
       } else if (!preferredVoice) {
         title = 'Voice on: dictating; reading needs an on-device voice';
       } else if (upstreamState === 'waiting') {
         title = 'Voice on; waiting for the OpenCode service';
       } else {
-        title = 'Voice on: dictate, or tap to stop';
+        title = 'Voice on: each segment is sent or buffered; ' + SEND_HINT +
+          '; tap to stop';
       }
     }
     toggle.title = title;

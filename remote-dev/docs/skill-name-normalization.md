@@ -3,8 +3,10 @@
 This note is the maintainer-facing design record for the dictation feature that
 rewrites spoken skill names to OpenCode's exact registered IDs. The component
 [README](../README.md) owns the user-facing behavior, examples, and
-troubleshooting. This document owns the detection, catalog, matching, and
-refresh mechanics that the README deliberately does not restate.
+troubleshooting. [Voice dictation internals](voice-dictation.md) owns the
+segment pipeline, action contract, and buffer lifetimes. This document owns the
+detection, catalog, matching, and refresh mechanics that those records
+deliberately do not restate.
 
 ## Why it exists
 
@@ -19,8 +21,10 @@ design change skill  ->  design-change skill
 review council skill ->  review-council skill
 ```
 
-The rewrite runs after spoken-punctuation conversion and before PTY/Buffer
-routing, so it composes with submit commands; the [README](../README.md) owns the
+The rewrite runs inside the dictation pipeline after sanitization and spoken
+punctuation conversion, before routing to the PTY or Buffer, so it composes with
+trailing submit commands; see [voice dictation internals](voice-dictation.md)
+for the pipeline and action contract, and the [README](../README.md) for the
 user-facing example table.
 
 ## Scope gate: is this the OpenCode TUI?
@@ -62,11 +66,13 @@ comparing all three flags. The gate fails closed:
 - Normalization requires `paneOpenCode && paneAlternate`, so a stale command on
   a shell prompt cannot arm it.
 
-The browser reset is deliberate: PTY dictation sends Enter immediately, so a
-stale gate could submit rewritten text to a shell. A failed tab action leaves
-the gate false until the next pane transition, a successful re-select, or a
-reconnect; the consequence is missed normalization, never rewritten input on an
-unconfirmed pane.
+The browser reset is deliberate: a Buffer-off dictation segment is typed into
+the PTY without Enter, and a submit command can execute it, so a stale gate
+could rewrite text that is about to reach a shell. Buffer-on text stays visible
+and reviewable before it is sent. A failed tab action leaves the gate false
+until the next pane transition, a successful re-select, or a reconnect; the
+consequence is missed normalization, never rewritten input on an unconfirmed
+pane.
 
 ## Catalog contract
 
@@ -123,10 +129,11 @@ that is a documented limitation unless pane-cwd scoping is added later.
 (treated as a failed refresh), `[]` for a valid empty catalog, and otherwise an
 array of string IDs. It never throws for JSON-shaped input.
 
-`dictationAction` takes an optional sixth argument
+`dictationAction` receives the catalog through an optional sixth argument
 `{opencode: boolean, skills: string[]}`. A missing or malformed options object
-is `{opencode:false}`; a non-array `skills` is empty. Five-argument callers keep
-the previous behavior exactly.
+is `{opencode:false}`; a non-array `skills` is empty. The normalizer runs only
+when `opencode` is true and the formatted text is not empty; the action contract
+itself is owned by [voice dictation internals](voice-dictation.md).
 
 ## Browser refresh lifecycle
 
@@ -162,6 +169,6 @@ the previous behavior exactly.
 
 Coverage: `go test ./...` covers the pane parser, publisher transitions,
 OpenCode client, and catalog route; `node --test internal/web/testdata/*.test.js`
-covers the normalizer, payload parser, and PTY/Buffer composition. Browser
-lifecycle and speech behavior remain host-verified because the repository has no
-DOM/WebSocket fixture.
+covers the normalizer, payload parser, and its composition with the dictation
+pipeline. Browser lifecycle and speech behavior remain host-verified because
+the repository has no DOM/WebSocket fixture.

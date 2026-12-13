@@ -29,39 +29,21 @@ test('sanitizeTranscript neutralizes controls and strips ANSI sequences', () => 
   assert.equal(logic.sanitizeTranscript('你好 😀'), '你好 😀');
 });
 
-test('dictationJoiner adds exactly one separator only when needed', () => {
-  assert.equal(logic.dictationJoiner('', 'world'), '');
-  assert.equal(logic.dictationJoiner('Hello', ''), '');
-  assert.equal(logic.dictationJoiner('   ', 'world'), '');
-  assert.equal(logic.dictationJoiner('Hello', '   world'), '');
-  assert.equal(logic.dictationJoiner('Hello ', 'world'), '');
-  assert.equal(logic.dictationJoiner('Hello', 'world'), ' ');
-  assert.equal(logic.dictationJoiner('Hello.', 'world'), ' ');
-  assert.equal(logic.dictationJoiner('Hello', '.'), '');
-  assert.equal(logic.dictationJoiner('Hello', ','), '');
-  assert.equal(logic.dictationJoiner('Hello', ')'), '');
-  assert.equal(logic.dictationJoiner('Hello', '。'), '');
-  assert.equal(logic.dictationJoiner('Hello (', 'world'), '');
-  assert.equal(logic.dictationJoiner('Hello', 'world)'), ' ');
-  assert.equal(logic.dictationJoiner('你好', '世界'), ' ');
-  assert.equal(logic.dictationJoiner('Hello', '😀'), ' ');
-});
-
-test('dictationAction sanitizes and routes empty, PTY, and buffer input', () => {
+test('dictationAction sanitizes and routes empty, emitted, and buffered input', () => {
   assert.deepEqual(shape(logic.dictationAction('\u0003', '', false, 8000)), {
     action: 'none'
   });
   assert.deepEqual(shape(logic.dictationAction('hello', '', false, 8000)), {
-    action: 'pty',
-    text: 'hello'
+    action: 'emit',
+    text: 'hello '
   });
   assert.deepEqual(
     shape(logic.dictationAction('\u001b[31mred\u001b[0m', '', false, 8000)),
-    { action: 'pty', text: 'red' }
+    { action: 'emit', text: 'red ' }
   );
   assert.deepEqual(
     shape(logic.dictationAction('\u001b]10;rgb:e6e6/e6e6/e6e6\u001b\\hello', '', true, 8000)),
-    { action: 'buffer', data: 'hello' }
+    { action: 'buffer', data: 'hello ' }
   );
   assert.deepEqual(
     shape(logic.dictationAction('\u001b]10;rgb:e6e6/e6e6/e6e6\u001b\\', '', true, 8000)),
@@ -69,32 +51,124 @@ test('dictationAction sanitizes and routes empty, PTY, and buffer input', () => 
   );
   assert.deepEqual(shape(logic.dictationAction('world', 'Hello', true, 8000)), {
     action: 'buffer',
-    data: ' world'
+    data: ' world '
   });
   assert.deepEqual(shape(logic.dictationAction('Hello', '', true, 8000)), {
     action: 'buffer',
-    data: 'Hello'
-  });
-  assert.deepEqual(shape(logic.dictationAction('.', 'Hello', true, 8000)), {
-    action: 'buffer',
-    data: '.'
+    data: 'Hello '
   });
   assert.deepEqual(shape(logic.dictationAction('world', 'Hello ', true, 8000)), {
     action: 'buffer',
-    data: 'world'
+    data: 'world '
+  });
+  assert.deepEqual(shape(logic.dictationAction('world', 'Hello\n', true, 8000)), {
+    action: 'buffer',
+    data: 'world '
   });
 });
 
-test('dictationAction refuses a segment that only has separator room', () => {
-  const full = 'x'.repeat(7999);
-  assert.deepEqual(shape(logic.dictationAction('y', full, true, 8000)), {
+test('dictationAction ignores current and maxChars when Buffer is off', () => {
+  assert.deepEqual(shape(logic.dictationAction('hello', 'x'.repeat(9000), false, 1)), {
+    action: 'emit',
+    text: 'hello '
+  });
+  assert.deepEqual(shape(logic.dictationAction('list files enter', 'x'.repeat(9000), false, 1)), {
+    action: 'submit',
+    target: 'pty',
+    text: 'list files'
+  });
+});
+
+test('the removed dictation helpers and actions are gone', () => {
+  assert.equal(logic.dictationJoiner, undefined);
+  const allowed = new Set(['none', 'emit', 'buffer', 'submit', 'limit']);
+  const cases = [
+    ['', '', false, 8000],
+    ['hello', '', false, 8000],
+    ['hello', 'Hello.', true, 8000],
+    ['list files enter', 'Hello.', true, 8000],
+    ['period', 'Hello.', true, 8000],
+    ['return', 'Hello.', false, 8000],
+    ['x'.repeat(9000), 'x'.repeat(7999), true, 8000],
+    ['hello', 'x'.repeat(7999), true, 8000]
+  ];
+  for (const [segment, current, fullBuffer, maxChars] of cases) {
+    const decision = logic.dictationAction(segment, current, fullBuffer, maxChars, 'en-US');
+    assert.ok(allowed.has(decision.action), decision.action);
+    if (decision.action === 'submit') {
+      assert.ok(decision.target === 'pty' || decision.target === 'buffer');
+      assert.equal(decision.target === 'buffer', fullBuffer);
+    }
+    if (decision.action === 'limit') {
+      assert.equal(fullBuffer, true);
+    }
+  }
+});
+
+test('dictationAction refuses a Buffer segment that would overflow the cap', () => {
+  const cap = 20;
+  // An empty buffer accepts the segment plus its trailing space.
+  assert.deepEqual(shape(logic.dictationAction('hello', '', true, cap)), {
+    action: 'buffer',
+    data: 'hello '
+  });
+  // A non-whitespace boundary adds one leading space to the append.
+  assert.deepEqual(shape(logic.dictationAction('hello', 'x'.repeat(14), true, cap)), {
     action: 'limit'
   });
-  const almost = 'x'.repeat(7998);
-  assert.deepEqual(shape(logic.dictationAction('y', almost, true, 8000)), {
+  // Exactly fills the cap; one more code point would be refused.
+  assert.deepEqual(shape(logic.dictationAction('hello', 'x'.repeat(13), true, cap)), {
     action: 'buffer',
-    data: ' y'
+    data: ' hello '
   });
+  assert.deepEqual(shape(logic.dictationAction('\u{1F600}', 'x'.repeat(17), true, cap)), {
+    action: 'buffer',
+    data: ' \u{1F600} '
+  });
+  assert.deepEqual(shape(logic.dictationAction('\u{1F600}', 'x'.repeat(18), true, cap)), {
+    action: 'limit'
+  });
+  // Submit text shares the same cap.
+  assert.deepEqual(shape(logic.dictationAction('hello enter', 'x'.repeat(14), true, cap)), {
+    action: 'submit',
+    target: 'buffer',
+    text: ' hello'
+  });
+  assert.deepEqual(shape(logic.dictationAction('hello enter', 'x'.repeat(15), true, cap)), {
+    action: 'limit',
+    submit: true
+  });
+  // A bare submit needs no room and always flushes.
+  assert.deepEqual(shape(logic.dictationAction('enter', 'x'.repeat(20), true, cap)), {
+    action: 'submit',
+    target: 'buffer',
+    text: ''
+  });
+});
+
+test('Buffer-on decisions compose with bufferEdit at the same cap', () => {
+  const cap = 20;
+  const cases = [
+    ['hello', ''],
+    ['hello', 'x'.repeat(13)],
+    ['\u{1F600}', 'x'.repeat(17)]
+  ];
+  for (const [transcript, current] of cases) {
+    const decision = logic.dictationAction(transcript, current, true, cap);
+    assert.equal(decision.action, 'buffer', transcript);
+    const result = logic.bufferEdit(
+      { text: current, cursor: current.length, kill: '' },
+      decision.data,
+      cap
+    );
+    assert.equal(result.action, 'none', transcript);
+    assert.equal(result.text, current + decision.data);
+    assert.ok(logic.bufferLength(result.text) <= cap);
+  }
+  assert.equal(
+    logic.bufferLength('x'.repeat(13) + logic.dictationAction('hello', 'x'.repeat(13), true, cap).data),
+    cap
+  );
 });
 
 test('punctuateTranscript converts English terminal commands', () => {
@@ -153,88 +227,45 @@ test('punctuateTranscript leaves ordinary prose and non-English text unchanged',
   assert.equal(logic.punctuateTranscript('I studied the period', 'en-US'), 'I studied the.');
 });
 
-test('dictationAction applies spoken punctuation before routing and cap checks', () => {
+test('dictationAction applies spoken punctuation before spacing and routing', () => {
   assert.deepEqual(shape(logic.dictationAction('hello period', '', false, 8000, 'en-US')), {
-    action: 'pty',
-    text: 'hello.'
+    action: 'emit',
+    text: 'hello. '
   });
   assert.deepEqual(shape(logic.dictationAction('period', '', false, 8000, 'en-US')), {
-    action: 'pty',
-    text: '.'
+    action: 'emit',
+    text: '. '
   });
   assert.deepEqual(shape(logic.dictationAction('\u0003', '', false, 8000, 'en-US')), {
     action: 'none'
   });
   assert.deepEqual(shape(logic.dictationAction('world comma', 'Hello', true, 8000, 'en-US')), {
     action: 'buffer',
-    data: ' world,'
+    data: ' world, '
   });
   assert.deepEqual(shape(logic.dictationAction('world period', 'Hello.', true, 8000, 'en-US')), {
     action: 'buffer',
-    data: ' world.'
+    data: ' world. '
   });
   assert.deepEqual(shape(logic.dictationAction('world period', 'Hello', true, 8000, 'de-DE')), {
     action: 'buffer',
-    data: ' world period'
+    data: ' world period '
   });
 
+  // A standalone spoken mark is ordinary text in the simple rule: it gets a
+  // boundary space and a trailing space, even after existing text.
   assert.deepEqual(shape(logic.dictationAction('period', 'Hello', true, 8000, 'en-US')), {
     action: 'buffer',
-    data: '.'
+    data: ' . '
   });
-  assert.deepEqual(shape(logic.dictationAction('period', 'Hello.', true, 8000, 'en-US')), {
-    action: 'none'
-  });
-  assert.deepEqual(shape(logic.dictationAction('period', 'Hello,', true, 8000, 'en-US')), {
-    action: 'replace',
-    value: 'Hello.'
-  });
-  assert.deepEqual(shape(logic.dictationAction('comma', 'Hello;', true, 8000, 'en-US')), {
-    action: 'replace',
-    value: 'Hello,'
-  });
-  assert.deepEqual(shape(logic.dictationAction('period', 'Hello,;', true, 8000, 'en-US')), {
-    action: 'replace',
-    value: 'Hello.'
-  });
-  assert.deepEqual(shape(logic.dictationAction('period', 'Hello ', true, 8000, 'en-US')), {
-    action: 'replace',
-    value: 'Hello.'
-  });
-  assert.deepEqual(shape(logic.dictationAction('period', 'Hello. ', true, 8000, 'en-US')), {
-    action: 'none'
-  });
-
-  const exact = 'x'.repeat(7997);
-  assert.deepEqual(shape(logic.dictationAction('y period', exact, true, 8000, 'en-US')), {
+  assert.deepEqual(shape(logic.dictationAction('period', '', true, 8000, 'en-US')), {
     action: 'buffer',
-    data: ' y.'
+    data: '. '
   });
-
-  const near = 'x'.repeat(7998);
-  assert.deepEqual(shape(logic.dictationAction('y period', near, true, 8000, 'en-US')), {
+  // Within one segment, existing sentence punctuation is still not doubled.
+  assert.deepEqual(shape(logic.dictationAction('hello period', 'Hello.', true, 8000, 'en-US')), {
     action: 'buffer',
-    data: ' y.'
-  });
-
-  const separatorOnly = 'x'.repeat(7999);
-  assert.deepEqual(
-    shape(logic.dictationAction('y period', separatorOnly, true, 8000, 'en-US')),
-    { action: 'limit' }
-  );
-});
-
-test('dictationAction handles a punctuation-only tail at the cap', () => {
-  const almost = 'x'.repeat(7999);
-  assert.deepEqual(shape(logic.dictationAction('period', almost, true, 8000, 'en-US')), {
-    action: 'buffer',
-    data: '.'
-  });
-
-  const full = 'x'.repeat(8000);
-  assert.deepEqual(shape(logic.dictationAction('period', full, true, 8000, 'en-US')), {
-    action: 'buffer',
-    data: '.'
+    data: ' hello. '
   });
 });
 
@@ -599,46 +630,68 @@ test('chooseVoice never falls back to a remote voice', () => {
   assert.equal(logic.chooseVoice(null, 'en-US'), null);
 });
 
-test('dictationAction treats enter/send/submit as end-of-segment submit commands', () => {
+test('dictationAction treats enter/send/submit as trailing submit commands', () => {
   const cases = [
     ['enter', ''],
     ['send', ''],
     ['submit', ''],
     ['Enter.', ''],
     ['Send!', ''],
+    ['Send...', ''],
+    ['SUBMIT', ''],
     ['Submit.', ''],
     ['list files enter', 'list files'],
     ['list files send', 'list files'],
     ['list files submit', 'list files'],
-    ['run the tests, send', 'run the tests,']
+    ['run the tests, send', 'run the tests,'],
+    ['enter enter', 'enter']
   ];
   for (const [transcript, text] of cases) {
     assert.deepEqual(shape(logic.dictationAction(transcript, '', false, 8000, 'en-US')), {
-      action: 'pty',
+      action: 'submit',
+      target: 'pty',
       text
     }, transcript);
   }
   // Not at the end: the word is ordinary prose.
   assert.deepEqual(shape(logic.dictationAction('please enter the value', '', false, 8000, 'en-US')), {
-    action: 'pty',
-    text: 'please enter the value'
+    action: 'emit',
+    text: 'please enter the value '
   });
-  // Buffer mode only accepts a whole-segment command; inline words are text.
-  assert.deepEqual(shape(logic.dictationAction('list files enter', 'hello', true, 8000, 'en-US')), {
+  // `return` is ordinary text, never a submit word.
+  assert.deepEqual(shape(logic.dictationAction('return', '', false, 8000, 'en-US')), {
+    action: 'emit',
+    text: 'return '
+  });
+  assert.deepEqual(shape(logic.dictationAction('please return the book', '', true, 8000, 'en-US')), {
     action: 'buffer',
-    data: ' list files enter'
+    data: 'please return the book '
+  });
+  // Buffer mode accepts a trailing command too and submits the whole box.
+  assert.deepEqual(shape(logic.dictationAction('list files enter', 'hello', true, 8000, 'en-US')), {
+    action: 'submit',
+    target: 'buffer',
+    text: ' list files'
   });
   assert.deepEqual(shape(logic.dictationAction('enter', 'hello', true, 8000, 'en-US')), {
-    action: 'pty',
+    action: 'submit',
+    target: 'buffer',
     text: ''
   });
   assert.deepEqual(shape(logic.dictationAction('submit', '', true, 8000, 'en-US')), {
-    action: 'pty',
+    action: 'submit',
+    target: 'buffer',
     text: ''
   });
   // Punctuation after the stripped command is still converted.
   assert.deepEqual(shape(logic.dictationAction('hello period send', '', false, 8000, 'en-US')), {
-    action: 'pty',
+    action: 'submit',
+    target: 'pty',
+    text: 'hello.'
+  });
+  assert.deepEqual(shape(logic.dictationAction('hello period send', '', true, 8000, 'en-US')), {
+    action: 'submit',
+    target: 'buffer',
     text: 'hello.'
   });
 });
@@ -765,39 +818,39 @@ test('normalizeSkillNames is idempotent, order-stable, and non-mutating', () => 
 test('dictationAction gates skill normalization on the OpenCode context', () => {
   const context = { opencode: true, skills: ['design-change', 'review-council'] };
   assert.deepEqual(shape(logic.dictationAction('design change skill', '', false, 8000, 'en-US', context)), {
-    action: 'pty', text: 'design-change skill'
+    action: 'emit', text: 'design-change skill '
   });
   assert.deepEqual(shape(logic.dictationAction('design change skill', '', true, 8000, 'en-US', context)), {
-    action: 'buffer', data: 'design-change skill'
+    action: 'buffer', data: 'design-change skill '
   });
   assert.deepEqual(shape(logic.dictationAction('design change skill', '', false, 8000, 'en-US',
     { opencode: false, skills: context.skills })), {
-    action: 'pty', text: 'design change skill'
+    action: 'emit', text: 'design change skill '
   });
   assert.deepEqual(shape(logic.dictationAction('design change skill', '', false, 8000, 'en-US')), {
-    action: 'pty', text: 'design change skill'
+    action: 'emit', text: 'design change skill '
   });
   assert.deepEqual(shape(logic.dictationAction('design change skill', '', false, 8000, 'en-US', null)), {
-    action: 'pty', text: 'design change skill'
+    action: 'emit', text: 'design change skill '
   });
   assert.deepEqual(shape(logic.dictationAction('design change skill', '', false, 8000, 'en-US',
     { opencode: true, skills: 'nope' })), {
-    action: 'pty', text: 'design change skill'
+    action: 'emit', text: 'design change skill '
   });
 });
 
 test('dictationAction composes normalization with punctuation and submit commands', () => {
   const context = { opencode: true, skills: ['design-change', 'review-council'] };
   assert.deepEqual(shape(logic.dictationAction('design change skill period', '', false, 8000, 'en-US', context)), {
-    action: 'pty', text: 'design-change skill.'
+    action: 'emit', text: 'design-change skill. '
   });
   assert.deepEqual(shape(logic.dictationAction('design change skill enter', '', false, 8000, 'en-US', context)), {
-    action: 'pty', text: 'design-change skill'
+    action: 'submit', target: 'pty', text: 'design-change skill'
   });
   assert.deepEqual(shape(logic.dictationAction('design change skill enter', '', true, 8000, 'en-US', context)), {
-    action: 'buffer', data: 'design-change skill enter'
+    action: 'submit', target: 'buffer', text: 'design-change skill'
   });
   assert.deepEqual(shape(logic.dictationAction('review council skill', '', true, 8000, 'en-US', context)), {
-    action: 'buffer', data: 'review-council skill'
+    action: 'buffer', data: 'review-council skill '
   });
 });

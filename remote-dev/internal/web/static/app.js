@@ -819,8 +819,8 @@
         }
         applyBufferResult(result);
         renderBufferView();
-        if (frames.enter) {
-          sendRaw('\r');
+        if (frames.enter && !sendRaw('\r')) {
+          renderBufferView('Could not send Enter — press Enter.');
         }
         return;
       case 'limit':
@@ -914,15 +914,13 @@
     }
   }
 
-  function sendInput(data) {
-    // Cancel before the batching decision: a printable key can wait 100ms, and
-    // a pending scroll frame must not be applied after the key reaches the PTY.
+  // Send data to the PTY. Voice calls this directly for Buffer-off dictation so
+  // the emit/submit path cannot re-enter the Buffer branch when the mode has
+  // changed. A key must follow the server-side copy-mode cancel, so pending
+  // scroll is dropped before any input frame.
+  function sendPtyData(data) {
     cancelPendingScroll();
     if (!data) {
-      return;
-    }
-    if (fullBuffer) {
-      handleFullBufferInput(data);
       return;
     }
     // Anything with a control byte (including \r, \t, \u007f, and escape
@@ -942,34 +940,44 @@
     }
   }
 
+  function sendInput(data) {
+    if (fullBuffer) {
+      // Cancel before the local edit for the same reason as the PTY path: a
+      // pending scroll frame must not be applied after the key is handled.
+      cancelPendingScroll();
+      handleFullBufferInput(data);
+      return;
+    }
+    sendPtyData(data);
+  }
+
   // Dictation entry point. clientLogic.dictationAction owns sanitization,
-  // punctuation, routing, and the separator decision; this function only
-  // performs effects.
+  // punctuation, routing, and the spacing decision; this function only performs
+  // effects. Voice appends at the end of the visible buffer; typed input keeps
+  // using the caret.
   function sendDictation(transcript, lang) {
     var decision = clientLogic.dictationAction(
       transcript, bufferText, fullBuffer, FULL_BUFFER_MAX_CHARS, lang,
       { opencode: paneOpenCode && paneAlternate, skills: dictationSkills });
     switch (decision.action) {
       case 'buffer':
+        bufferCursor = bufferText.length;
         handleFullBufferInput(decision.data);
         return;
-      case 'replace':
-        bufferText = decision.value;
-        bufferCursor = bufferText.length;
-        renderBufferView();
-        return;
-      case 'pty':
-        // Buffer mode only reaches this for a whole-segment submit command;
-        // PTY mode sends ordinary dictation plus one Enter.
-        if (fullBuffer) {
-          sendInput('\r');
+      case 'submit':
+        if (decision.target === 'pty') {
+          // Off mode: the segment is emitted immediately, then one Enter.
+          sendPtyData(decision.text);
+          sendPtyData('\r');
           return;
         }
-        sendInput(decision.text);
-        sendInput('\r');
+        bufferCursor = bufferText.length;
+        handleFullBufferInput(decision.text + '\r');
         return;
       case 'limit':
-        renderBufferView('Buffer nearly full — the dictated text was not added.');
+        renderBufferView(decision.submit
+          ? 'Buffer nearly full — the submit was not applied and nothing was added; press Enter or the arrow to send.'
+          : 'Buffer nearly full — the dictated text was not added.');
         return;
       default:
         return;

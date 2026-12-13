@@ -103,27 +103,6 @@
     return value;
   }
 
-  var OPENING_END = /[\(\{\["'“‘«‹]$/;
-  var CLOSING_START = /^[,.!?;:\)\]\}”’»›。，、！？：；）】」』…]/;
-
-  // Join two dictation segments. Pauses are not word separators, so add one
-  // space unless an edge is already whitespace or the punctuation supplies the
-  // separation. The helper does not sanitize; callers pass clean text.
-  function dictationJoiner(current, transcript) {
-    current = String(current == null ? '' : current);
-    transcript = String(transcript == null ? '' : transcript);
-    if (!current.trim() || !transcript.trim()) {
-      return '';
-    }
-    if (/\s$/.test(current) || OPENING_END.test(current)) {
-      return '';
-    }
-    if (/^\s/.test(transcript) || CLOSING_START.test(transcript)) {
-      return '';
-    }
-    return ' ';
-  }
-
   var ANSI_CSI = /(?:\u001b\[|\u009b)[0-?]*[ -/]*[@-~]/g;
   var ANSI_OSC = /(?:\u001b\]|\u009d)[^\u0007\u001b]*(?:\u0007|\u001b\\)/g;
   var ANSI_TWO_CHAR = /\u001b[()#%][0-9A-Za-z]?|\u001b[=>78DMEHc]/g;
@@ -225,53 +204,20 @@
     return current + '/' + cap;
   }
 
-  // A command-only segment is a single punctuation mark. Attach it to the
-  // existing buffer instead of letting the joiner put a space before it or
-  // duplicate a mark. Returns null when the normal append path should run.
-  function punctuationOnlyAction(current, clean) {
-    if (clean.length !== 1 || !/[.,!?;:]/.test(clean)) {
-      return null;
-    }
-    var value = String(current == null ? '' : current);
-    var trimmed = value.replace(/\s+$/, '');
-    if (!trimmed) {
-      return value ? { action: 'replace', value: clean } : null;
-    }
-    var last = trimmed.charAt(trimmed.length - 1);
-    // Existing sentence-ending punctuation wins; never produce "?." or "!.".
-    if (last === '.' || last === '!' || last === '?') {
-      return { action: 'none' };
-    }
-    // Replace a weaker trailing mark, dropping whitespace before it.
-    if (last === ',' || last === ';' || last === ':') {
-      if (last === clean) {
-        return { action: 'none' };
-      }
-      return {
-        action: 'replace',
-        value: trimmed.replace(/[\s,;:]+$/, '') + clean
-      };
-    }
-    // Drop trailing whitespace so the mark attaches to the last word.
-    if (trimmed.length !== value.length) {
-      return { action: 'replace', value: trimmed + clean };
-    }
-    return null;
-  }
-
   // Decide how one finalized dictation segment enters the input path. This
   // keeps Buffer/PTY routing pure and testable; app.js owns the effects.
   // Returns:
-  //   none    drop the segment (empty, or the mark is already present)
-  //   pty     send text followed by Enter
-  //   buffer  append data to the visible box without submitting
-  //   replace replace the visible box with value without submitting
-  //   limit   near-full buffer; do not append
+  //   none   drop the segment (empty)
+  //   emit   send text to the PTY without Enter (Buffer off, ordinary text)
+  //   buffer append data to the visible box without submitting (Buffer on)
+  //   submit send text to target and press Enter once
+  //   limit  the Buffer-on segment would overflow; change nothing
+  //          (submit: true when a submit segment was refused)
   // A spoken enter, send, or submit at the end of a finalized segment submits
-  // the preceding text in PTY mode. In Buffer mode only the whole segment is a
-  // command; an inline word is ordinary text. The command word (and optional
-  // engine punctuation) is removed; an empty remainder means a bare Enter.
-  var SUBMIT_COMMAND = /(?:^|\s)(?:enter|send|submit)[.,!?;:]?\s*$/i;
+  // the preceding text in both modes. The command word (and optional engine
+  // punctuation) is removed; an empty remainder means a bare Enter. "return"
+  // is ordinary text.
+  var SUBMIT_COMMAND = /(?:^|\s)(?:enter|send|submit)[.,!?;:]*\s*$/i;
 
   function stripSubmitCommand(clean) {
     var match = SUBMIT_COMMAND.exec(clean);
@@ -279,6 +225,20 @@
       return null;
     }
     return clean.substring(0, match.index).replace(/\s+$/, '');
+  }
+
+  // Pauses are not word separators. A voice segment appends at the end of the
+  // visible buffer, so add one boundary space when the existing text does not
+  // already end in whitespace. This is a single boundary check, not a joiner.
+  function needsBoundarySpace(current) {
+    current = String(current == null ? '' : current);
+    return current !== '' && !/\s$/.test(current);
+  }
+
+  // The whole append must fit. Both sides of the comparison use code points,
+  // matching bufferEdit and the visible counter.
+  function bufferFits(current, addition, maxChars) {
+    return bufferLength(current) + bufferLength(addition) <= bufferCap(maxChars);
   }
 
   // Escape a literal for use inside a RegExp. Skill IDs come from the
@@ -347,7 +307,7 @@
   }
 
   // Dictation context is optional. A missing or malformed options object must
-  // behave exactly like the old five-argument call.
+  // behave exactly like a call without options.
   function dictationOptions(options) {
     if (!options || typeof options !== 'object') {
       return { opencode: false, skills: [] };
@@ -364,44 +324,42 @@
     if (!sanitized) {
       return { action: 'none' };
     }
-    // Strip a submit command before punctuation conversion so "period send"
-    // still becomes "period" → "." and then submits in PTY mode. Buffer mode
-    // only accepts a command that is the entire segment.
+    // Strip the command before punctuation conversion so "period send" still
+    // becomes "period" → "." and then submits.
     var submitted = stripSubmitCommand(sanitized);
-    if (submitted !== null && (!fullBuffer || submitted === '')) {
-      var submitText = punctuateTranscript(submitted, lang);
-      if (context.opencode) {
-        submitText = normalizeSkillNames(submitText, context.skills);
-      }
-      return { action: 'pty', text: submitText };
-    }
-    var clean = punctuateTranscript(sanitized, lang);
-    if (!clean) {
-      return { action: 'none' };
-    }
-    if (context.opencode) {
-      clean = normalizeSkillNames(clean, context.skills);
-    }
-    if (!fullBuffer) {
-      return { action: 'pty', text: clean };
+    var source = submitted === null ? sanitized : submitted;
+    var formatted = punctuateTranscript(source, lang);
+    if (formatted && context.opencode) {
+      formatted = normalizeSkillNames(formatted, context.skills);
     }
     current = String(current == null ? '' : current);
-    var punctuation = punctuationOnlyAction(current, clean);
-    if (punctuation) {
-      return punctuation;
+
+    if (submitted !== null) {
+      if (!fullBuffer) {
+        return { action: 'submit', target: 'pty', text: formatted };
+      }
+      var prefix = formatted && needsBoundarySpace(current) ? ' ' : '';
+      var payload = prefix + formatted;
+      if (!bufferFits(current, payload, maxChars)) {
+        return { action: 'limit', submit: true };
+      }
+      return { action: 'submit', target: 'buffer', text: payload };
     }
-    var cap = Math.floor(Number(maxChars));
-    if (!isFinite(cap)) {
-      cap = 0;
+
+    if (!formatted) {
+      return { action: 'none' };
     }
-    var separator = dictationJoiner(current, clean);
-    // A separator must not consume the last free slot: the transcript would be
-    // dropped and the buffer would show only a space. Refuse the segment and
-    // let the UI report the near-full buffer.
-    if (separator && cap - bufferLength(current) <= bufferLength(separator)) {
+    var data = formatted + ' ';
+    if (!fullBuffer) {
+      // Off mode has no retained buffer and no cap: the segment is emitted
+      // immediately and the PTY owns the line state.
+      return { action: 'emit', text: data };
+    }
+    var appended = (needsBoundarySpace(current) ? ' ' : '') + data;
+    if (!bufferFits(current, appended, maxChars)) {
       return { action: 'limit' };
     }
-    return { action: 'buffer', data: separator + clean };
+    return { action: 'buffer', data: appended };
   }
 
   // A buffer state is {text, cursor, kill}. The cursor is a UTF-16 index
@@ -1065,7 +1023,6 @@
   RemoteDev.logic = {
     bufferLength: bufferLength,
     snapCursor: snapCursor,
-    dictationJoiner: dictationJoiner,
     sanitizeTranscript: sanitizeTranscript,
     punctuateTranscript: punctuateTranscript,
     normalizeSkillNames: normalizeSkillNames,

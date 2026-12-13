@@ -1,0 +1,151 @@
+# Voice dictation internals
+
+This note is the maintainer-facing design record for how a finalized
+speech-recognition segment becomes terminal or Buffer input. The component
+[README](../README.md) owns the user-facing behavior, examples, and
+troubleshooting. [Skill-name normalization internals](skill-name-normalization.md)
+owns the OpenCode pane gate and skill catalog. This document owns the segment
+pipeline, action contract, buffer lifetimes, spacing, cap, and failure
+semantics.
+
+## Pipeline
+
+`voice.js` hands each finalized transcript to
+`window.RemoteDev.sendDictation(transcript, lang)`. `app.js` delegates the
+decision to the pure `dictationAction(transcript, current, fullBuffer,
+maxChars, lang, options)` in `internal/web/static/client-logic.js` and performs
+the resulting effect. Every segment, in both Buffer modes, goes through the
+same ordered pipeline:
+
+1. **Sanitize** (`sanitizeTranscript`): strip complete ANSI CSI/OSC sequences
+   and selected two-byte escapes, neutralize remaining C0/DEL/C1 controls,
+   collapse whitespace, trim. An empty result is `none`.
+2. **Strip a trailing submit command** (`stripSubmitCommand`): the last word
+   must be `enter`, `send`, or `submit`, case-insensitive, optionally followed
+   by engine punctuation (`.,!?;:`). The command and its punctuation are
+   removed; the remainder is trimmed. `return` is never a command.
+3. **Format**: spoken punctuation (`punctuateTranscript`) at the end of the
+   segment, then, only while the OpenCode pane gate is armed, skill-name
+   normalization (`normalizeSkillNames`).
+4. **Decide the effect** from the Buffer toggle, the current visible text, and
+   the cap.
+
+Pauses between segments are not word separators and carry no state. There is no
+PTY line model, no prompt parser, and no cross-segment join state.
+
+## Action contract
+
+`dictationAction` returns one of:
+
+| Action | Fields | Meaning |
+|---|---|---|
+| `none` | — | Drop the segment (empty after sanitization/formatting). |
+| `emit` | `text` | Buffer off, ordinary text: send to the PTY without Enter. |
+| `buffer` | `data` | Buffer on, ordinary text: append to the visible box. |
+| `submit` | `target: "pty" \| "buffer"`, `text` | Send `text` to the target, then one Enter. |
+| `limit` | `submit?: true` | Buffer-on append/submit would overflow; change nothing. |
+
+`app.js` maps `emit` and `submit`+`pty` to `sendPtyData` (the batching half of
+the old `sendInput`), which cannot re-enter the Buffer branch. `buffer` and
+`submit`+`buffer` move the caret to the end of the visible text and call
+`handleFullBufferInput`. The target is part of the result so the effect does
+not re-derive the mode.
+
+## Spacing rule
+
+The rule is per segment and stateless:
+
+- An ordinary segment gets exactly one trailing space after formatting.
+- A submit segment gets no trailing space; Enter follows it.
+- Buffer on: a leading boundary space is added when the existing text is
+  non-empty and does not already end in whitespace. This prevents typed `git`
+  + dictated `status` from becoming `gitstatus`.
+
+Accepted losses of the simple rule, compared with the removed smart joiner:
+
+- a standalone spoken mark is separated by a space (`hello` then `period`
+  gives `hello . `);
+- no space is removed after an opening bracket, and duplicate marks can
+  accumulate across segments;
+- trailing spaces reach the PTY and are included in submitted text (shells
+  tolerate them; exact-match inputs may not).
+
+Within one segment, spoken punctuation still avoids doubling an existing
+sentence-ending mark and replaces a weaker trailing mark.
+
+## Buffer lifetimes
+
+Buffer on and Buffer off are independent surfaces:
+
+| Event | Visible Buffer (on) | Off-mode staging |
+|---|---|---|
+| Ordinary segment | Appended at the end; caret moves to the end. | Emitted immediately; nothing retained. |
+| Submit segment | Remaining text appended, then the whole box and one Enter. | That segment's text and one Enter. |
+| Manual Enter / arrow / toggle off | Sends the box (toggle off clears it on success). | Not applicable. |
+| Voice off | Kept and still visible. | Nothing to keep. |
+| Socket close / reconnect | Kept; the 100 ms transport batch is best-effort. | Batch lost; offline overlay signals it. |
+| Tab switch / takeover | Kept; only the pane gate resets. | Nothing to keep. |
+| Page reload | Lost. | Lost. |
+
+The "invisible per-segment buffer" in Buffer-off mode is only the staging value
+returned by the pure decision; it has no lifetime beyond the segment. Manual
+typing in Buffer mode still edits at the caret; only voice appends at the end.
+
+## Cap and limit
+
+The 8,000-code-point cap applies only while Buffer is on, measured with
+`bufferLength` (code points, surrogate pairs counted once) and
+`bufferCap(maxChars)`. The whole append must fit: leading boundary space,
+formatted text, and trailing space. A segment that does not fit is refused as a
+whole with `limit`, the box is unchanged, and the status says the text was not
+added; for a submit segment it says the submit was not applied. A bare submit
+(empty text) always fits and flushes the box. The pre-check and `bufferEdit`/`insertBufferText` use the same metric, and a
+composition test asserts that an accepted ordinary append is never truncated
+at the same cap.
+
+Buffer-off segments have no cap, matching the previous PTY path: nothing is
+retained. Typical segments flush at the existing 256-character batch; a single
+very long segment is still one frame, with the same WebSocket bound as pasted
+PTY text.
+
+## Submit failure semantics
+
+The guarantee is best-effort, matching the existing transport:
+
+- Buffer-on submit sends the text frame first. If it fails, the box is kept and
+  the status says so. If the Enter frame then fails, the text has already been
+  sent and the box cleared; a status tells the user to press Enter.
+- Buffer-off submit is two PTY writes. A closed socket drops the pending batch
+  and the offline overlay is the signal; there is no retry state.
+
+## Known trade-offs
+
+- A prose sentence ending in `enter`, `send`, or `submit` submits. In Buffer
+  mode it sends and clears the whole box. The box is reviewable when that
+  matters; a cap-refused submit suggests a bare command or manual send.
+- Buffer-off typed-PTY text must end with a space for the next segment to
+  separate correctly, because off mode deliberately keeps no terminal-line
+  state. Buffer-on is recommended for mixed typing and dictation.
+- The command word is matched at the end of one segment only; `enter enter`
+  strips the final word and sends `enter` plus Enter.
+
+## Removed helpers
+
+`dictationJoiner`, `OPENING_END`, `CLOSING_START`, `punctuationOnlyAction`, the
+`replace` action and its `app.js` case, and the old `pty` action are removed
+with their tests and the `dictationJoiner` export. The leading boundary check is
+a single `needsBoundarySpace` test, not a joiner.
+
+## Code map and tests
+
+| Concern | Code |
+|---|---|
+| Pure pipeline, action contract, spacing, cap | `internal/web/static/client-logic.js` |
+| Voice handoff and Buffer/PTY effects | `internal/web/static/voice.js`, `internal/web/static/app.js` |
+| Node coverage | `internal/web/testdata/client-logic.test.js` |
+
+`node --test internal/web/testdata/client-logic.test.js` covers routing,
+spacing, boundary, cap composition, submit words, `return`, punctuation,
+normalization, and the absent removed symbols. App wiring, browser speech, the
+TUI composer, and failure paths remain host-verified; the repository has no
+DOM/WebSocket fixture.

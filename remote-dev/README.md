@@ -421,13 +421,15 @@ flush immediately, so autocomplete, `vim`, and tmux keep their normal behavior.
 
 The top bar **Buffer** toggle opens a client-side editor over the terminal.
 Typed text appears there instead of going to the PTY; dictated utterances
-accumulate there too, joined with a space when needed, and are not submitted
-until you send them. A dictated segment can end with a spoken punctuation
-command; see [Spoken punctuation](#spoken-punctuation-dictation).
+append at the end with a separating space and are not submitted until you send
+them. A finalized segment that ends with a spoken `enter`, `send`, or `submit`
+sends the whole box with one Enter. A dictated segment can also end with a
+spoken punctuation command; see
+[Spoken punctuation](#spoken-punctuation-dictation).
 
 Buffer is a hard input boundary: control keys, paste, and navigation never send
 the buffer to the PTY. Only Enter, the **→** button, toggling Buffer off, or a
-standalone spoken `enter`/`send`/`submit` transmits text. Editing is
+trailing spoken `enter`/`send`/`submit` transmits text. Editing is
 readline-style:
 
 | Key | Action |
@@ -464,8 +466,11 @@ newline; an empty arrow only focuses the terminal.
 The box holds at most 8,000 code points. The counter shows `used/8000`; at the
 cap it turns red and a status line says further text is not added, and inserted
 text or a paste is truncated at a code-point boundary rather than auto-sent. A
-dictated segment that would leave room only for its separator is not added, and
-the status says the buffer is nearly full. The cap keeps one buffer frame well
+dictated segment that does not fit is refused as a whole and leaves the box
+unchanged; if it was a submit segment, the status says the submit was not
+applied and nothing was added, and a bare `enter` or the **→** button still
+sends the box. The cap
+applies only while Buffer is on and keeps one buffer frame well
 under the 64 KiB WebSocket read limit. The preference is off by default and
 stored in `localStorage` (a storage failure falls back to the session default
 instead of breaking the page).
@@ -506,13 +511,13 @@ the terminal degrades cleanly on unsupported browsers.
   dedicated OpenCode button, endpoint, or URL target; it is a normal shell
   command. The Tabs popup lists the resulting tmux window like any other.
 - **Dictation:** one **Voice** toggle in the header. While it is on, the
-  browser transcribes continuously. With Buffer off, each finalized utterance
-  goes to the active input; with Buffer on, utterances accumulate in the box
-  with a separating space and are sent only when you press Enter or the arrow.
-  A spoken `enter`, `send`, or `submit` at the end of a finalized segment submits
-  the preceding text with Buffer off; with Buffer on, only a segment that is
-  just the command submits the box (see
-  [Spoken punctuation](#spoken-punctuation-dictation)).
+  browser transcribes continuously. Ordinary text never presses Enter: with
+  Buffer off, each finalized utterance is sent immediately with a trailing
+  space; with Buffer on, utterances append to the visible box with a separating
+  space and are sent only when you press Enter or the arrow. A spoken `enter`,
+  `send`, or `submit` at the end of a finalized segment submits the preceding
+  text (Buffer off) or the whole box (Buffer on) with exactly one Enter; see
+  [Spoken punctuation](#spoken-punctuation-dictation).
   While the active pane is the OpenCode TUI, known skill names followed by
   `skill` are rewritten to their exact registered hyphenated IDs (see
   [Spoken skill names](#spoken-skill-names-dictation)).
@@ -585,20 +590,27 @@ finalized segment**. Say the command instead of the mark:
 | `semicolon` | `;` |
 
 `enter`, `send`, and `submit` are end-of-segment submit commands, not
-punctuation. With Buffer off, the command word is stripped and the preceding
-text is sent with exactly one Enter; saying only the command sends a bare
-Enter. With Buffer on, only a segment that is the whole command submits the
-box; an inline command word is ordinary text and is appended to the buffer
-with the rest of the segment.
+punctuation. The command word is stripped, the remaining text is formatted, and
+exactly one Enter follows: with Buffer off the text is sent immediately; with
+Buffer on the remaining text is appended to the box and the whole box is sent.
+Saying only the command sends a bare Enter (or submits the current box). A
+prose sentence that ends in one of these words submits too (`I will send` sends
+`I will`); review in the Buffer when that matters.
 
 The command must be the last word or phrase; `a period of time` and other
-mid-sentence uses are left alone. English only: other
-recognition languages pass through unchanged, and the table is not localized.
-Pauses do **not** add punctuation or submit the buffer by themselves. Existing
-`.`, `!`, or `?` is kept and not doubled; weaker trailing punctuation (comma,
-colon, semicolon) is replaced by the spoken mark. The next segment is not
-capitalized automatically. Other newline commands are not supported; in Buffer
-mode a newline sends the box.
+mid-sentence uses are left alone. English only: other recognition languages
+pass through unchanged, and the table is not localized. Pauses do **not** add
+punctuation or submit by themselves.
+
+Every ordinary segment is sent with one trailing space; a Buffer-on segment
+also gets one leading space when the box does not already end in whitespace.
+The rule is per segment and stateless, so a mark spoken as its own segment is
+separated by a space (`hello` then `period` gives `hello . `) and a later mark
+can follow an existing one. Within one segment, an existing `.`, `!`, or `?` is
+kept and not doubled; weaker trailing punctuation (comma, colon, semicolon) is
+replaced by the spoken mark. The next segment is not capitalized automatically.
+Other newline commands are not supported; in Buffer mode a newline sends the
+box.
 
 A sentence that legitimately ends with one of these words is a known false
 positive: `I studied the period` becomes `I studied the.`. The buffer is
@@ -616,7 +628,7 @@ PTY and Buffer modes and composes with punctuation and submit commands:
 | `review council skill` | `review-council skill` |
 | `please use the design change skill to review this` | `please use the design-change skill to review this` |
 | `design change skill period` | `design-change skill.` |
-| `design change skill enter` (Buffer off) | `design-change skill` plus the usual one Enter |
+| `design change skill enter` (Buffer off) | `design-change skill` plus one Enter |
 
 Matching is deliberately narrow: only IDs registered for the workspace match,
 frontmatter display names do not, and a standalone `skill` must follow the name.
@@ -634,7 +646,9 @@ set. If the catalog is unavailable, dictation still works without blocking on
 it.
 
 See [Skill-name normalization internals](docs/skill-name-normalization.md) for
-the detection, catalog, matching, and refresh mechanics.
+the detection, catalog, matching, and refresh mechanics, and
+[Voice dictation internals](docs/voice-dictation.md) for the pipeline, action
+contract, and buffer lifetimes.
 
 ---
 
@@ -846,16 +860,21 @@ In **Chrome on desktop**, verify:
 6. Toggle **Buffer**, type several lines, and verify the caret: `Ctrl-A`/`Ctrl-E`/`Ctrl-B`/`Ctrl-F`, Home/End, `Ctrl-K`/`Ctrl-U`/`Ctrl-W` cut, `Ctrl-Y` yanks, and Backspace/Delete edit at the caret. Paste a multi-line block and confirm it inserts at the caret as spaces and does not execute. Send with the arrow and with Enter; each send clears the box, stays in Buffer mode, and reaches the shell once. In OpenCode, confirm Enter submits the composer rather than inserting a newline. A second empty Enter sends a bare newline. Type another line, toggle Buffer off, and confirm that text is sent once.
 7. Toggle **Voice**: accept the privacy prompt, dictate into the shell and the OpenCode composer, hear assistant prose sentence by sentence, confirm tool and reasoning output is silent, and toggle off to stop. Confirm reading uses an on-device voice; if Chrome has no matching local voice, TTS is unavailable and dictation still works.
 8. With Voice on, dictate `first sentence period` with Buffer on and off;
-   confirm the mark is inserted, `a period of time` is unchanged, and Buffer
-   stays on. Repeat with `comma`, `question mark`, and `exclamation point`, and
-   confirm an existing mark is not doubled. Dictate `list files enter` with
-   Buffer off and confirm the command word is removed and exactly one Enter is
-   sent. With Buffer on, confirm `list files enter` is appended as text; a
-   standalone `enter` submits the box.
+   confirm the mark is inserted, `a period of time` is unchanged, and ordinary
+   text is not submitted. Repeat with `comma`, `question mark`, and
+   `exclamation point`. Pause before saying `period`; confirm the mark is
+   appended as ordinary text (`hello . `) rather than joined to the last word.
+   Dictate `list files enter` in both modes and confirm the command word is
+   removed and exactly one Enter is sent; with Buffer off the text is sent
+   immediately, and with Buffer on it is appended and the whole box is sent.
+   Confirm `return` is ordinary text. Also dictate a segment that does not fit
+   the Buffer cap and confirm the whole segment is refused with the box
+   unchanged; a bare `enter` still sends the box.
 9. With Voice on and `opencode` active at the workspace root, dictate
-   `design change skill` with Buffer off; confirm the prompt receives
-   `design-change skill` and exactly the usual one Enter. Repeat with Buffer on
-   (not submitted), and dictate `please use the review council skill to audit
+   `design change skill` with Buffer off; confirm the composer receives
+   `design-change skill ` and no Enter. Repeat with Buffer on (not submitted),
+   dictate `design change skill enter`, and confirm one Enter. Then dictate
+   `please use the review council skill to audit
    this`; confirm both IDs are hyphenated. Confirm `unknown skill` and
    `design change skills` are unchanged, and that the same phrase in a shell
    tab is unchanged. In DevTools, block `/api/skills`, reload while OpenCode is
@@ -893,7 +912,8 @@ In **Chrome on Android** (not only desktop emulation), verify:
    once. Dictate with Buffer on across pauses and confirm the segments
    accumulate and are not submitted. Lower the cap in a local build (or paste an
    at-cap string) and confirm the counter, status, truncation, and
-   responsiveness; restore the constant.
+   responsiveness; confirm a dictated segment that does not fit is refused
+   whole. Restore the constant.
 8. Toggle **Voice**: accept the privacy prompt, dictate into the shell and the
    OpenCode composer, hear assistant prose sentence by sentence, confirm tool
    and reasoning output is silent, toggle off to stop, and background/foreground
@@ -901,8 +921,9 @@ In **Chrome on Android** (not only desktop emulation), verify:
 9. With Voice and Buffer on, dictate across pauses and end segments with
    `period` and `comma`; confirm the marks are inserted, `a period of time` is
    unchanged, the next segment is separated correctly, and Buffer stays on.
-   Repeat with Buffer off and confirm an existing mark is not doubled. Dictate
-   `list files send` and confirm the text is submitted once with one Enter.
+   Repeat with Buffer off and confirm ordinary segments get one trailing space
+   and no Enter. Dictate `list files send` and confirm the text is submitted
+   once with one Enter.
 10. With `opencode` active, dictate `design change skill` with Buffer on and
     off; confirm `design-change skill` and that the same phrase in a shell tab
     is unchanged.
@@ -948,7 +969,8 @@ In **Chrome on Android** (not only desktop emulation), verify:
 | A spoken skill name is not hyphenated | Normalization runs only while the active pane is the OpenCode TUI (foreground command `opencode`, alternate screen), uses the exact IDs registered for the workspace, and needs the skill-catalog request to have succeeded. The catalog depends on the TUI's local OpenCode service, just like TTS, so confirm OpenCode is running and its service is discoverable. Launch `opencode` directly (a wrapper that reports `node`/`bun` is not detected), wait one 3-second pane poll after launch, and launch at the workspace root; a TUI started in a subdirectory may register a different skill set. Unknown names, plural `skills`, and `skill's`/`skill-set` are unchanged by design. After a failed tab action, re-select the tab or reconnect to re-arm normalization. |
 | Skill normalization still uses an old catalog after adding a skill | The catalog refreshes when OpenCode becomes active and when the page becomes visible; a failed refresh keeps the last successful list. Reload the page or switch away and back to the OpenCode pane to force a refresh. |
 | Voice stops when the phone screen locks or Chrome is backgrounded | Chrome on Android cancels synthesis and refuses `speak()` once the page is backgrounded; this is a browser limitation, not the app. Keep the page visible while listening. |
-| Buffer stops accepting text | The counter is at `8000/8000` and the status says the buffer is full. Press Enter or the arrow to send and clear it, or Backspace to free room. The truncated tail was not added, so re-dictate it after clearing. |
+| Buffer stops accepting text | The counter is at `8000/8000` and the status says the buffer is full. Press Enter or the arrow to send and clear it, or Backspace to free room. A dictated segment that does not fit is refused as a whole; for a submit segment the status says the submit was not applied. The box is unchanged, so re-dictate after clearing. |
+| A dictated sentence submits unexpectedly | `enter`, `send`, and `submit` are trailing submit commands in both Buffer modes; a sentence ending in one of those words submits. Rephrase it, or use the Buffer to review before sending. |
 
 ---
 
@@ -962,7 +984,7 @@ In **Chrome on Android** (not only desktop emulation), verify:
 | `internal/terminal/` | Fixed tmux session and tab controls, local PTY, resize, session reset. |
 | `internal/opencode/` | Loopback OpenCode client: TTS event relay and the exact skill catalog. |
 | `internal/web/` | Routes, WebSocket bridge, templates, vendored xterm.js. |
-| `docs/` | Component design records, including [skill-name normalization internals](docs/skill-name-normalization.md). |
+| `docs/` | Component design records: [voice dictation internals](docs/voice-dictation.md) and [skill-name normalization internals](docs/skill-name-normalization.md). |
 | `Dockerfile` | Build stage + derived runtime stage. |
 | `entrypoint.sh` | Workspace configuration for `serve`, then exec. |
 | `docker-compose.yml` | Services, networks, hardening, healthchecks. |
