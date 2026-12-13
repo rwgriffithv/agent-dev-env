@@ -60,8 +60,8 @@
   }
 
   // Clipboard is owned by clipboard.js, which loads before this module and
-  // installs RemoteDev.copyText / copySelection / fallbackCopy. The keybar and
-  // the desktop controls therefore use one implementation.
+  // installs RemoteDev.copySelection. The keybar and the desktop controls
+  // therefore use one implementation.
   function copySelection() {
     var term = RemoteDev.term;
     var selection = term && typeof term.getSelection === 'function' ? term.getSelection() : '';

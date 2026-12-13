@@ -376,7 +376,6 @@ func (s *Server) resetSession(w http.ResponseWriter, r *http.Request) {
 	if controller := s.currentController; controller != nil {
 		controller.clearPaneLocked()
 		controller.lastScroll = time.Time{}
-		controller.lastPaneQueryAttempt = time.Time{}
 		controller.lastPaneQuerySuccess = time.Time{}
 		controller.queryBackoffUntil = time.Time{}
 	}

@@ -55,7 +55,9 @@ const (
 	paneQueryTimeout  = 2 * time.Second
 	scrollTimeout     = 2 * time.Second
 	paneActionTimeout = 2 * time.Second
-	maxScrollLines    = 24
+	// maxScrollLines matches the web layer's protocol clamp; the adapter
+	// validates the same contract at its own boundary.
+	maxScrollLines = 24
 )
 
 const (

@@ -247,13 +247,14 @@ test('bufferLength counts code points, not UTF-16 units', () => {
   assert.equal(logic.bufferLength('👨‍👩‍👧'), 5);
 });
 
-test('truncateCodePoints never splits a surrogate pair', () => {
-  assert.equal(logic.truncateCodePoints('abcdef', 3), 'abc');
-  assert.equal(logic.truncateCodePoints('abcdef', 6), 'abcdef');
-  assert.equal(logic.truncateCodePoints('abcdef', 0), '');
-  assert.equal(logic.truncateCodePoints('a\u{1F600}b', 2), 'a\u{1F600}');
-  assert.equal(logic.truncateCodePoints('a\u{1F600}b', 1), 'a');
-  assert.equal(logic.truncateCodePoints('\uD800', 1), '\uD800');
+test('pasteBuffer never splits a surrogate pair at the cap', () => {
+  const empty = { text: '', cursor: 0, kill: '' };
+  assert.equal(logic.pasteBuffer(empty, 'abcdef', 3).text, 'abc');
+  assert.equal(logic.pasteBuffer(empty, 'abcdef', 6).text, 'abcdef');
+  assert.equal(logic.pasteBuffer(empty, 'abcdef', 0).text, '');
+  assert.equal(logic.pasteBuffer(empty, 'a\u{1F600}b', 2).text, 'a\u{1F600}');
+  assert.equal(logic.pasteBuffer(empty, 'a\u{1F600}b', 1).text, 'a');
+  assert.equal(logic.pasteBuffer(empty, '\uD800', 1).text, '\uD800');
 });
 
 test('bufferCountLabel reports the finite cap', () => {
@@ -479,10 +480,11 @@ test('bufferEdit swallows OSC and DCS replies instead of inserting their payload
 });
 
 test('pasteBuffer normalizes line breaks and controls, then inserts at the caret', () => {
-  assert.equal(logic.normalizePaste('a\r\nb\rc\nd'), 'a b c d');
-  assert.equal(logic.normalizePaste(null), '');
+  const empty = { text: '', cursor: 0, kill: '' };
+  assert.equal(logic.pasteBuffer(empty, 'a\r\nb\rc\nd', 8000).text, 'a b c d');
+  assert.equal(logic.pasteBuffer(empty, null, 8000).text, '');
   assert.equal(
-    logic.normalizePaste('a\u001b[Ab\u0003c\u0000d\u0009e\u0085f'),
+    logic.pasteBuffer(empty, 'a\u001b[Ab\u0003c\u0000d\u0009e\u0085f', 8000).text,
     'a [Ab c d e f'
   );
   assert.deepEqual(shape(logic.pasteBuffer(

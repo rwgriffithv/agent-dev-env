@@ -549,17 +549,9 @@
       term.focus();
       return;
     }
-    var copy = window.RemoteDev.copySelection || function (text) {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        return navigator.clipboard.writeText(text).then(function () {
-          return true;
-        });
-      }
-      return Promise.resolve(false);
-    };
     var result;
     try {
-      result = copy(selection);
+      result = window.RemoteDev.copySelection(selection);
     } catch (error) {
       result = false;
     }

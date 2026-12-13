@@ -980,13 +980,11 @@
   RemoteDev.logic = {
     bufferLength: bufferLength,
     snapCursor: snapCursor,
-    truncateCodePoints: truncateCodePoints,
     dictationJoiner: dictationJoiner,
     sanitizeTranscript: sanitizeTranscript,
     punctuateTranscript: punctuateTranscript,
     bufferCountLabel: bufferCountLabel,
     dictationAction: dictationAction,
-    normalizePaste: normalizePaste,
     isTerminalReply: isTerminalReply,
     bufferEdit: bufferEdit,
     pasteBuffer: pasteBuffer,

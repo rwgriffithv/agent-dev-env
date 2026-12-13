@@ -25,11 +25,13 @@ const (
 	scrollCacheAge          = 500 * time.Millisecond
 	scrollGestureGap        = 400 * time.Millisecond
 	scrollQueryBackoff      = 250 * time.Millisecond
-	maxScrollLines          = 24
-	maxPendingScrollLines   = 240
-	paneModeStatusTimeout   = 100 * time.Millisecond
-	watcherStopBudget       = 500 * time.Millisecond
-	replacementWaitBudget   = 500 * time.Millisecond
+	// maxScrollLines is the protocol clamp for one scroll frame. The terminal
+	// adapter clamps the same value again as a boundary check; keep the two
+	// constants in sync.
+	maxScrollLines        = 24
+	paneModeStatusTimeout = 100 * time.Millisecond
+	watcherStopBudget     = 500 * time.Millisecond
+	replacementWaitBudget = 500 * time.Millisecond
 )
 
 var (
@@ -185,7 +187,6 @@ type scrollController struct {
 	possibleCopyMode bool
 
 	lastScroll           time.Time
-	lastPaneQueryAttempt time.Time
 	lastPaneQuerySuccess time.Time
 	queryBackoffUntil    time.Time
 	lastProcessedScroll  time.Time
@@ -270,7 +271,6 @@ func (c *scrollController) startup(ctx context.Context) bool {
 		queryCtx, cancel := context.WithTimeout(ctx, remaining)
 		fresh, queryErr = c.server.Terminal.PaneState(queryCtx)
 		cancel()
-		c.lastPaneQueryAttempt = time.Now()
 		if queryErr == nil && fresh.ID != "" {
 			known = true
 			c.pane = fresh
@@ -376,7 +376,6 @@ func (c *scrollController) scroll(ctx context.Context, lines int) {
 		queryCtx, cancel := context.WithTimeout(ctx, scrollQueryBudget)
 		fresh, err := c.server.Terminal.PaneState(queryCtx)
 		cancel()
-		c.lastPaneQueryAttempt = time.Now()
 		switch {
 		case errors.Is(err, terminal.ErrPaneGone), errors.Is(err, terminal.ErrSessionGone):
 			c.clearPaneLocked()
@@ -437,7 +436,6 @@ func (c *scrollController) scrollEnd(ctx context.Context) {
 	if err == nil {
 		c.clearPaneLocked()
 		c.lastScroll = time.Time{}
-		c.lastPaneQueryAttempt = time.Time{}
 		c.lastPaneQuerySuccess = time.Time{}
 		c.queryBackoffUntil = time.Time{}
 	} else {

@@ -1,5 +1,5 @@
 // Shared clipboard implementation for the terminal page. Loaded before
-// app.js and mobile.js so the topbar Select/Copy controls, the keybar, and the
+// app.js and mobile.js so the topbar Copy control, the keybar, and the
 // desktop selection path all use one copy path. Returns a Promise<boolean> so
 // callers can report success or failure instead of claiming success blindly.
 (function () {
@@ -92,7 +92,5 @@
     return copyText(text);
   }
 
-  RemoteDev.copyText = copyText;
-  RemoteDev.fallbackCopy = fallbackCopy;
   RemoteDev.copySelection = copySelection;
 })();
