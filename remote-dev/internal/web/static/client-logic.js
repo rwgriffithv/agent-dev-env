@@ -267,8 +267,32 @@
   //   buffer  append data to the visible box without submitting
   //   replace replace the visible box with value without submitting
   //   limit   near-full buffer; do not append
+  // A spoken "enter" or "send" at the end of a finalized segment submits the
+  // preceding text. The command word (and optional engine punctuation) is
+  // removed; an empty remainder means a bare Enter. The app layer sends the
+  // remainder and exactly one Enter, in both PTY and Buffer modes.
+  var SUBMIT_COMMAND = /(?:^|\s)(?:enter|send)[.,!?;:]?\s*$/i;
+
+  function stripSubmitCommand(clean) {
+    var match = SUBMIT_COMMAND.exec(clean);
+    if (!match) {
+      return null;
+    }
+    return clean.substring(0, match.index).replace(/\s+$/, '');
+  }
+
   function dictationAction(transcript, current, fullBuffer, maxChars, lang) {
-    var clean = punctuateTranscript(sanitizeTranscript(transcript), lang);
+    var sanitized = sanitizeTranscript(transcript);
+    if (!sanitized) {
+      return { action: 'none' };
+    }
+    // Strip a submit command before punctuation conversion so "period send"
+    // still becomes "period" → "." and then submits.
+    var submitted = stripSubmitCommand(sanitized);
+    if (submitted !== null) {
+      return { action: 'pty', text: punctuateTranscript(submitted, lang) };
+    }
+    var clean = punctuateTranscript(sanitized, lang);
     if (!clean) {
       return { action: 'none' };
     }
@@ -723,6 +747,112 @@
     return { text: payload, enter: false };
   }
 
+  var MAX_PENDING_SCROLL_LINES = 240;
+  var WHEEL_LINE_PIXELS = 24;
+  var WHEEL_MAX_ROWS = 1000;
+
+  // Scroll routing: alternate-screen apps own the wheel; mouse-tracking apps
+  // (including the live xterm class) own it too; only a plain shell uses the
+  // server-side tmux scrollback path.
+  function scrollMode(alternate, mouse, mouseEventsActive) {
+    if (alternate) {
+      return 'tui';
+    }
+    if (mouse || mouseEventsActive) {
+      return 'mouse';
+    }
+    return 'shell';
+  }
+
+  // Touch drags are reported as positive lines when the finger moves up. The
+  // server uses positive lines for older output, so the sign is inverted.
+  function shellScrollLines(lines) {
+    var value = Number(lines);
+    if (!isFinite(value) || value === 0) {
+      return 0;
+    }
+    return -Math.trunc(value);
+  }
+
+  // Normalize a wheel delta to pixels. Line mode uses a fixed 24px line; page
+  // mode is exactly one page (rows * line), not two. Unknown modes and
+  // non-finite values produce no scroll.
+  function wheelPixels(deltaY, deltaMode, rows) {
+    var value = Number(deltaY);
+    if (!isFinite(value) || value === 0) {
+      return 0;
+    }
+    var rowCount = Math.floor(Number(rows));
+    if (!isFinite(rowCount) || rowCount < 1) {
+      rowCount = 24;
+    }
+    if (rowCount > WHEEL_MAX_ROWS) {
+      rowCount = WHEEL_MAX_ROWS;
+    }
+    var mode = Number(deltaMode);
+    if (mode === 0) {
+      return value;
+    }
+    if (mode === 1) {
+      return value * WHEEL_LINE_PIXELS;
+    }
+    if (mode === 2) {
+      return value * WHEEL_LINE_PIXELS * rowCount;
+    }
+    return 0;
+  }
+
+  // Accumulate wheel pixels and emit whole lines. Positive output means older
+  // output. Pending pixels are capped at the documented bound and overflow is
+  // dropped intentionally; the remainder is retained for the next frame.
+  function reduceWheel(pending, delta, pixelsPerLine, maxLines) {
+    var pixelsPer = Math.floor(Number(pixelsPerLine));
+    if (!isFinite(pixelsPer) || pixelsPer <= 0) {
+      pixelsPer = WHEEL_LINE_PIXELS;
+    }
+    var lineCap = Math.floor(Number(maxLines));
+    if (!isFinite(lineCap) || lineCap <= 0) {
+      lineCap = 24;
+    }
+    var accumulated = Number(pending);
+    if (!isFinite(accumulated)) {
+      accumulated = 0;
+    }
+    var change = Number(delta);
+    if (!isFinite(change)) {
+      change = 0;
+    }
+    var total = accumulated + change;
+    var pixelCap = pixelsPer * MAX_PENDING_SCROLL_LINES;
+    if (total > pixelCap) {
+      total = pixelCap;
+    } else if (total < -pixelCap) {
+      total = -pixelCap;
+    }
+    var lines = Math.trunc(total / pixelsPer);
+    if (lines > lineCap) {
+      lines = lineCap;
+    } else if (lines < -lineCap) {
+      lines = -lineCap;
+    }
+    return {
+      pending: total - lines * pixelsPer,
+      lines: lines
+    };
+  }
+
+  // Match xterm.js 6.0.0's exact platform list. A broader heuristic can choose
+  // the wrong forced-selection modifier on iPad or macOS.
+  function isMacPlatform(platform) {
+    return ['Macintosh', 'MacIntel', 'MacPPC', 'Mac68K'].indexOf(platform) !== -1;
+  }
+
+  function selectionModifiers(isMac) {
+    return isMac
+      ? { key: 'altKey', value: true }
+      : { key: 'shiftKey', value: true };
+  }
+
   // closeOutcome maps a WebSocket close code to what the UI should show. The
   // caller applies the result; this keeps the reconnect state machine testable.
   function closeOutcome(code, attempt, maxRetries) {
@@ -772,6 +902,11 @@
       outcome.text = 'The shell session ended. Reconnect to attach again.';
       outcome.showReconnect = true;
       outcome.showReset = true;
+      return outcome;
+    }
+    if (code === 4006) {
+      outcome.text = 'Terminal input was paused because tmux copy mode could not be cancelled. Reconnect to continue.';
+      outcome.showReconnect = true;
       return outcome;
     }
 
@@ -867,6 +1002,12 @@
     bufferEdit: bufferEdit,
     pasteBuffer: pasteBuffer,
     bufferSubmitFrames: bufferSubmitFrames,
+    scrollMode: scrollMode,
+    shellScrollLines: shellScrollLines,
+    wheelPixels: wheelPixels,
+    reduceWheel: reduceWheel,
+    isMacPlatform: isMacPlatform,
+    selectionModifiers: selectionModifiers,
     closeOutcome: closeOutcome,
     utteranceTimeout: utteranceTimeout,
     speechResumeOffset: speechResumeOffset,

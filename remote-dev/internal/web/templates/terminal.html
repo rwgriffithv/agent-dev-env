@@ -26,6 +26,11 @@
               aria-label="Buffer: collect typed and dictated text; Enter or arrow sends"
               aria-pressed="false" aria-controls="buffer-panel" aria-expanded="false"
               title="Collect typed and dictated text in a buffer">Buffer</button>
+      <button id="select-toggle" type="button" class="icon-button desktop-only"
+              aria-label="Select text with the mouse" aria-pressed="false"
+              title="Drag to select; Shift-drag (Option-drag on macOS) also works">Select</button>
+      <button id="copy-selection" type="button" class="icon-button desktop-only"
+              aria-label="Copy selected text" hidden>Copy</button>
       <button id="voice-toggle" type="button" class="icon-button" hidden
               aria-label="Voice" aria-pressed="false"
               title="Dictate into the terminal and read OpenCode replies">Voice</button>
@@ -66,6 +71,7 @@
       <button id="reconnect" type="button" class="secondary" hidden>Reconnect</button>
       <button id="kill-session" type="button" class="secondary" hidden>Reset session</button>
     </div>
+    <p id="terminal-status" class="terminal-status" role="status" aria-live="polite" hidden></p>
   </main>
 
   <nav id="keybar" class="keybar" aria-label="Terminal key bar">
@@ -94,6 +100,7 @@
 
   <script src="/static/xterm.js?v={{.AssetVersion}}"></script>
   <script src="/static/addon-fit.js?v={{.AssetVersion}}"></script>
+  <script src="/static/clipboard.js?v={{.AssetVersion}}"></script>
   <script src="/static/client-logic.js?v={{.AssetVersion}}"></script>
   <script src="/static/app.js?v={{.AssetVersion}}"></script>
   <script src="/static/mobile.js?v={{.AssetVersion}}"></script>

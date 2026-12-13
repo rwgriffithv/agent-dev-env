@@ -523,6 +523,8 @@ test('closeOutcome keeps replacement and reset actions distinct', () => {
   assert.equal(logic.closeOutcome(4003, 0, 3).schedule, true);
   assert.equal(logic.closeOutcome(4004, 0, 3).login, true);
   assert.equal(logic.closeOutcome(4005, 0, 3).showReset, true);
+  assert.equal(logic.closeOutcome(4006, 0, 3).showReconnect, true);
+  assert.equal(logic.closeOutcome(4006, 0, 3).schedule, false);
 });
 
 test('closeOutcome probes only after repeated handshake failures', () => {
@@ -593,4 +595,94 @@ test('chooseVoice never falls back to a remote voice', () => {
   );
   assert.equal(logic.chooseVoice([], 'en-US'), null);
   assert.equal(logic.chooseVoice(null, 'en-US'), null);
+});
+
+test('dictationAction treats enter/send as end-of-segment submit commands', () => {
+  const cases = [
+    ['enter', ''],
+    ['send', ''],
+    ['Enter.', ''],
+    ['Send!', ''],
+    ['list files enter', 'list files'],
+    ['list files send', 'list files'],
+    ['run the tests, send', 'run the tests,']
+  ];
+  for (const [transcript, text] of cases) {
+    assert.deepEqual(shape(logic.dictationAction(transcript, '', false, 8000, 'en-US')), {
+      action: 'pty',
+      text
+    }, transcript);
+  }
+  // Not at the end: the word is ordinary prose.
+  assert.deepEqual(shape(logic.dictationAction('please enter the value', '', false, 8000, 'en-US')), {
+    action: 'pty',
+    text: 'please enter the value'
+  });
+  // Buffer mode appends the remainder and lets the app submit once.
+  assert.deepEqual(shape(logic.dictationAction('list files enter', 'hello', true, 8000, 'en-US')), {
+    action: 'pty',
+    text: 'list files'
+  });
+  assert.deepEqual(shape(logic.dictationAction('enter', 'hello', true, 8000, 'en-US')), {
+    action: 'pty',
+    text: ''
+  });
+  // Punctuation after the stripped command is still converted.
+  assert.deepEqual(shape(logic.dictationAction('hello period send', '', false, 8000, 'en-US')), {
+    action: 'pty',
+    text: 'hello.'
+  });
+});
+
+test('scrollMode prefers alternate, then mouse, then shell', () => {
+  assert.equal(logic.scrollMode(true, true, true), 'tui');
+  assert.equal(logic.scrollMode(false, true, false), 'mouse');
+  assert.equal(logic.scrollMode(false, false, true), 'mouse');
+  assert.equal(logic.scrollMode(false, false, false), 'shell');
+});
+
+test('shellScrollLines inverts touch drag direction', () => {
+  assert.equal(logic.shellScrollLines(3), -3);
+  assert.equal(logic.shellScrollLines(-3), 3);
+  assert.equal(logic.shellScrollLines(0), 0);
+  assert.equal(logic.shellScrollLines(NaN), 0);
+  assert.equal(logic.shellScrollLines('2'), -2);
+});
+
+test('wheelPixels normalizes pixel, line, and page deltas', () => {
+  assert.equal(logic.wheelPixels(120, 0, 24), 120);
+  assert.equal(logic.wheelPixels(3, 1, 24), 72);
+  assert.equal(logic.wheelPixels(1, 2, 24), 576);
+  assert.equal(logic.wheelPixels(1, 2, 0), 576);
+  assert.equal(logic.wheelPixels(0, 0, 24), 0);
+  assert.equal(logic.wheelPixels(NaN, 0, 24), 0);
+  assert.equal(logic.wheelPixels(Infinity, 0, 24), 0);
+  assert.equal(logic.wheelPixels(1, 99, 24), 0);
+  assert.equal(logic.wheelPixels(-2, 1, 24), -48);
+});
+
+test('reduceWheel accumulates, caps, and preserves a remainder', () => {
+  assert.deepEqual(shape(logic.reduceWheel(0, 12, 24, 24)), { pending: 12, lines: 0 });
+  assert.deepEqual(shape(logic.reduceWheel(12, 12, 24, 24)), { pending: 0, lines: 1 });
+  assert.deepEqual(shape(logic.reduceWheel(0, -48, 24, 3)), { pending: 0, lines: -2 });
+  assert.deepEqual(shape(logic.reduceWheel(0, 24 * 1000, 24, 24)), {
+    pending: 24 * 240 - 24 * 24,
+    lines: 24
+  });
+  assert.deepEqual(shape(logic.reduceWheel(0, -24 * 1000, 24, 24)), {
+    pending: -(24 * 240 - 24 * 24),
+    lines: -24
+  });
+  assert.deepEqual(shape(logic.reduceWheel(NaN, NaN, 24, 24)), { pending: 0, lines: 0 });
+});
+
+test('selection helpers use xterm exact platform list and modifiers', () => {
+  for (const platform of ['Macintosh', 'MacIntel', 'MacPPC', 'Mac68K']) {
+    assert.equal(logic.isMacPlatform(platform), true, platform);
+  }
+  for (const platform of ['Win32', 'Linux x86_64', 'iPad', 'iPhone', '']) {
+    assert.equal(logic.isMacPlatform(platform), false, platform);
+  }
+  assert.deepEqual(shape(logic.selectionModifiers(true)), { key: 'altKey', value: true });
+  assert.deepEqual(shape(logic.selectionModifiers(false)), { key: 'shiftKey', value: true });
 });

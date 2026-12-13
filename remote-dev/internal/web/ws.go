@@ -34,6 +34,7 @@ const (
 	closeExpired         = websocket.StatusCode(4003)
 	closeRevoked         = websocket.StatusCode(4004)
 	closeShellExited     = websocket.StatusCode(4005)
+	closeCopyModeFailed  = websocket.StatusCode(4006)
 )
 
 // defaultRevalidateInterval bounds how long an auth-side revocation can go
@@ -60,21 +61,23 @@ type wsConn interface {
 // still disconnected by the write timeout, and a closed writer releases every
 // blocked sender.
 type wsWriter struct {
-	conn   wsConn
-	ch     chan wsMessage
-	done   chan struct{}
-	once   sync.Once
-	mu     sync.Mutex
-	cause  string
-	code   websocket.StatusCode
-	reason string
+	conn        wsConn
+	ch          chan wsMessage
+	done        chan struct{}
+	handlerDone chan struct{}
+	once        sync.Once
+	mu          sync.Mutex
+	cause       string
+	code        websocket.StatusCode
+	reason      string
 }
 
 func newWSWriter(conn wsConn) *wsWriter {
 	return &wsWriter{
-		conn: conn,
-		ch:   make(chan wsMessage, wsOutputQueue),
-		done: make(chan struct{}),
+		conn:        conn,
+		ch:          make(chan wsMessage, wsOutputQueue),
+		done:        make(chan struct{}),
+		handlerDone: make(chan struct{}),
 	}
 }
 
@@ -182,33 +185,40 @@ func clientCloseCode(err error) websocket.StatusCode {
 
 func (w *wsWriter) finished() <-chan struct{} { return w.done }
 
+// closeNow asks the transport to drop immediately. It is used only after a
+// bounded wait for a replaced handler, so a zombie peer cannot pin the new
+// connection. The normal close handshake still gets the first chance to send
+// the replacement close code.
+func (w *wsWriter) closeNow() {
+	if closer, ok := w.conn.(interface{ CloseNow() error }); ok {
+		_ = closer.CloseNow()
+	}
+}
+
 // terminalHub enforces one active browser socket per account. A second
-// connection replaces the first so a sleeping phone can reconnect.
+// connection replaces the first so a sleeping phone can reconnect. The atomic
+// pointer lets pane operations check ownership without taking a second lock.
 type terminalHub struct {
-	mu      sync.Mutex
-	current *wsWriter
+	current atomic.Pointer[wsWriter]
 }
 
 func (h *terminalHub) register(w *wsWriter) *wsWriter {
-	h.mu.Lock()
-	previous := h.current
-	h.current = w
-	h.mu.Unlock()
-	return previous
+	return h.current.Swap(w)
 }
 
 func (h *terminalHub) unregister(w *wsWriter) {
-	h.mu.Lock()
-	if h.current == w {
-		h.current = nil
-	}
-	h.mu.Unlock()
+	h.current.CompareAndSwap(w, nil)
+}
+
+func (h *terminalHub) isCurrent(w *wsWriter) bool {
+	return h.current.Load() == w
 }
 
 type controlMessage struct {
-	Type string  `json:"type"`
-	Cols *uint16 `json:"cols"`
-	Rows *uint16 `json:"rows"`
+	Type  string  `json:"type"`
+	Cols  *uint16 `json:"cols"`
+	Rows  *uint16 `json:"rows"`
+	Lines *int    `json:"lines"`
 }
 
 func (s *Server) terminalWS(w http.ResponseWriter, r *http.Request) {
@@ -248,6 +258,9 @@ func (s *Server) terminalWS(w http.ResponseWriter, r *http.Request) {
 
 	writer := newWSWriter(conn)
 	go writer.run()
+	// controller.close runs before this channel closes (LIFO), so a replacement
+	// that waits for handlerDone knows pane/key cleanup has finished.
+	defer close(writer.handlerDone)
 	opened := time.Now()
 	var bytesIn, bytesOut atomic.Int64
 	// Register the log first so it runs after the close defer below and can
@@ -268,10 +281,28 @@ func (s *Server) terminalWS(w http.ResponseWriter, r *http.Request) {
 	defer writer.closeWith("client_close", websocket.StatusNormalClosure, "")
 	if previous := s.hub.register(writer); previous != nil {
 		previous.closeWith("replaced", closeReplaced, "replaced by a newer connection")
+		// Give the normal close handshake a chance to deliver 4001, then force
+		// a zombie transport down and wait for the old handler's cleanup.
+		select {
+		case <-previous.handlerDone:
+		case <-time.After(replacementWaitBudget):
+			previous.closeNow()
+			select {
+			case <-previous.handlerDone:
+			case <-time.After(replacementWaitBudget):
+			}
+		}
 	}
 	defer s.hub.unregister(writer)
+	controller := s.registerController(writer)
+	defer controller.close()
 
+	// Start is serialized with tab/reset/close: a reset must not kill the
+	// session while the new PTY is being attached, and a tab change must not
+	// race the session creation.
+	s.paneMu.Lock()
 	term, err := s.Terminal.Start(r.Context(), cols, rows)
+	s.paneMu.Unlock()
 	if err != nil {
 		s.Logger.Error("terminal start failed", "err", err)
 		writer.sendControl(map[string]string{"type": "error", "code": "terminal_unavailable", "message": "terminal unavailable"})
@@ -283,13 +314,14 @@ func (s *Server) terminalWS(w http.ResponseWriter, r *http.Request) {
 		writer.closeWith("start_failed", closeBadRequest, "terminal unavailable")
 		return
 	}
-	defer func() { _ = term.Close() }()
+	controller.term = term
 
 	s.Logger.Info("terminal open", "username", session.User.Username, "client", ClientIP(r))
 
-	if !writer.sendControl(map[string]string{"type": "ready"}) {
+	if !controller.startup(r.Context()) {
 		return
 	}
+	controller.startWatcher()
 
 	idle := s.Config.IdleTimeout
 	if idle <= 0 {
@@ -400,15 +432,34 @@ func (s *Server) terminalWS(w http.ResponseWriter, r *http.Request) {
 		idleTimer.Reset(idle)
 		switch messageType {
 		case websocket.MessageBinary:
-			// Bound the PTY write so a shell that stops reading input cannot
-			// pin this handler and its tmux client. The deadline is re-armed
-			// per frame; an expiry closes the socket instead of leaking it.
-			if err := term.SetWriteDeadline(time.Now().Add(terminalWriteTimeout)); err != nil {
-				s.Logger.Debug("terminal write deadline unsupported", "err", err)
-			}
-			if _, err := term.Write(data); err != nil {
-				writer.closeWith("terminal_write_failed", websocket.StatusInternalError, "terminal write failed")
-				return
+			// The controller holds paneMu across cancel + write so a
+			// replacement or tab change cannot interleave. A real copy-mode
+			// cancel failure drops this key and closes the socket rather than
+			// reordering it after a later key.
+			if err := controller.writeKey(r.Context(), data); err != nil {
+				switch {
+				case errors.Is(err, errStaleConnection):
+					// A replacement or reset already owns the pane. Record a
+					// normal close before the PTY cleanup runs so the read
+					// goroutine does not turn this into a shell-exit frame.
+					writer.closeWith("stale_connection", websocket.StatusNormalClosure, "")
+					return
+				case errors.Is(err, errCopyModeCancel):
+					writer.sendControl(map[string]string{
+						"type":    "error",
+						"code":    "copy_mode_cancel_failed",
+						"message": "tmux copy mode could not be cancelled; the current input was dropped",
+					})
+					select {
+					case <-time.After(paneModeStatusTimeout):
+					case <-writer.finished():
+					}
+					writer.closeWith("copy_mode_cancel_failed", closeCopyModeFailed, "copy mode cancel failed")
+					return
+				default:
+					writer.closeWith("terminal_write_failed", websocket.StatusInternalError, "terminal write failed")
+					return
+				}
 			}
 		case websocket.MessageText:
 			if len(data) > wsControlLimit {
@@ -429,6 +480,18 @@ func (s *Server) terminalWS(w http.ResponseWriter, r *http.Request) {
 				if err := term.Resize(*control.Cols, *control.Rows); err != nil {
 					writer.sendControl(map[string]string{"type": "error", "code": "invalid_resize", "message": "resize out of bounds"})
 				}
+			case "scroll":
+				if control.Lines == nil {
+					writer.sendControl(map[string]string{"type": "error", "code": "invalid_control", "message": "scroll requires integer lines"})
+					continue
+				}
+				controller.scroll(r.Context(), *control.Lines)
+			case "scroll-end":
+				if control.Lines != nil {
+					writer.sendControl(map[string]string{"type": "error", "code": "invalid_control", "message": "scroll-end does not accept lines"})
+					continue
+				}
+				controller.scrollEnd(r.Context())
 			case "ping":
 				writer.sendControl(map[string]string{"type": "pong"})
 			default:

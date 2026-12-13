@@ -364,7 +364,8 @@
           continue;
         }
         // Ignore final results while the speaker is playing so the mic does
-        // not transcribe the TTS output back into the terminal.
+        // not transcribe the TTS output back into the terminal. Recognition is
+        // paused before playback; this covers late results from the abort.
         if (speaking || queue.length > 0) {
           continue;
         }

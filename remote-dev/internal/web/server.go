@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/rwgriffithv/agent-dev-env/remote-dev/internal/config"
@@ -87,6 +88,10 @@ type TerminalBackend interface {
 	SelectWindow(ctx context.Context, id string) error
 	NewWindow(ctx context.Context) error
 	KillSession(ctx context.Context) error
+	PaneState(ctx context.Context) (terminal.PaneState, error)
+	Scroll(ctx context.Context, pane terminal.PaneState, lines int) error
+	CancelCopyMode(ctx context.Context, paneID string) error
+	CancelCopyModeInSession(ctx context.Context) error
 }
 
 // Server wires the BFF dependencies.
@@ -105,6 +110,16 @@ type Server struct {
 	loginDelay         time.Duration
 	voiceMu            sync.Mutex
 	voiceCurrent       *voiceRegistration
+
+	// paneMu serializes every tmux pane operation for the fixed session:
+	// scrolls, key writes, copy-mode cleanup, tab changes, reset, startup, and
+	// close. The generation and epoch fence old sockets and pre-tab scroll
+	// frames.
+	paneMu            sync.Mutex
+	paneEpoch         atomic.Uint64
+	sessionGeneration uint64
+	panePollInterval  time.Duration
+	currentController *scrollController
 }
 
 // New constructs the server. Cookie lifetime comes from the session response
@@ -133,6 +148,7 @@ func New(cfg config.Config, logger *slog.Logger) (*Server, error) {
 		hub:                &terminalHub{},
 		revalidateInterval: defaultRevalidateInterval,
 		loginDelay:         defaultLoginFailureDelay,
+		panePollInterval:   defaultPanePollInterval,
 	}, nil
 }
 

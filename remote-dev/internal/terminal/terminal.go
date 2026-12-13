@@ -31,6 +31,31 @@ var (
 	ErrInvalidWindow = errors.New("invalid tmux window id")
 	// ErrWindowNotFound means the tmux window no longer exists.
 	ErrWindowNotFound = errors.New("tmux window not found")
+	// ErrInvalidPane means the server generated a malformed tmux pane ID.
+	ErrInvalidPane = errors.New("invalid tmux pane id")
+	// ErrNotInMode means tmux reported that the pane is not in a mode.
+	ErrNotInMode = errors.New("tmux pane is not in a mode")
+	// ErrPaneGone means the pane no longer exists. Callers treat this as a
+	// benign cleanup result, never as a copy-mode failure.
+	ErrPaneGone = errors.New("tmux pane no longer exists")
+	// ErrSessionGone means the fixed session or its tmux server is gone.
+	ErrSessionGone = errors.New("tmux session no longer exists")
+)
+
+// PaneState is the tmux pane the PTY currently displays. ID is a
+// server-generated %N pane ID; the browser never supplies it.
+type PaneState struct {
+	ID        string
+	Alternate bool
+	Mouse     bool
+	InMode    bool
+}
+
+const (
+	paneQueryTimeout  = 2 * time.Second
+	scrollTimeout     = 2 * time.Second
+	paneActionTimeout = 2 * time.Second
+	maxScrollLines    = 24
 )
 
 const (
@@ -250,6 +275,246 @@ func (b *Backend) ListWindows(ctx context.Context) ([]Window, error) {
 		return windows[i].Index < windows[j].Index
 	})
 	return windows, nil
+}
+
+// PaneState returns the active pane in the session's current window. A
+// missing session or server is reported as ErrSessionGone, never as a
+// zero-value shell pane. The query uses list-panes because display-message
+// exits successfully with empty fields for a missing session.
+func (b *Backend) PaneState(ctx context.Context) (PaneState, error) {
+	operationCtx, cancel := context.WithTimeout(ctx, paneQueryTimeout)
+	defer cancel()
+	list := b.diagnosticCommand(operationCtx, "list-panes", "-t", "="+b.TmuxSession+":", "-F",
+		"#{pane_id}\t#{pane_active}\t#{alternate_on}\t#{mouse_any_flag}\t#{pane_in_mode}")
+	var stderr bytes.Buffer
+	list.Stderr = &stderr
+	output, err := list.Output()
+	if err != nil {
+		if operationCtx.Err() != nil {
+			return PaneState{}, operationCtx.Err()
+		}
+		if missingSessionError(stderr.String()) {
+			return PaneState{}, ErrSessionGone
+		}
+		if missingPaneError(stderr.String()) {
+			return PaneState{}, ErrPaneGone
+		}
+		return PaneState{}, fmt.Errorf("query tmux pane: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	return parsePaneState(string(output))
+}
+
+// parsePaneState selects exactly one active pane from list-panes output. A
+// malformed line or zero/multiple active panes is an error, not a shell pane.
+func parsePaneState(output string) (PaneState, error) {
+	trimmed := strings.TrimSuffix(output, "\n")
+	if trimmed == "" {
+		return PaneState{}, fmt.Errorf("query tmux pane: malformed response")
+	}
+	var active *PaneState
+	for _, line := range strings.Split(trimmed, "\n") {
+		fields := strings.Split(line, "\t")
+		if len(fields) != 5 || !validPaneID(fields[0]) {
+			return PaneState{}, fmt.Errorf("query tmux pane: malformed response")
+		}
+		activeValue, err := parsePaneFlag(fields[1])
+		if err != nil {
+			return PaneState{}, fmt.Errorf("query tmux pane: malformed response")
+		}
+		alternate, err := parsePaneFlag(fields[2])
+		if err != nil {
+			return PaneState{}, fmt.Errorf("query tmux pane: malformed response")
+		}
+		mouse, err := parsePaneFlag(fields[3])
+		if err != nil {
+			return PaneState{}, fmt.Errorf("query tmux pane: malformed response")
+		}
+		inMode, err := parsePaneFlag(fields[4])
+		if err != nil {
+			return PaneState{}, fmt.Errorf("query tmux pane: malformed response")
+		}
+		if !activeValue {
+			continue
+		}
+		if active != nil {
+			return PaneState{}, fmt.Errorf("query tmux pane: malformed response")
+		}
+		active = &PaneState{ID: fields[0], Alternate: alternate, Mouse: mouse, InMode: inMode}
+	}
+	if active == nil {
+		return PaneState{}, fmt.Errorf("query tmux pane: malformed response")
+	}
+	return *active, nil
+}
+
+func parsePaneFlag(value string) (bool, error) {
+	switch value {
+	case "0":
+		return false, nil
+	case "1":
+		return true, nil
+	default:
+		return false, fmt.Errorf("invalid pane flag")
+	}
+}
+
+func validPaneID(id string) bool {
+	if len(id) < 2 || id[0] != '%' {
+		return false
+	}
+	for _, digit := range id[1:] {
+		if digit < '0' || digit > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// Scroll moves the pane's copy-mode viewport. Upward scrolling enters copy
+// mode at the bottom and scrolls back; downward scrolling returns toward the
+// live view. Alternate-screen and mouse-tracking apps are left to xterm.
+func (b *Backend) Scroll(ctx context.Context, pane PaneState, lines int) error {
+	if lines == 0 {
+		return nil
+	}
+	if lines > maxScrollLines {
+		lines = maxScrollLines
+	} else if lines < -maxScrollLines {
+		lines = -maxScrollLines
+	}
+	if pane.Alternate || pane.Mouse {
+		return nil
+	}
+	if !validPaneID(pane.ID) {
+		return fmt.Errorf("%w: %q", ErrInvalidPane, pane.ID)
+	}
+	operationCtx, cancel := context.WithTimeout(ctx, scrollTimeout)
+	defer cancel()
+
+	if lines > 0 {
+		if err := b.runPaneCommand(operationCtx, "copy-mode", "-e", "-t", pane.ID); err != nil {
+			return err
+		}
+		err := b.runPaneCommand(operationCtx, "send-keys", "-t", pane.ID, "-X", "-N",
+			strconv.Itoa(lines), "scroll-up")
+		if !errors.Is(err, ErrNotInMode) {
+			return err
+		}
+		// The pane can lose copy mode between the two commands. Enter it once
+		// more and retry the scroll; never retry any other error.
+		if retryErr := b.runPaneCommand(operationCtx, "copy-mode", "-e", "-t", pane.ID); retryErr != nil {
+			return retryErr
+		}
+		return b.runPaneCommand(operationCtx, "send-keys", "-t", pane.ID, "-X", "-N",
+			strconv.Itoa(lines), "scroll-up")
+	}
+	err := b.runPaneCommand(operationCtx, "send-keys", "-t", pane.ID, "-X", "-N",
+		strconv.Itoa(-lines), "scroll-down")
+	if errors.Is(err, ErrNotInMode) {
+		// Already at the live view.
+		return nil
+	}
+	return err
+}
+
+// CancelCopyMode exits copy mode (or another pane mode) on the target pane.
+// Missing panes and sessions are successful cleanup: no pane can contain a
+// mode if it no longer exists.
+func (b *Backend) CancelCopyMode(ctx context.Context, paneID string) error {
+	target := "=" + b.TmuxSession + ":"
+	if paneID != "" {
+		if !validPaneID(paneID) {
+			return fmt.Errorf("%w: %q", ErrInvalidPane, paneID)
+		}
+		target = paneID
+	}
+	operationCtx, cancel := context.WithTimeout(ctx, paneActionTimeout)
+	defer cancel()
+	err := b.runPaneCommand(operationCtx, "copy-mode", "-q", "-t", target)
+	if err == nil || errors.Is(err, ErrPaneGone) || errors.Is(err, ErrSessionGone) ||
+		errors.Is(err, ErrNotInMode) {
+		return nil
+	}
+	return err
+}
+
+// CancelCopyModeInSession exits pane modes in every window of the session. It
+// is used at lifecycle boundaries (startup, close, tab, reset, replacement),
+// never per key. list-panes sees all windows with -s.
+func (b *Backend) CancelCopyModeInSession(ctx context.Context) error {
+	operationCtx, cancel := context.WithTimeout(ctx, paneActionTimeout)
+	defer cancel()
+	list := b.diagnosticCommand(operationCtx, "list-panes", "-s", "-t", "="+b.TmuxSession+":", "-F",
+		"#{pane_id}\t#{pane_in_mode}")
+	var stderr bytes.Buffer
+	list.Stderr = &stderr
+	output, err := list.Output()
+	if err != nil {
+		if operationCtx.Err() != nil {
+			return operationCtx.Err()
+		}
+		if missingSessionError(stderr.String()) {
+			return nil
+		}
+		return fmt.Errorf("list tmux panes: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	for _, line := range strings.Split(strings.TrimSuffix(string(output), "\n"), "\n") {
+		if line == "" {
+			continue
+		}
+		fields := strings.Split(line, "\t")
+		if len(fields) != 2 || !validPaneID(fields[0]) {
+			return fmt.Errorf("list tmux panes: malformed response")
+		}
+		inMode, parseErr := parsePaneFlag(fields[1])
+		if parseErr != nil {
+			return fmt.Errorf("list tmux panes: malformed response")
+		}
+		if !inMode {
+			continue
+		}
+		cancelErr := b.runPaneCommand(operationCtx, "copy-mode", "-q", "-t", fields[0])
+		if cancelErr != nil && !errors.Is(cancelErr, ErrPaneGone) && !errors.Is(cancelErr, ErrSessionGone) {
+			return cancelErr
+		}
+	}
+	return nil
+}
+
+// runPaneCommand runs one pane-targeted tmux command and classifies the
+// diagnostics callers must distinguish from real failures.
+func (b *Backend) runPaneCommand(ctx context.Context, args ...string) error {
+	cmd := b.diagnosticCommand(ctx, args...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		message := stderr.String()
+		switch {
+		case missingSessionError(message):
+			return ErrSessionGone
+		case missingPaneError(message):
+			return ErrPaneGone
+		case notInModeError(message):
+			return ErrNotInMode
+		default:
+			return fmt.Errorf("tmux %s: %w: %s", args[0], err, strings.TrimSpace(message))
+		}
+	}
+	return nil
+}
+
+func missingPaneError(message string) bool {
+	lower := strings.ToLower(message)
+	return strings.Contains(lower, "can't find pane") ||
+		strings.Contains(lower, "no such pane") ||
+		strings.Contains(lower, "pane not found")
+}
+
+func notInModeError(message string) bool {
+	return strings.Contains(strings.ToLower(message), "not in a mode")
 }
 
 // SelectWindow switches the fixed session to one tmux window.

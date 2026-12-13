@@ -247,6 +247,40 @@ func (s *Server) listTabs(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, tabsResponse{Tabs: tabs})
 }
 
+// paneTransactionContext is detached from the HTTP request so a client
+// disconnect cannot leave a tab/reset transaction half-applied or a copy mode
+// behind. The transaction still has a bounded lifetime.
+func paneTransactionContext(r *http.Request) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(r.Context()), 10*time.Second)
+}
+
+// finishTabSwitch publishes the new active pane after a tab change. The caller
+// holds paneMu. A target cleanup failure does not undo the switch; it is
+// returned so the caller can report a degraded tab change while the new state
+// is still published.
+func (s *Server) finishTabSwitch(ctx context.Context) error {
+	s.paneEpoch.Add(1)
+	// The target pane can already be in a mode, especially when the tab was
+	// selected without a socket. Cancel it and publish the new state.
+	cancelErr := s.Terminal.CancelCopyMode(ctx, "")
+	if cancelErr != nil {
+		s.Logger.Debug("tab target copy-mode cancel failed", "err", cancelErr)
+	}
+	if controller := s.currentController; controller != nil {
+		// The cached pane belongs to the old tab. Clear it so the next scroll
+		// queries the new current pane instead of scrolling the old window.
+		controller.clearPaneLocked()
+		controller.lastScroll = time.Time{}
+		if cancelErr != nil {
+			// The new target may still be in a mode; the next key must cancel
+			// before writing and fail closed if that cancel also fails.
+			controller.possibleCopyMode = true
+		}
+		controller.refreshPaneLocked(ctx, s.paneEpoch.Load())
+	}
+	return cancelErr
+}
+
 func (s *Server) selectTab(w http.ResponseWriter, r *http.Request) {
 	if err := s.authorizeAPI(w, r); err != nil {
 		return
@@ -256,7 +290,17 @@ func (s *Server) selectTab(w http.ResponseWriter, r *http.Request) {
 		s.writeJSON(w, http.StatusBadRequest, apiResult{Error: "invalid_request"})
 		return
 	}
-	if err := s.Terminal.SelectWindow(r.Context(), request.ID); err != nil {
+	ctx, cancel := paneTransactionContext(r)
+	defer cancel()
+	s.paneMu.Lock()
+	if err := s.Terminal.CancelCopyModeInSession(ctx); err != nil {
+		s.paneMu.Unlock()
+		s.Logger.Error("tab select cleanup failed", "err", err)
+		s.writeJSON(w, http.StatusServiceUnavailable, apiResult{Error: "tabs_unavailable"})
+		return
+	}
+	if err := s.Terminal.SelectWindow(ctx, request.ID); err != nil {
+		s.paneMu.Unlock()
 		switch {
 		case errors.Is(err, terminal.ErrInvalidWindow):
 			s.writeJSON(w, http.StatusBadRequest, apiResult{Error: "invalid_tab"})
@@ -268,6 +312,13 @@ func (s *Server) selectTab(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	cleanupErr := s.finishTabSwitch(ctx)
+	s.paneMu.Unlock()
+	if cleanupErr != nil {
+		s.Logger.Error("tab select target cleanup failed", "err", cleanupErr)
+		s.writeJSON(w, http.StatusServiceUnavailable, apiResult{Error: "tabs_unavailable"})
+		return
+	}
 	s.Logger.Info("tab selected", "id", request.ID, "client", ClientIP(r))
 	s.writeJSON(w, http.StatusOK, apiResult{Success: true})
 }
@@ -276,8 +327,25 @@ func (s *Server) newTab(w http.ResponseWriter, r *http.Request) {
 	if err := s.authorizeAPI(w, r); err != nil {
 		return
 	}
-	if err := s.Terminal.NewWindow(r.Context()); err != nil {
+	ctx, cancel := paneTransactionContext(r)
+	defer cancel()
+	s.paneMu.Lock()
+	if err := s.Terminal.CancelCopyModeInSession(ctx); err != nil {
+		s.paneMu.Unlock()
+		s.Logger.Error("tab create cleanup failed", "err", err)
+		s.writeJSON(w, http.StatusServiceUnavailable, apiResult{Error: "tabs_unavailable"})
+		return
+	}
+	if err := s.Terminal.NewWindow(ctx); err != nil {
+		s.paneMu.Unlock()
 		s.Logger.Error("tab create failed", "err", err)
+		s.writeJSON(w, http.StatusServiceUnavailable, apiResult{Error: "tabs_unavailable"})
+		return
+	}
+	cleanupErr := s.finishTabSwitch(ctx)
+	s.paneMu.Unlock()
+	if cleanupErr != nil {
+		s.Logger.Error("tab create target cleanup failed", "err", cleanupErr)
 		s.writeJSON(w, http.StatusServiceUnavailable, apiResult{Error: "tabs_unavailable"})
 		return
 	}
@@ -289,11 +357,30 @@ func (s *Server) resetSession(w http.ResponseWriter, r *http.Request) {
 	if err := s.authorizeAPI(w, r); err != nil {
 		return
 	}
-	if err := s.Terminal.KillSession(r.Context()); err != nil {
+	ctx, cancel := paneTransactionContext(r)
+	defer cancel()
+	s.paneMu.Lock()
+	// Killing the session removes every pane and mode. A cleanup failure must
+	// not block the explicit reset.
+	if err := s.Terminal.CancelCopyModeInSession(ctx); err != nil {
+		s.Logger.Debug("reset pane cleanup failed", "err", err)
+	}
+	if err := s.Terminal.KillSession(ctx); err != nil {
+		s.paneMu.Unlock()
 		s.Logger.Error("session reset failed", "err", err)
 		s.writeJSON(w, http.StatusInternalServerError, apiResult{Error: "reset_failed"})
 		return
 	}
+	s.paneEpoch.Add(1)
+	s.sessionGeneration++
+	if controller := s.currentController; controller != nil {
+		controller.clearPaneLocked()
+		controller.lastScroll = time.Time{}
+		controller.lastPaneQueryAttempt = time.Time{}
+		controller.lastPaneQuerySuccess = time.Time{}
+		controller.queryBackoffUntil = time.Time{}
+	}
+	s.paneMu.Unlock()
 	s.Logger.Info("session reset", "client", ClientIP(r))
 	s.writeJSON(w, http.StatusOK, apiResult{Success: true})
 }

@@ -6,6 +6,9 @@
     return;
   }
 
+  var RemoteDev = window.RemoteDev;
+  var clientLogic = RemoteDev.logic;
+
   var keySequences = {
     'esc': '\u001b',
     'tab': '\t',
@@ -44,73 +47,69 @@
     }
   }
 
+  function showStatus(message, isError) {
+    if (typeof RemoteDev.showTerminalStatus === 'function') {
+      RemoteDev.showTerminalStatus(message, isError);
+    }
+  }
+
   function focusTerminal() {
-    if (window.RemoteDev.term) {
-      window.RemoteDev.term.focus();
+    if (RemoteDev.term) {
+      RemoteDev.term.focus();
     }
   }
 
-  function copyText(text) {
-    if (!text) {
-      return;
-    }
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).catch(function () {
-        fallbackCopy(text);
-      });
-      return;
-    }
-    fallbackCopy(text);
-  }
-
-  function fallbackCopy(text) {
-    var area = document.createElement('textarea');
-    area.value = text;
-    area.setAttribute('readonly', 'readonly');
-    area.style.position = 'fixed';
-    area.style.opacity = '0';
-    document.body.appendChild(area);
-    area.select();
-    try {
-      document.execCommand('copy');
-    } catch (error) {
-      window.alert('Copy is not available in this browser.');
-    }
-    document.body.removeChild(area);
-  }
-
-  function routePaste(text) {
-    if (!text) {
-      return;
-    }
-    window.RemoteDev.pasteText(text);
-    focusTerminal();
-  }
-
-  function pasteText() {
-    if (navigator.clipboard && navigator.clipboard.readText) {
-      navigator.clipboard.readText().then(function (text) {
-        routePaste(text);
-      }).catch(function () {
-        promptPaste();
-      });
-      return;
-    }
-    promptPaste();
-  }
-
-  function promptPaste() {
-    var text = window.prompt('Paste text to send to the terminal:');
-    routePaste(text);
-  }
-
+  // Clipboard is owned by clipboard.js, which loads before this module and
+  // installs RemoteDev.copyText / copySelection / fallbackCopy. The keybar and
+  // the desktop controls therefore use one implementation.
   function copySelection() {
-    var selection = window.RemoteDev.term.getSelection();
+    var term = RemoteDev.term;
+    var selection = term && typeof term.getSelection === 'function' ? term.getSelection() : '';
     if (!selection) {
       window.alert('Select text in the terminal first, then tap Copy.');
       return;
     }
-    copyText(selection);
+    var copy = RemoteDev.copySelection;
+    if (typeof copy !== 'function') {
+      showStatus('Copy failed — the clipboard is unavailable.', true);
+      return;
+    }
+    Promise.resolve(copy(selection)).then(function (ok) {
+      showStatus(ok ? 'Copied selection.' : 'Copy failed — the clipboard is unavailable.', !ok);
+      focusTerminal();
+    }).catch(function () {
+      showStatus('Copy failed — the clipboard is unavailable.', true);
+      focusTerminal();
+    });
+  }
+
+  function promptPaste() {
+    var text = window.prompt('Paste text to send to the terminal:');
+    if (text && typeof RemoteDev.pasteText === 'function') {
+      RemoteDev.pasteText(text);
+    }
+    focusTerminal();
+  }
+
+  // iOS Safari can require a user-gesture read. Prompt as the fallback so the
+  // keybar Paste action never becomes a no-op.
+  function pasteText() {
+    if (typeof RemoteDev.pasteText !== 'function') {
+      focusTerminal();
+      return;
+    }
+    if (navigator.clipboard && typeof navigator.clipboard.readText === 'function') {
+      navigator.clipboard.readText().then(function (text) {
+        if (text) {
+          RemoteDev.pasteText(text);
+        } else {
+          promptPaste();
+        }
+      }).catch(promptPaste);
+    } else {
+      promptPaste();
+    }
+    focusTerminal();
   }
 
   function setKeybarVisible(visible) {
@@ -128,11 +127,11 @@
       }
       var action = button.dataset.action;
       if (action === 'ctrl') {
-        window.RemoteDev.setCtrl(button.getAttribute('aria-pressed') !== 'true');
+        RemoteDev.setCtrl(button.getAttribute('aria-pressed') !== 'true');
         return;
       }
       if (action === 'alt') {
-        window.RemoteDev.setAlt(button.getAttribute('aria-pressed') !== 'true');
+        RemoteDev.setAlt(button.getAttribute('aria-pressed') !== 'true');
         return;
       }
       if (action === 'paste') {
@@ -144,26 +143,26 @@
         return;
       }
       if (action === 'keyboard') {
-        if (document.activeElement === window.RemoteDev.term.textarea) {
-          window.RemoteDev.term.blur();
+        if (document.activeElement === RemoteDev.term.textarea) {
+          RemoteDev.term.blur();
         } else {
           focusTerminal();
         }
         return;
       }
       if (action === 'font-up') {
-        window.RemoteDev.setFontSize(window.RemoteDev.getFontSize() + 1);
+        RemoteDev.setFontSize(RemoteDev.getFontSize() + 1);
         return;
       }
       if (action === 'font-down') {
-        window.RemoteDev.setFontSize(window.RemoteDev.getFontSize() - 1);
+        RemoteDev.setFontSize(RemoteDev.getFontSize() - 1);
         return;
       }
       var key = button.dataset.key;
       if (key && keySequences[key]) {
-        window.RemoteDev.setCtrl(false);
-        window.RemoteDev.setAlt(false);
-        window.RemoteDev.sendKey(keySequences[key]);
+        RemoteDev.setCtrl(false);
+        RemoteDev.setAlt(false);
+        RemoteDev.sendKey(keySequences[key]);
         focusTerminal();
       }
     });
@@ -203,20 +202,40 @@
     }
   }
 
-  // One-finger touch scrolling for the TUI. Long-press selection is disabled
-  // on touch (see above); the gesture only translates vertical drags to wheel
-  // events.
-  if (terminalElement) {
-    var startX = 0;
-    var startY = 0;
-    var lastY = 0;
-    var scrollActive = false;
-    var scrollPixels = 0;
-    var scrollFrame = null;
-    var SCROLL_THRESHOLD = 8;
-    var SCROLL_STEP = 24;
-    var MAX_LINES_PER_FRAME = 3;
+  // Touch scrolling. In a shell the drag becomes a server-side tmux scroll;
+  // in a TUI or mouse-tracking app it stays a synthetic wheel, byte-for-byte
+  // unchanged. The closure state is cancellable from app.js through
+  // RemoteDev.cancelMobileScroll (for input, tab, reset, reconnect, close).
+  var SCROLL_THRESHOLD = 8;
+  var SCROLL_STEP = 24;
+  var MAX_LINES_PER_FRAME = 3;
+  var MAX_SCROLL_PIXELS = SCROLL_STEP * 240;
+  var startX = 0;
+  var startY = 0;
+  var lastY = 0;
+  var scrollActive = false;
+  var scrollPixels = 0;
+  var scrollFrame = null;
 
+  function clearScrollFrame() {
+    if (scrollFrame) {
+      window.cancelAnimationFrame(scrollFrame);
+      scrollFrame = null;
+    }
+  }
+
+  function resetTouchScroll() {
+    scrollActive = false;
+    scrollPixels = 0;
+    clearScrollFrame();
+  }
+
+  function cancelMobileScroll() {
+    resetTouchScroll();
+  }
+  RemoteDev.cancelMobileScroll = cancelMobileScroll;
+
+  if (terminalElement) {
     // Some engines ignore deltaMode when a WheelEvent is constructed and always
     // treat deltaY as pixels. Probe once so the synthetic delta is still at
     // least one line in either interpretation.
@@ -256,11 +275,11 @@
     }
 
     function sentFrames() {
-      return window.RemoteDev.sentCount();
+      return RemoteDev.sentCount();
     }
 
     function emitWheel(lines) {
-      var term = window.RemoteDev.term;
+      var term = RemoteDev.term;
       if (!term || !term.element || typeof WheelEvent !== 'function') {
         return;
       }
@@ -280,7 +299,7 @@
       // SGR wheel sequence directly. Only do this while the application has
       // asked for mouse tracking, so a plain shell never receives mouse bytes.
       if (mouseEventsActive(term) && sentFrames() === before) {
-        window.RemoteDev.sendRaw('\u001b[<' + (lines > 0 ? 65 : 64) + ';' + target.col + ';' + target.row + 'M');
+        RemoteDev.sendRaw('\u001b[<' + (lines > 0 ? 65 : 64) + ';' + target.col + ';' + target.row + 'M');
       }
     }
 
@@ -292,7 +311,14 @@
       }
       lines = Math.max(-MAX_LINES_PER_FRAME, Math.min(MAX_LINES_PER_FRAME, lines));
       scrollPixels -= lines * SCROLL_STEP;
-      emitWheel(lines);
+      if (typeof RemoteDev.scrollMode === 'function' &&
+          RemoteDev.scrollMode() === 'shell' &&
+          typeof RemoteDev.scrollLines === 'function' &&
+          clientLogic) {
+        RemoteDev.scrollLines(clientLogic.shellScrollLines(lines));
+      } else {
+        emitWheel(lines);
+      }
       if (Math.abs(scrollPixels) >= SCROLL_STEP) {
         scheduleScroll();
       }
@@ -307,8 +333,7 @@
 
     terminalElement.addEventListener('touchstart', function (event) {
       if (event.touches.length !== 1) {
-        scrollActive = false;
-        scrollPixels = 0;
+        resetTouchScroll();
         return;
       }
       startX = event.touches[0].clientX;
@@ -320,8 +345,7 @@
 
     terminalElement.addEventListener('touchmove', function (event) {
       if (event.touches.length !== 1) {
-        scrollActive = false;
-        scrollPixels = 0;
+        resetTouchScroll();
         return;
       }
       var touch = event.touches[0];
@@ -337,18 +361,21 @@
       }
       event.preventDefault();
       scrollPixels += lastY - touch.clientY;
+      if (scrollPixels > MAX_SCROLL_PIXELS) {
+        scrollPixels = MAX_SCROLL_PIXELS;
+      } else if (scrollPixels < -MAX_SCROLL_PIXELS) {
+        scrollPixels = -MAX_SCROLL_PIXELS;
+      }
       lastY = touch.clientY;
       scheduleScroll();
     }, { passive: false });
 
     terminalElement.addEventListener('touchend', function () {
-      scrollActive = false;
-      scrollPixels = 0;
+      resetTouchScroll();
     }, { passive: true });
 
     terminalElement.addEventListener('touchcancel', function () {
-      scrollActive = false;
-      scrollPixels = 0;
+      resetTouchScroll();
     }, { passive: true });
   }
 })();

@@ -48,11 +48,32 @@
   var bufferCount = document.getElementById('buffer-count');
   var bufferStatus = document.getElementById('buffer-status');
   var bufferSend = document.getElementById('buffer-send');
+  var terminalStatus = document.getElementById('terminal-status');
+  var selectToggle = document.getElementById('select-toggle');
+  var copySelectionButton = document.getElementById('copy-selection');
 
   // Phones redraw the full OpenCode alternate screen on every keystroke, so
   // keep the render budget smaller there: no cursor blink and a shorter
   // scrollback. Desktop keeps the larger buffer.
   var compact = window.matchMedia('(max-width: 720px)').matches;
+
+  // Pane state starts safe (TUI-safe) until the server's ready message arrives.
+  // The publisher only sends a pane message when the public mode changes.
+  var paneAlternate = true;
+  var paneMouse = true;
+  var paneMode = '';
+  var selectMode = false;
+  var wheelPending = 0;
+  var scrollPending = 0;
+  var scrollTimer = null;
+  var statusTimer = null;
+  var readyTimer = null;
+  var isMac = clientLogic.isMacPlatform(navigator.platform);
+  var SCROLL_FLUSH_MS = 50;
+  var SCROLL_LINES_PER_FRAME = 24;
+  var MAX_PENDING_SCROLL_LINES = 240;
+  var READY_TIMEOUT_MS = 5000;
+  var STATUS_TIMEOUT_MS = 5000;
 
   var fontSize = (function () {
     var stored = parseInt(readPreference('rd-font-size') || '', 10);
@@ -68,6 +89,7 @@
     fontSize: fontSize,
     fontFamily: '"SFMono-Regular", ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace',
     allowProposedApi: false,
+    macOptionClickForcesSelection: true,
     theme: {
       background: '#111417',
       foreground: '#e6e6e6',
@@ -78,6 +100,33 @@
   var fitAddon = new FitAddon.FitAddon();
   term.loadAddon(fitAddon);
   term.open(terminalElement);
+
+  // Shell wheel handling goes through the server so it scrolls tmux history
+  // instead of emitting arrows into bash. TUI and mouse-tracking apps keep
+  // xterm's native wheel path byte-for-byte.
+  if (typeof term.attachCustomWheelEventHandler === 'function') {
+    term.attachCustomWheelEventHandler(function (event) {
+      if (scrollMode() !== 'shell') {
+        return true;
+      }
+      if (event.ctrlKey) {
+        return false;
+      }
+      event.preventDefault();
+      var pixels = clientLogic.wheelPixels(event.deltaY, event.deltaMode, term.rows);
+      if (pixels === 0) {
+        return false;
+      }
+      // Positive lines mean older output; a positive wheel delta means newer.
+      var reduced = clientLogic.reduceWheel(
+        wheelPending, -pixels, 24, SCROLL_LINES_PER_FRAME);
+      wheelPending = reduced.pending;
+      if (reduced.lines !== 0) {
+        queueScroll(reduced.lines);
+      }
+      return false;
+    });
+  }
 
   // Gboard and SwiftKey edit the hidden textarea anywhere, not just at the
   // end: a tapped suggestion replaces a word. xterm.js 6.0.0 diffs the
@@ -282,6 +331,40 @@
     clearInputResidue();
   }, true);
 
+  // Desktop Select/Copy. The controls keep focus on the hidden terminal
+  // textarea via mousedown+preventDefault, so clicking Copy does not collapse
+  // the xterm selection. Select forces the xterm modifier only while a
+  // mouse-tracking app owns the mouse; in a shell an ordinary drag already
+  // selects, so the handler is a no-op there.
+  if (selectToggle) {
+    selectToggle.addEventListener('mousedown', function (event) {
+      event.preventDefault();
+    });
+    selectToggle.addEventListener('click', function () {
+      setSelectMode(!selectMode);
+    });
+  }
+  if (copySelectionButton) {
+    copySelectionButton.addEventListener('mousedown', function (event) {
+      event.preventDefault();
+    });
+    copySelectionButton.addEventListener('click', copySelectionToClipboard);
+  }
+  if (typeof term.onSelectionChange === 'function') {
+    term.onSelectionChange(updateCopyButton);
+  }
+  terminalElement.addEventListener('mousedown', function (event) {
+    if (!selectMode || event.button !== 0 || !liveMouseEvents()) {
+      return;
+    }
+    var modifier = clientLogic.selectionModifiers(isMac);
+    try {
+      Object.defineProperty(event, modifier.key, { value: modifier.value });
+    } catch (error) {
+      // The browser refused the override; ordinary selection still works.
+    }
+  }, true);
+
   var socket = null;
   var reconnectAttempt = 0;
   var reconnectTimer = null;
@@ -316,6 +399,215 @@
         statusText.textContent = label;
       }
     }
+  }
+
+  // Scroll/copy-mode errors are statuses, not terminal writes: a local write
+  // would corrupt a frozen TUI or copy-mode view.
+  function showTerminalStatus(message, isError) {
+    if (!terminalStatus) {
+      return;
+    }
+    if (statusTimer) {
+      window.clearTimeout(statusTimer);
+      statusTimer = null;
+    }
+    terminalStatus.textContent = message || '';
+    terminalStatus.classList.toggle('error', !!isError);
+    terminalStatus.hidden = !message;
+    if (message) {
+      statusTimer = window.setTimeout(function () {
+        statusTimer = null;
+        terminalStatus.hidden = true;
+        terminalStatus.textContent = '';
+      }, STATUS_TIMEOUT_MS);
+    }
+  }
+
+  // The live class changes as soon as xterm enters mouse tracking; the pane
+  // booleans from the server can be up to one poll interval behind.
+  function liveMouseEvents() {
+    return !!(term.element && term.element.classList.contains('enable-mouse-events'));
+  }
+
+  function scrollMode() {
+    return clientLogic.scrollMode(paneAlternate, paneMouse, liveMouseEvents());
+  }
+
+  function clearReadyTimeout() {
+    if (readyTimer) {
+      window.clearTimeout(readyTimer);
+      readyTimer = null;
+    }
+  }
+
+  function armReadyTimeout() {
+    clearReadyTimeout();
+    readyTimer = window.setTimeout(function () {
+      readyTimer = null;
+      showTerminalStatus('The terminal did not become ready. Reconnecting…', true);
+      reconnectNow();
+    }, READY_TIMEOUT_MS);
+  }
+
+  // Clear client-side scroll work without touching typed input. Full-buffer
+  // text is user-owned and must survive this; the mobile touch accumulators are
+  // closure-local, so they are cleared through the mobile bridge.
+  function cancelPendingScroll() {
+    if (scrollTimer) {
+      window.clearTimeout(scrollTimer);
+      scrollTimer = null;
+    }
+    scrollPending = 0;
+    wheelPending = 0;
+    if (window.RemoteDev && typeof window.RemoteDev.cancelMobileScroll === 'function') {
+      window.RemoteDev.cancelMobileScroll();
+    }
+  }
+
+  function sendScrollEnd() {
+    return sendControl({ type: 'scroll-end' });
+  }
+
+  function scheduleScrollFlush() {
+    if (scrollTimer) {
+      return;
+    }
+    scrollTimer = window.setTimeout(flushScroll, SCROLL_FLUSH_MS);
+  }
+
+  // Signed lines: positive is older output. Coalesce for battery and latency,
+  // cap the pending total, and let the server drop excess frames.
+  function queueScroll(lines) {
+    var value = Math.trunc(Number(lines));
+    if (!isFinite(value) || value === 0) {
+      return;
+    }
+    scrollPending += value;
+    if (scrollPending > MAX_PENDING_SCROLL_LINES) {
+      scrollPending = MAX_PENDING_SCROLL_LINES;
+    } else if (scrollPending < -MAX_PENDING_SCROLL_LINES) {
+      scrollPending = -MAX_PENDING_SCROLL_LINES;
+    }
+    scheduleScrollFlush();
+  }
+
+  function flushScroll() {
+    scrollTimer = null;
+    if (scrollPending === 0) {
+      return;
+    }
+    if (!socket || socket.readyState !== WebSocket.OPEN || scrollMode() !== 'shell') {
+      scrollPending = 0;
+      return;
+    }
+    var lines = scrollPending;
+    if (lines > SCROLL_LINES_PER_FRAME) {
+      lines = SCROLL_LINES_PER_FRAME;
+    } else if (lines < -SCROLL_LINES_PER_FRAME) {
+      lines = -SCROLL_LINES_PER_FRAME;
+    }
+    scrollPending -= lines;
+    if (!sendControl({ type: 'scroll', lines: lines })) {
+      scrollPending = 0;
+      return;
+    }
+    if (scrollPending !== 0) {
+      scheduleScrollFlush();
+    }
+  }
+
+  function fitIfDimensionsChanged() {
+    var cols = term.cols;
+    var rows = term.rows;
+    try {
+      fitAddon.fit();
+    } catch (error) {
+      return;
+    }
+    if (term.cols !== cols || term.rows !== rows) {
+      sendResize();
+    }
+  }
+
+  function setPaneMode(alternate, mouse) {
+    var next = alternate ? 'tui' : (mouse ? 'mouse' : 'shell');
+    paneAlternate = alternate;
+    paneMouse = mouse;
+    if (next === paneMode) {
+      return;
+    }
+    var changed = paneMode !== '';
+    paneMode = next;
+    body.classList.toggle('tui-view', next === 'tui');
+    body.classList.toggle('mouse-view', next === 'mouse');
+    body.classList.toggle('shell-view', next === 'shell');
+    // Duplicate pane state from the publisher must not interrupt a gesture.
+    if (changed) {
+      cancelPendingScroll();
+      sendScrollEnd();
+    }
+    fitIfDimensionsChanged();
+  }
+
+  // The server sends explicit booleans. A malformed or missing field means the
+  // safe TUI state, never truthy coercion and never a synthetic shell.
+  function applyPaneState(message) {
+    var alternate = typeof message.alternate === 'boolean' ? message.alternate : true;
+    var mouse = typeof message.mouse === 'boolean' ? message.mouse : true;
+    setPaneMode(alternate, mouse);
+  }
+
+  function setSelectMode(value) {
+    selectMode = !!value;
+    body.classList.toggle('select-mode', selectMode);
+    if (selectToggle) {
+      selectToggle.setAttribute('aria-pressed', selectMode ? 'true' : 'false');
+    }
+    if (!selectMode) {
+      if (typeof term.clearSelection === 'function') {
+        term.clearSelection();
+      }
+    }
+    updateCopyButton();
+    term.focus();
+  }
+
+  function updateCopyButton() {
+    if (!copySelectionButton) {
+      return;
+    }
+    var has = typeof term.hasSelection === 'function' && term.hasSelection();
+    copySelectionButton.hidden = !(has && term.getSelection().length > 0);
+  }
+
+  function copySelectionToClipboard() {
+    var selection = term.getSelection();
+    if (!selection) {
+      showTerminalStatus('Select text in the terminal first.', true);
+      term.focus();
+      return;
+    }
+    var copy = window.RemoteDev.copySelection || function (text) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        return navigator.clipboard.writeText(text).then(function () {
+          return true;
+        });
+      }
+      return Promise.resolve(false);
+    };
+    var result;
+    try {
+      result = copy(selection);
+    } catch (error) {
+      result = false;
+    }
+    Promise.resolve(result).then(function (ok) {
+      showTerminalStatus(ok ? 'Copied selection.' : 'Copy failed — the clipboard is unavailable.', !ok);
+      term.focus();
+    }).catch(function () {
+      showTerminalStatus('Copy failed — the clipboard is unavailable.', true);
+      term.focus();
+    });
   }
 
   function showOverlay(text, showReconnect, showReset, reconnectLabel) {
@@ -364,6 +656,10 @@
   var sentCount = 0;
 
   function sendRaw(data) {
+    // A key must follow the server-side copy-mode cancel, so pending scroll is
+    // dropped before any input frame, including keybar/paste/voice paths that
+    // bypass sendInput.
+    cancelPendingScroll();
     if (socket && socket.readyState === WebSocket.OPEN) {
       socket.send(encoder.encode(data));
       sentCount += 1;
@@ -600,6 +896,9 @@
   }
 
   function sendInput(data) {
+    // Cancel before the batching decision: a printable key can wait 100ms, and
+    // a pending scroll frame must not be applied after the key reaches the PTY.
+    cancelPendingScroll();
     if (!data) {
       return;
     }
@@ -640,6 +939,17 @@
         renderBufferView();
         return;
       case 'pty':
+        // In Buffer mode this path is the explicit submit command: append the
+        // remainder with the normal joiner, then let Enter send the box once.
+        // In PTY mode it is ordinary dictation and always ends with one Enter.
+        if (fullBuffer) {
+          if (decision.text) {
+            handleFullBufferInput(
+              clientLogic.dictationJoiner(bufferText, decision.text) + decision.text);
+          }
+          sendInput('\r');
+          return;
+        }
         sendInput(decision.text);
         sendInput('\r');
         return;
@@ -724,7 +1034,9 @@
   function sendControl(payload) {
     if (socket && socket.readyState === WebSocket.OPEN) {
       socket.send(JSON.stringify(payload));
+      return true;
     }
+    return false;
   }
 
   function transformInput(data) {
@@ -806,6 +1118,10 @@
     if (document.hidden) {
       return;
     }
+    // Drop queued scroll before the socket goes away; the server close path
+    // also cleans copy mode independently.
+    cancelPendingScroll();
+    sendScrollEnd();
     if (reconnectTimer) {
       window.clearTimeout(reconnectTimer);
       reconnectTimer = null;
@@ -895,7 +1211,10 @@
       reconnectAttempt = 0;
       lastInbound = Date.now();
       setStatus('online');
-      hideOverlay();
+      // The overlay stays until ready: the pane mode decides the shell inset
+      // and whether wheel input belongs to xterm or the server.
+      armReadyTimeout();
+      cancelPendingScroll();
       fit();
       clearInputResidue();
       term.focus();
@@ -921,6 +1240,8 @@
       if (socket === current) {
         socket = null;
       }
+      clearReadyTimeout();
+      cancelPendingScroll();
       clearInputResidue();
       setStatus('offline');
       var outcome = clientLogic.closeOutcome(event.code, reconnectAttempt, MAX_HANDSHAKE_RETRIES);
@@ -958,9 +1279,21 @@
     if (!message || typeof message.type !== 'string') {
       return;
     }
-    if (message.type === 'error') {
-      term.write('\r\n\u001b[31m' + String(message.message || 'terminal error') + '\u001b[0m\r\n');
+    if (message.type === 'ready') {
+      clearReadyTimeout();
+      applyPaneState(message);
+      hideOverlay();
+      fitIfDimensionsChanged();
+    } else if (message.type === 'pane') {
+      applyPaneState(message);
+    } else if (message.type === 'error') {
+      if (message.code === 'copy_mode_cancel_failed') {
+        showTerminalStatus(String(message.message || 'Terminal input is paused until reconnect.'), true);
+      } else {
+        term.write('\r\n\u001b[31m' + String(message.message || 'terminal error') + '\u001b[0m\r\n');
+      }
     } else if (message.type === 'exit') {
+      clearReadyTimeout();
       setStatus('offline');
       showOverlay('The shell session ended. Reconnect to attach again.', true, true);
     }
@@ -1005,7 +1338,6 @@
 
   if (reconnectButton) {
     reconnectButton.addEventListener('click', function () {
-      hideOverlay();
       connect();
     });
   }
@@ -1014,6 +1346,8 @@
     if (!window.confirm('Reset the tmux session? Running commands in it will end.')) {
       return;
     }
+    cancelPendingScroll();
+    sendScrollEnd();
     fetch('/api/session/reset', {
       method: 'POST',
       headers: { 'X-CSRF-Token': csrf, 'Content-Type': 'application/json' },
@@ -1176,6 +1510,11 @@
     if (tabsBusy) {
       return;
     }
+    // A tab switch changes the pane the PTY displays. Drop queued scroll and
+    // ask the server to leave the old pane's copy mode before the HTTP request;
+    // the server also serializes and bumps the pane epoch.
+    cancelPendingScroll();
+    sendScrollEnd();
     setTabsBusy(true);
     setTabsStatus('');
     postTabAction(path, body).then(function (response) {
@@ -1255,6 +1594,9 @@
   window.RemoteDev.sendKey = sendKey;
   window.RemoteDev.pasteText = pasteRemote;
   window.RemoteDev.sendDictation = sendDictation;
+  window.RemoteDev.scrollLines = queueScroll;
+  window.RemoteDev.scrollMode = scrollMode;
+  window.RemoteDev.showTerminalStatus = showTerminalStatus;
   window.RemoteDev.sentCount = function () {
     return sentCount;
   };

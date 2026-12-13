@@ -8,6 +8,7 @@
   --accent-contrast: #071018;
   --danger: #f87171;
   --radius: 10px;
+  --terminal-shell-clearance: 8px;
   color-scheme: dark;
 }
 
@@ -455,6 +456,47 @@ button:focus-visible {
   margin: 0;
   color: var(--text);
   font-size: 0.95rem;
+}
+
+.terminal-status {
+  position: absolute;
+  right: 0.75rem;
+  bottom: 0.75rem;
+  left: 0.75rem;
+  z-index: 6;
+  margin: 0 auto;
+  max-width: 34rem;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgba(14, 17, 20, 0.97);
+  color: var(--text);
+  font-size: 0.8rem;
+  text-align: center;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+.terminal-status.error {
+  border-color: rgba(248, 113, 113, 0.55);
+  color: var(--danger);
+}
+
+/* Shell-only clearance for Gboard's divider/shadow on coarse pointers. TUI and
+   mouse-tracking apps keep their exact layout. */
+@media (hover: none), (pointer: coarse) {
+  .terminal-body.shell-view #terminal {
+    padding-bottom: calc(0.25rem + var(--terminal-shell-clearance));
+  }
+
+  .desktop-only {
+    display: none !important;
+  }
+}
+
+.terminal-body.select-mode #terminal,
+.terminal-body.select-mode #terminal .xterm,
+.terminal-body.select-mode #terminal .xterm-viewport {
+  cursor: text;
 }
 
 .secondary {

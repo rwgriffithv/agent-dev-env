@@ -93,6 +93,16 @@ type fakeBackend struct {
 	resetCalls  int
 	selectCalls []string
 	newCalls    int
+
+	paneState    terminal.PaneState
+	paneErr      error
+	scrollCalls  []terminal.PaneState
+	scrollLines  []int
+	scrollErr    error
+	cancelCalls  []string
+	cancelErr    error
+	cleanupCalls int
+	cleanupErr   error
 }
 
 func (b *fakeBackend) Check() error {
@@ -145,6 +155,37 @@ func (b *fakeBackend) KillSession(_ context.Context) error {
 	defer b.mu.Unlock()
 	b.resetCalls++
 	return nil
+}
+
+func (b *fakeBackend) PaneState(_ context.Context) (terminal.PaneState, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.paneErr != nil {
+		return terminal.PaneState{}, b.paneErr
+	}
+	return b.paneState, nil
+}
+
+func (b *fakeBackend) Scroll(_ context.Context, pane terminal.PaneState, lines int) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.scrollCalls = append(b.scrollCalls, pane)
+	b.scrollLines = append(b.scrollLines, lines)
+	return b.scrollErr
+}
+
+func (b *fakeBackend) CancelCopyMode(_ context.Context, paneID string) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.cancelCalls = append(b.cancelCalls, paneID)
+	return b.cancelErr
+}
+
+func (b *fakeBackend) CancelCopyModeInSession(_ context.Context) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.cleanupCalls++
+	return b.cleanupErr
 }
 
 func (b *fakeBackend) current() *fakeSession {
@@ -264,7 +305,7 @@ func newTestServerInstance(t *testing.T, authURL string, revalidate time.Duratio
 	}
 	// Most tests exercise the login path, not the anti-enumeration padding.
 	server.loginDelay = 0
-	backend := &fakeBackend{}
+	backend := &fakeBackend{paneState: terminal.PaneState{ID: "%1"}}
 	server.Terminal = backend
 	httpServer := httptest.NewServer(server.Handler())
 	t.Cleanup(httpServer.Close)
@@ -534,12 +575,23 @@ func TestTerminalVoiceUi(t *testing.T) {
 	if textIndex == -1 || voiceIndex == -1 || textIndex > voiceIndex {
 		t.Fatal("voice-text.js must load before voice.js")
 	}
+	clipboardIndex := strings.Index(page, "/static/clipboard.js")
+	appIndex := strings.Index(page, "/static/app.js")
+	mobileIndex := strings.Index(page, "/static/mobile.js")
+	if clipboardIndex == -1 || appIndex == -1 || mobileIndex == -1 ||
+		clipboardIndex > appIndex || clipboardIndex > mobileIndex {
+		t.Fatal("clipboard.js must load before app.js and mobile.js")
+	}
 	for _, needle := range []string{
 		`role="textbox"`,
 		`aria-describedby="buffer-help"`,
 		`id="status-text"`,
 		`role="dialog"`,
 		`aria-labelledby="overlay-text"`,
+		`id="select-toggle"`,
+		`id="copy-selection"`,
+		`id="terminal-status"`,
+		`class="icon-button desktop-only"`,
 	} {
 		if !strings.Contains(page, needle) {
 			t.Errorf("terminal.html is missing %s", needle)
@@ -581,7 +633,7 @@ func TestTerminalAssetsAreVersioned(t *testing.T) {
 	if err := templates.ExecuteTemplate(&out, "terminal.html", terminalData{SessionName: "remote-dev", AssetVersion: version}); err != nil {
 		t.Fatalf("execute terminal.html: %v", err)
 	}
-	for _, asset := range []string{"xterm.css", "app.css", "xterm.js", "addon-fit.js", "app.js", "mobile.js", "voice-text.js", "voice.js"} {
+	for _, asset := range []string{"xterm.css", "app.css", "xterm.js", "addon-fit.js", "clipboard.js", "client-logic.js", "app.js", "mobile.js", "voice-text.js", "voice.js"} {
 		want := "/static/" + asset + "?v=" + version
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("terminal.html missing versioned asset %q", want)
@@ -721,6 +773,12 @@ func (a *mutableAuth) server(t *testing.T) *httptest.Server {
 
 func openTestSocket(t *testing.T, serverURL string) (*websocket.Conn, context.Context, context.CancelFunc) {
 	t.Helper()
+	conn, ctx, cancel, _ := openTestSocketReady(t, serverURL)
+	return conn, ctx, cancel
+}
+
+func openTestSocketReady(t *testing.T, serverURL string) (*websocket.Conn, context.Context, context.CancelFunc, map[string]any) {
+	t.Helper()
 	wsURL := "ws" + strings.TrimPrefix(serverURL, "http") + "/ws?cols=100&rows=40"
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	header := http.Header{}
@@ -731,12 +789,30 @@ func openTestSocket(t *testing.T, serverURL string) (*websocket.Conn, context.Co
 		cancel()
 		t.Fatalf("dial: %v", err)
 	}
-	messageType, data, err := conn.Read(ctx)
-	if err != nil || messageType != websocket.MessageText || !strings.Contains(string(data), `"ready"`) {
-		cancel()
-		t.Fatalf("ready message: %v %s", err, data)
+	message := readControlOfType(t, ctx, conn, "ready")
+	return conn, ctx, cancel, message
+}
+
+// readControlOfType reads until the wanted text control message arrives. Binary
+// shell output and unrelated control messages (pane, pong) are skipped.
+func readControlOfType(t *testing.T, ctx context.Context, conn *websocket.Conn, want string) map[string]any {
+	t.Helper()
+	for {
+		messageType, data, err := conn.Read(ctx)
+		if err != nil {
+			t.Fatalf("read %s: %v", want, err)
+		}
+		if messageType != websocket.MessageText {
+			continue
+		}
+		var message map[string]any
+		if err := json.Unmarshal(data, &message); err != nil {
+			t.Fatalf("decode control %q: %v", data, err)
+		}
+		if message["type"] == want {
+			return message
+		}
 	}
-	return conn, ctx, cancel
 }
 
 func TestWebSocketClosesOnRevokedSession(t *testing.T) {
@@ -784,6 +860,263 @@ func TestWebSocketClosesWithShellExited(t *testing.T) {
 			t.Fatalf("close status = %v, err = %v; want %v", status, err, closeShellExited)
 		}
 		return
+	}
+}
+
+func TestWebSocketReadyReportsPaneMode(t *testing.T) {
+	auth := testAuthServer(t)
+	_, backend, httpServer := newTestServerInstance(t, auth.URL, 0, nil)
+	backend.mu.Lock()
+	backend.paneState = terminal.PaneState{ID: "%1", Alternate: true, Mouse: false}
+	backend.mu.Unlock()
+
+	conn, _, cancel, ready := openTestSocketReady(t, httpServer.URL)
+	defer cancel()
+	defer func() { _ = conn.Close(websocket.StatusNormalClosure, "") }()
+
+	if ready["alternate"] != true || ready["mouse"] != false {
+		t.Fatalf("ready = %#v", ready)
+	}
+}
+
+func TestWebSocketPublishesPaneChanges(t *testing.T) {
+	auth := testAuthServer(t)
+	server, backend, httpServer := newTestServerInstance(t, auth.URL, 0, nil)
+	server.panePollInterval = 20 * time.Millisecond
+	backend.mu.Lock()
+	backend.paneState = terminal.PaneState{ID: "%1", Alternate: true, Mouse: true}
+	backend.mu.Unlock()
+
+	conn, ctx, cancel, ready := openTestSocketReady(t, httpServer.URL)
+	defer cancel()
+	defer func() { _ = conn.Close(websocket.StatusNormalClosure, "") }()
+	if ready["alternate"] != true || ready["mouse"] != true {
+		t.Fatalf("ready = %#v", ready)
+	}
+
+	backend.mu.Lock()
+	backend.paneState = terminal.PaneState{ID: "%1"}
+	backend.mu.Unlock()
+
+	pane := readControlOfType(t, ctx, conn, "pane")
+	if pane["alternate"] != false || pane["mouse"] != false {
+		t.Fatalf("pane = %#v", pane)
+	}
+}
+
+func TestWebSocketScrollControlValidation(t *testing.T) {
+	server, backend := newTestServer(t)
+	conn, ctx, cancel := openTestSocket(t, server.URL)
+	defer cancel()
+	defer func() { _ = conn.Close(websocket.StatusNormalClosure, "") }()
+
+	if err := conn.Write(ctx, websocket.MessageText, []byte(`{"type":"scroll"}`)); err != nil {
+		t.Fatalf("write scroll without lines: %v", err)
+	}
+	if message := readControlOfType(t, ctx, conn, "error"); message["code"] != "invalid_control" {
+		t.Fatalf("missing lines = %#v", message)
+	}
+
+	if err := conn.Write(ctx, websocket.MessageText, []byte(`{"type":"scroll-end","lines":3}`)); err != nil {
+		t.Fatalf("write scroll-end with lines: %v", err)
+	}
+	if message := readControlOfType(t, ctx, conn, "error"); message["code"] != "invalid_control" {
+		t.Fatalf("scroll-end lines = %#v", message)
+	}
+
+	// Zero is a validated no-op: no pane query and no tmux scroll.
+	if err := conn.Write(ctx, websocket.MessageText, []byte(`{"type":"scroll","lines":0}`)); err != nil {
+		t.Fatalf("write zero scroll: %v", err)
+	}
+	time.Sleep(50 * time.Millisecond)
+	backend.mu.Lock()
+	if len(backend.scrollCalls) != 0 {
+		backend.mu.Unlock()
+		t.Fatalf("zero scroll called tmux: %#v", backend.scrollLines)
+	}
+	backend.mu.Unlock()
+
+	// Out-of-range lines are clamped, not rejected.
+	if err := conn.Write(ctx, websocket.MessageText, []byte(`{"type":"scroll","lines":100}`)); err != nil {
+		t.Fatalf("write clamped scroll: %v", err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		backend.mu.Lock()
+		lines := append([]int(nil), backend.scrollLines...)
+		panes := append([]terminal.PaneState(nil), backend.scrollCalls...)
+		backend.mu.Unlock()
+		if len(lines) > 0 {
+			if lines[0] != 24 {
+				t.Fatalf("clamped lines = %v", lines)
+			}
+			if panes[0].ID != "%1" {
+				t.Fatalf("scroll pane = %#v", panes[0])
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("scroll was not forwarded")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestWebSocketCancelsCopyModeBeforeKey(t *testing.T) {
+	server, backend := newTestServer(t)
+	conn, ctx, cancel := openTestSocket(t, server.URL)
+	defer cancel()
+	defer func() { _ = conn.Close(websocket.StatusNormalClosure, "") }()
+
+	if err := conn.Write(ctx, websocket.MessageText, []byte(`{"type":"scroll","lines":1}`)); err != nil {
+		t.Fatalf("write scroll: %v", err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		backend.mu.Lock()
+		scrolled := len(backend.scrollLines) > 0
+		backend.mu.Unlock()
+		if scrolled {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("scroll was not forwarded")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	if err := conn.Write(ctx, websocket.MessageBinary, []byte("x")); err != nil {
+		t.Fatalf("write key: %v", err)
+	}
+	session := backend.current()
+	select {
+	case input := <-session.input:
+		if string(input) != "x" {
+			t.Fatalf("input = %q", input)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("key was not written")
+	}
+
+	backend.mu.Lock()
+	defer backend.mu.Unlock()
+	if len(backend.cancelCalls) != 1 || backend.cancelCalls[0] != "%1" {
+		t.Fatalf("cancel calls = %#v", backend.cancelCalls)
+	}
+}
+
+func TestWebSocketCopyModeCancelFailureDropsKeyAndCloses(t *testing.T) {
+	server, backend := newTestServer(t)
+	conn, ctx, cancel := openTestSocket(t, server.URL)
+	defer cancel()
+	defer func() { _ = conn.Close(websocket.StatusNormalClosure, "") }()
+
+	if err := conn.Write(ctx, websocket.MessageText, []byte(`{"type":"scroll","lines":1}`)); err != nil {
+		t.Fatalf("write scroll: %v", err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		backend.mu.Lock()
+		scrolled := len(backend.scrollLines) > 0
+		if scrolled {
+			backend.cancelErr = errors.New("permission denied")
+		}
+		backend.mu.Unlock()
+		if scrolled {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("scroll was not forwarded")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	if err := conn.Write(ctx, websocket.MessageBinary, []byte("x")); err != nil {
+		t.Fatalf("write key: %v", err)
+	}
+	message := readControlOfType(t, ctx, conn, "error")
+	if message["code"] != "copy_mode_cancel_failed" {
+		t.Fatalf("error = %#v", message)
+	}
+	for {
+		_, _, err := conn.Read(ctx)
+		if err == nil {
+			continue
+		}
+		if status := websocket.CloseStatus(err); status != closeCopyModeFailed {
+			t.Fatalf("close status = %v, err = %v; want %v", status, err, closeCopyModeFailed)
+		}
+		break
+	}
+
+	session := backend.current()
+	select {
+	case input := <-session.input:
+		t.Fatalf("key was written after cancel failure: %q", input)
+	default:
+	}
+}
+
+func TestTabsSelectCancelsPaneModesAndBumpsEpoch(t *testing.T) {
+	auth := testAuthServer(t)
+	server, backend, httpServer := newTestServerInstance(t, auth.URL, 0, nil)
+	access, csrf, token := tabCredentials(t, httpServer.URL)
+	before := server.paneEpoch.Load()
+
+	response := postTab(t, httpServer.URL, "/api/tabs/select", `{"id":"@2"}`, access, csrf, token)
+	defer func() { _ = response.Body.Close() }()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", response.StatusCode)
+	}
+	if got := server.paneEpoch.Load(); got != before+1 {
+		t.Fatalf("pane epoch = %d, want %d", got, before+1)
+	}
+	backend.mu.Lock()
+	defer backend.mu.Unlock()
+	if backend.cleanupCalls == 0 {
+		t.Fatal("tab select did not clean up in-mode panes")
+	}
+	if len(backend.cancelCalls) != 1 || backend.cancelCalls[0] != "" {
+		t.Fatalf("cancel calls = %#v", backend.cancelCalls)
+	}
+}
+
+// discardWSConn accepts writer frames without a peer, so controller unit tests
+// can fence writers without starting the full WebSocket handler.
+type discardWSConn struct{}
+
+func (discardWSConn) Write(context.Context, websocket.MessageType, []byte) error { return nil }
+func (discardWSConn) Close(websocket.StatusCode, string) error                   { return nil }
+
+func TestScrollControllerFencesReplacedSocket(t *testing.T) {
+	backend := &fakeBackend{paneState: terminal.PaneState{ID: "%1"}}
+	server := &Server{
+		Terminal: backend,
+		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
+		hub:      &terminalHub{},
+	}
+	first := newWSWriter(discardWSConn{})
+	second := newWSWriter(discardWSConn{})
+	server.hub.register(first)
+	controller := server.registerController(first)
+	server.hub.register(second)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := controller.writeKey(ctx, []byte("x")); !errors.Is(err, errStaleConnection) {
+		t.Fatalf("writeKey error = %v, want errStaleConnection", err)
+	}
+	backend.mu.Lock()
+	scrolled := len(backend.scrollLines)
+	backend.mu.Unlock()
+	if scrolled != 0 {
+		t.Fatalf("stale socket scrolled: %d", scrolled)
+	}
+	controller.scroll(ctx, 5)
+	backend.mu.Lock()
+	defer backend.mu.Unlock()
+	if len(backend.scrollLines) != 0 {
+		t.Fatalf("stale socket scrolled after replacement: %#v", backend.scrollLines)
 	}
 }
 
@@ -1019,6 +1352,30 @@ func TestTabsSelectErrors(t *testing.T) {
 				t.Fatalf("status = %d, want %d", response.StatusCode, testCase.wantStatus)
 			}
 		})
+	}
+}
+
+func TestTabsSelectTargetCleanupFailureStillSwitches(t *testing.T) {
+	auth := testAuthServer(t)
+	server, backend, httpServer := newTestServerInstance(t, auth.URL, 0, nil)
+	backend.mu.Lock()
+	backend.cancelErr = errors.New("tmux permission denied")
+	backend.mu.Unlock()
+	access, csrf, token := tabCredentials(t, httpServer.URL)
+	before := server.paneEpoch.Load()
+
+	response := postTab(t, httpServer.URL, "/api/tabs/select", `{"id":"@2"}`, access, csrf, token)
+	defer func() { _ = response.Body.Close() }()
+	if response.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503", response.StatusCode)
+	}
+	if got := server.paneEpoch.Load(); got != before+1 {
+		t.Fatalf("pane epoch = %d, want %d", got, before+1)
+	}
+	backend.mu.Lock()
+	defer backend.mu.Unlock()
+	if len(backend.selectCalls) != 1 || backend.selectCalls[0] != "@2" {
+		t.Fatalf("select calls = %#v", backend.selectCalls)
 	}
 }
 

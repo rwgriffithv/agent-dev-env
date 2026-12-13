@@ -346,16 +346,30 @@ Key bar: Ctrl/Alt latches, Esc, Tab, Shift+Tab, arrows, Ctrl+C/D, tmux prefix,
 paste, copy (mouse only), and font size. On desktop the bar starts hidden;
 toggle it from the top bar.
 
-Touch scrolling: drag one finger vertically over the terminal. The gesture is
-translated into wheel events aimed at the transcript above the composer, so the
-OpenCode TUI scrolls and the page stays fixed. Pinch zoom is disabled on the
-terminal; use the key bar A−/A+ buttons to change the font size.
+Touch scrolling: drag one finger vertically over the terminal. Inside the
+OpenCode TUI or any mouse-tracking app, the gesture is translated into wheel
+events aimed at the transcript above the composer, so the app scrolls and the
+page stays fixed. In a plain shell it is a server-side tmux scrollback gesture:
+positive drag-down means older output, the server enters copy mode, and typing
+cancels it before the key is sent. Shell mode adds an 8 px bottom clearance on
+coarse pointers for Gboard's divider; TUI and mouse modes are unchanged. Pinch
+zoom is disabled on the terminal; use the key bar A−/A+ buttons to change the
+font size. The local xterm scrollbar is not tmux history; use the drag gesture
+or the wheel.
+
+Desktop **Select** and **Copy** are in the top bar. Select forces a terminal
+selection through a mouse-tracking app (Shift-drag, or Option-drag on macOS, also
+works without it); in a shell an ordinary drag already selects. Copy appears
+only when text is selected and uses the shared clipboard path with a status
+message on success or failure. It runs over the same HTTP origin; no terminal
+bytes are sent.
 
 Touch devices do not use long-press selection. A long-press fires xterm.js's
 `contextmenu` handler, which copies the selection into its hidden textarea;
 Android can then re-commit that value as duplicated input while typing, often
-after a quick reconnect. The Copy button is hidden on touch for the same reason
-and remains available with a mouse.
+after a quick reconnect. The keybar Copy button is hidden on touch for the same
+reason and remains available with a mouse; the topbar Select/Copy controls are
+desktop-only.
 
 IME suggestions are handled separately. xterm.js 6.0.0 diffs its hidden
 textarea as if text were only appended, so a Gboard/SwiftKey word replacement
@@ -458,11 +472,13 @@ the terminal degrades cleanly on unsupported browsers.
   command. The Tabs popup lists the resulting tmux window like any other.
 - **Dictation:** one **Voice** toggle in the header. While it is on, the
   browser transcribes continuously. With Buffer off, each finalized utterance
-  goes to the active input with Enter; with Buffer on, utterances accumulate in
-  the box with a separating space and are sent only when you press Enter or the
-  arrow. Hidden tabs stop the microphone and resume when the page is visible;
-  browser permission errors turn the mode off with one message. Chrome/Edge may
-  send audio to the browser vendor; the first enable asks for confirmation.
+  goes to the active input; with Buffer on, utterances accumulate in the box
+  with a separating space and are sent only when you press Enter or the arrow.
+  A spoken `enter` or `send` at the end of a finalized segment submits the
+  preceding text (see [Spoken punctuation](#spoken-punctuation-dictation)).
+  Hidden tabs stop the microphone and resume when the page is visible; browser
+  permission errors turn the mode off with one message. Chrome/Edge may send
+  audio to the browser vendor; the first enable asks for confirmation.
 - **TTS:** the same toggle reads new assistant text for the current root
   OpenCode session, sentence by sentence, as it streams. The app subscribes
   read-only to the TUI's local OpenCode event API and relays only
@@ -515,14 +531,20 @@ finalized segment**. Say the command instead of the mark:
 | `colon` | `:` |
 | `semicolon` | `;` |
 
+`enter` and `send` are end-of-segment submit commands, not punctuation. The
+command word is stripped and the preceding text is submitted with exactly one
+Enter; saying only `enter` or `send` sends a bare Enter. This works with Buffer
+on and off.
+
 The command must be the last word or phrase; `a period of time` and other
 mid-sentence uses are left alone. In Buffer mode, the command may be the whole
 finalized segment; it attaches directly to the buffer text. English only: other
 recognition languages pass through unchanged, and the table is not localized.
-Pauses do **not** add punctuation by themselves. Existing `.`, `!`, or `?` is
-kept and not doubled; weaker trailing punctuation (comma, colon, semicolon) is
-replaced by the spoken mark. The next segment is not capitalized automatically.
-Newline commands are not supported; in Buffer mode a newline sends the box.
+Pauses do **not** add punctuation or submit the buffer by themselves. Existing
+`.`, `!`, or `?` is kept and not doubled; weaker trailing punctuation (comma,
+colon, semicolon) is replaced by the spoken mark. The next segment is not
+capitalized automatically. Other newline commands are not supported; in Buffer
+mode a newline sends the box.
 
 A sentence that legitimately ends with one of these words is a known false
 positive: `I studied the period` becomes `I studied the.`. The buffer is
@@ -724,7 +746,11 @@ In **Chrome on desktop**, verify:
 
 1. Sign in over the public URL and open the shell.
 2. Resize the window; the terminal refits and the page stays usable.
-3. Paste into the shell and copy a selection.
+3. Paste into the shell and copy a selection with **Select**/**Copy**; confirm
+   the status message, that the selection survives the top-bar click, and that
+   shift-drag (Option-drag on macOS) selects inside OpenCode. Scroll a plain
+   shell with the wheel: older output appears, typing returns to the prompt, and
+   no `q` is needed.
 4. Open **Tabs**, switch windows, create one with **+**, and confirm the active
    tab and terminal focus; test `Escape` and an outside click close it.
 5. Start `opencode` in a tab and confirm it runs normally.
@@ -733,7 +759,9 @@ In **Chrome on desktop**, verify:
 8. With Voice on, dictate `first sentence period` with Buffer on and off;
    confirm the mark is inserted, `a period of time` is unchanged, and Buffer
    stays on. Repeat with `comma`, `question mark`, and `exclamation point`, and
-   confirm an existing mark is not doubled.
+   confirm an existing mark is not doubled. Dictate `list files enter` and
+   confirm the command word is removed and exactly one Enter is sent; dictate
+   `enter` alone and confirm a bare Enter.
 9. With Voice on, open a second tab and take over the terminal. Confirm the
    first tab shows the takeover overlay, pauses voice, and does not reconnect
    its voice stream; click **Take over** in the first tab and confirm voice
@@ -749,7 +777,9 @@ In **Chrome on Android** (not only desktop emulation), verify:
    work.
 4. Rotate portrait/landscape with the keyboard open; the terminal refits and
    the page does not scroll away.
-5. Drag inside the TUI to scroll it; the page stays fixed. PgUp/PgDn works.
+5. Drag inside the TUI to scroll it; the page stays fixed. In a plain shell,
+   drag down to see older output and type to return to the prompt; confirm the
+   extra bottom clearance does not appear in the TUI. PgUp/PgDn works.
 6. Type with Gboard or SwiftKey, including a suggestion tap and fast typing;
    text is not duplicated or replayed after a reconnect.
 7. Toggle **Buffer**, type several lines, and verify the caret with Gboard and,
@@ -771,7 +801,8 @@ In **Chrome on Android** (not only desktop emulation), verify:
 9. With Voice and Buffer on, dictate across pauses and end segments with
    `period` and `comma`; confirm the marks are inserted, `a period of time` is
    unchanged, the next segment is separated correctly, and Buffer stays on.
-   Repeat with Buffer off and confirm an existing mark is not doubled.
+   Repeat with Buffer off and confirm an existing mark is not doubled. Dictate
+   `list files send` and confirm the text is submitted once with one Enter.
 10. Switch to a CJK IME (Chinese, Japanese, or Korean), compose a word, choose a
     candidate, and replace it; only the delta reaches the shell.
 11. Lock/unlock the phone or switch apps; the watchdog reconnects and no stale
@@ -802,7 +833,7 @@ In **Chrome on Android** (not only desktop emulation), verify:
 | Sessions disappeared after a cleanup or rebuild | Check that the host `.opencode-state/opencode.db` still exists. Never delete `.opencode-state` or `~/.local/share/opencode` as cleanup; they are the same bind-mounted database. The local devcontainer's `configure.sh` now fails instead of silently running with ephemeral state. A stopped older container may still hold the previous database; copy it out with `docker cp` before removing the container. |
 | All local sessions are missing after a devcontainer rebuild | The session database was deleted or the container started without the `.opencode-state` bind mounts. `configure.sh` now fails instead of silently using the container layer. Never run `rm -rf .opencode-state` or clean it as a test fixture; use `/tmp/opencode/` for disposable state. |
 | `opencode session list` is empty | Sessions are project-scoped. Run it from `/workspaces/<project-directory-name>`; `./remote-dev.sh shell` starts there. |
-| Phone drag scrolls the page, not the TUI | The touch-to-wheel bridge is in `static/mobile.js`; reload once so the page gets the current content-hashed asset URLs, and confirm `#terminal` has `touch-action: none`. Use the key bar PgUp/PgDn as a fallback. |
+| Phone drag scrolls the page, not the TUI | The touch-to-wheel bridge is in `static/mobile.js`; reload once so the page gets the current content-hashed asset URLs, and confirm `#terminal` has `touch-action: none`. In a shell the drag uses the server-side tmux scroll path; in the TUI it uses the touch-to-wheel bridge. Use the key bar PgUp/PgDn as a fallback. |
 | Scrolling still runs old code after a rebuild | Static assets are cached for a year but URLs carry a content hash (`?v=`). The HTML is `no-store`, so one reload picks up the new URLs; a hard refresh is only needed if a proxy cached the page. |
 | Android types text twice or re-inserts text after a reconnect | xterm.js keeps a hidden textarea for IME input. A pasted value or a long-press selection (its `contextmenu` path) can stay there and be committed later. The app cancels the default paste insertion, suppresses touch `contextmenu`, and clears the textarea on socket open/close; touch long-press selection and the Copy key are disabled. Reload once after upgrading. |
 | Tapping a Gboard/SwiftKey suggestion or typing fast reprints the current line | xterm.js 6.0.0 assumes its hidden textarea is append-only, so an IME word replacement re-sends the whole line. `app.js` now mirrors keyCode 229 edits and sends only the difference. Rebuild the remote-dev image and reload once; the fixed asset is content-hashed. |

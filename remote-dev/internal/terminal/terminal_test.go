@@ -36,6 +36,9 @@ case "${1:-}" in
   has-session) printf '%s' "${HAS_STDERR:-}" >&2; exit "${HAS_EXIT:-0}" ;;
   kill-session) printf '%s' "${KILL_STDERR:-}" >&2; exit "${KILL_EXIT:-0}" ;;
   list-windows) cat "${LIST_OUTPUT:-/dev/null}"; printf '%s' "${LIST_STDERR:-}" >&2; exit "${LIST_EXIT:-0}" ;;
+  list-panes) cat "${PANE_OUTPUT:-/dev/null}"; printf '%s' "${PANE_STDERR:-}" >&2; exit "${PANE_EXIT:-0}" ;;
+  copy-mode) printf '%s' "${COPY_STDERR:-}" >&2; exit "${COPY_EXIT:-0}" ;;
+  send-keys) printf '%s' "${SEND_STDERR:-}" >&2; exit "${SEND_EXIT:-0}" ;;
   new-session) printf '%s' "${NEW_STDERR:-}" >&2; exit "${NEW_EXIT:-0}" ;;
   new-window) printf '%s' "${NEW_STDERR:-}" >&2; exit "${NEW_EXIT:-0}" ;;
   select-window) printf '%s' "${SELECT_STDERR:-}" >&2; exit "${SELECT_EXIT:-0}" ;;
@@ -86,6 +89,9 @@ func isolateTmuxRuntime(t *testing.T) {
 	unsetEnvForTest(t, "TMUX")
 	unsetEnvForTest(t, "TMUX_PANE")
 	t.Setenv("TMUX_TMPDIR", t.TempDir())
+	// Keep a developer's ~/.tmux.conf from changing mode keys, history, or
+	// mouse behavior in real-tmux tests.
+	t.Setenv("HOME", t.TempDir())
 }
 
 func unsetEnvForTest(t *testing.T, key string) {
@@ -268,6 +274,232 @@ func TestListWindowsPermissionError(t *testing.T) {
 	if _, err := backend.ListWindows(context.Background()); err == nil {
 		t.Fatal("expected a permission error, not an empty list")
 	}
+}
+
+func setPaneOutput(t *testing.T, output string) {
+	t.Helper()
+	panePath := filepath.Join(t.TempDir(), "panes.txt")
+	if err := os.WriteFile(panePath, []byte(output), 0o600); err != nil {
+		t.Fatalf("write pane output: %v", err)
+	}
+	t.Setenv("PANE_OUTPUT", panePath)
+}
+
+func TestPaneState(t *testing.T) {
+	logPath := installFakeTmux(t)
+	setPaneOutput(t, "%0\t0\t0\t0\t0\n%1\t1\t1\t0\t0\n")
+
+	backend := NewBackend(t.TempDir(), "remote-dev")
+	pane, err := backend.PaneState(context.Background())
+	if err != nil {
+		t.Fatalf("PaneState: %v", err)
+	}
+	want := PaneState{ID: "%1", Alternate: true}
+	if pane != want {
+		t.Fatalf("pane = %#v, want %#v", pane, want)
+	}
+	calls := readCalls(t, logPath)
+	wantCall := "list-panes -t =remote-dev: -F #{pane_id}\t#{pane_active}\t#{alternate_on}\t#{mouse_any_flag}\t#{pane_in_mode}"
+	if !strings.Contains(calls, wantCall) {
+		t.Fatalf("list-panes call = %q, want %q", calls, wantCall)
+	}
+}
+
+func TestPaneStateClassifiesGone(t *testing.T) {
+	cases := []struct {
+		name   string
+		stderr string
+		want   error
+	}{
+		{"missing session", "can't find session: remote-dev", ErrSessionGone},
+		{"missing server", "error connecting to /tmp/tmux-1000/default (No such file or directory)", ErrSessionGone},
+		{"missing pane", "can't find pane: %9", ErrPaneGone},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			installFakeTmux(t)
+			t.Setenv("PANE_EXIT", "1")
+			t.Setenv("PANE_STDERR", testCase.stderr)
+			backend := NewBackend(t.TempDir(), "remote-dev")
+			if _, err := backend.PaneState(context.Background()); !errors.Is(err, testCase.want) {
+				t.Fatalf("PaneState error = %v, want %v", err, testCase.want)
+			}
+		})
+	}
+}
+
+func TestPaneStateRejectsMalformed(t *testing.T) {
+	cases := map[string]string{
+		"empty":           "",
+		"zero active":     "%0\t0\t0\t0\t0\n",
+		"multiple active": "%0\t1\t0\t0\t0\n%1\t1\t0\t0\t0\n",
+		"bad flag":        "%0\t1\t2\t0\t0\n",
+		"bad id":          "@0\t1\t0\t0\t0\n",
+		"short line":      "%0\t1\t0\t0\n",
+	}
+	for name, output := range cases {
+		t.Run(name, func(t *testing.T) {
+			installFakeTmux(t)
+			setPaneOutput(t, output)
+			backend := NewBackend(t.TempDir(), "remote-dev")
+			_, err := backend.PaneState(context.Background())
+			if err == nil {
+				t.Fatal("expected a malformed-response error")
+			}
+			if errors.Is(err, ErrSessionGone) || errors.Is(err, ErrPaneGone) {
+				t.Fatalf("malformed output must not be classified as gone: %v", err)
+			}
+		})
+	}
+}
+
+func TestScrollCommands(t *testing.T) {
+	cases := []struct {
+		name       string
+		lines      int
+		pane       PaneState
+		copyExit   string
+		copyStderr string
+		sendExit   string
+		sendStderr string
+		wantErr    error
+		wantCopy   bool
+		wantSend   string
+	}{
+		{name: "up", lines: 3, pane: PaneState{ID: "%1"}, wantCopy: true, wantSend: "-X -N 3 scroll-up"},
+		{name: "down", lines: -2, pane: PaneState{ID: "%1"}, wantSend: "-X -N 2 scroll-down"},
+		{name: "clamp up", lines: 99, pane: PaneState{ID: "%1"}, wantCopy: true, wantSend: "-X -N 24 scroll-up"},
+		{name: "clamp down", lines: -99, pane: PaneState{ID: "%1"}, wantSend: "-X -N 24 scroll-down"},
+		{name: "alternate is a no-op", lines: 3, pane: PaneState{ID: "%1", Alternate: true}},
+		{name: "mouse is a no-op", lines: 3, pane: PaneState{ID: "%1", Mouse: true}},
+		{name: "invalid pane", lines: 3, pane: PaneState{ID: "@1"}, wantErr: ErrInvalidPane},
+		{name: "down at live view", lines: -1, pane: PaneState{ID: "%1"}, sendExit: "1", sendStderr: "not in a mode"},
+		{name: "pane gone", lines: 1, pane: PaneState{ID: "%1"}, copyExit: "1", copyStderr: "can't find pane: %1", wantErr: ErrPaneGone, wantCopy: true},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			logPath := installFakeTmux(t)
+			t.Setenv("COPY_EXIT", testCase.copyExit)
+			t.Setenv("COPY_STDERR", testCase.copyStderr)
+			t.Setenv("SEND_EXIT", testCase.sendExit)
+			t.Setenv("SEND_STDERR", testCase.sendStderr)
+
+			backend := NewBackend(t.TempDir(), "remote-dev")
+			err := backend.Scroll(context.Background(), testCase.pane, testCase.lines)
+			if testCase.wantErr == nil {
+				if err != nil {
+					t.Fatalf("Scroll: %v", err)
+				}
+			} else if !errors.Is(err, testCase.wantErr) {
+				t.Fatalf("Scroll error = %v, want %v", err, testCase.wantErr)
+			}
+			calls := readCalls(t, logPath)
+			if strings.Contains(calls, "copy-mode") != testCase.wantCopy {
+				t.Fatalf("copy-mode called = %v, want %v; calls: %q", strings.Contains(calls, "copy-mode"), testCase.wantCopy, calls)
+			}
+			if testCase.wantSend != "" && !strings.Contains(calls, testCase.wantSend) {
+				t.Fatalf("send-keys call missing %q; calls: %q", testCase.wantSend, calls)
+			}
+		})
+	}
+}
+
+func TestScrollRetriesNotInModeOnce(t *testing.T) {
+	logPath := installFakeTmux(t)
+	t.Setenv("SEND_EXIT", "1")
+	t.Setenv("SEND_STDERR", "not in a mode")
+
+	backend := NewBackend(t.TempDir(), "remote-dev")
+	err := backend.Scroll(context.Background(), PaneState{ID: "%1"}, 1)
+	if err == nil {
+		t.Fatal("expected the retried scroll to fail")
+	}
+	calls := readCalls(t, logPath)
+	if count := strings.Count(calls, "copy-mode -e -t %1"); count != 2 {
+		t.Fatalf("copy-mode -e count = %d, want 2; calls: %q", count, calls)
+	}
+	if count := strings.Count(calls, "scroll-up"); count != 2 {
+		t.Fatalf("scroll-up count = %d, want 2; calls: %q", count, calls)
+	}
+}
+
+func TestCancelCopyMode(t *testing.T) {
+	cases := []struct {
+		name    string
+		paneID  string
+		stderr  string
+		exit    string
+		wantErr error
+		wantArg string
+	}{
+		{name: "current pane", wantArg: "=remote-dev:"},
+		{name: "explicit pane", paneID: "%2", wantArg: "%2"},
+		{name: "not in mode", paneID: "%2", exit: "1", stderr: "not in a mode", wantArg: "%2"},
+		{name: "pane gone", paneID: "%2", exit: "1", stderr: "can't find pane: %2", wantArg: "%2"},
+		{name: "session gone", paneID: "%2", exit: "1", stderr: "can't find session: remote-dev", wantArg: "%2"},
+		{name: "invalid pane", paneID: "@2", wantErr: ErrInvalidPane},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			logPath := installFakeTmux(t)
+			t.Setenv("COPY_EXIT", testCase.exit)
+			t.Setenv("COPY_STDERR", testCase.stderr)
+			backend := NewBackend(t.TempDir(), "remote-dev")
+			err := backend.CancelCopyMode(context.Background(), testCase.paneID)
+			if !errors.Is(err, testCase.wantErr) {
+				t.Fatalf("CancelCopyMode error = %v, want %v", err, testCase.wantErr)
+			}
+			if testCase.wantArg != "" {
+				calls := readCalls(t, logPath)
+				if !strings.Contains(calls, "copy-mode -q -t "+testCase.wantArg) {
+					t.Fatalf("copy-mode -q target missing; calls: %q", calls)
+				}
+			}
+		})
+	}
+}
+
+func TestCancelCopyModeInSession(t *testing.T) {
+	logPath := installFakeTmux(t)
+	setPaneOutput(t, "%0\t1\n%1\t0\n%2\t1\n")
+
+	backend := NewBackend(t.TempDir(), "remote-dev")
+	if err := backend.CancelCopyModeInSession(context.Background()); err != nil {
+		t.Fatalf("CancelCopyModeInSession: %v", err)
+	}
+	calls := readCalls(t, logPath)
+	for _, want := range []string{
+		"list-panes -s -t =remote-dev:",
+		"copy-mode -q -t %0",
+		"copy-mode -q -t %2",
+	} {
+		if !strings.Contains(calls, want) {
+			t.Fatalf("missing %q; calls: %q", want, calls)
+		}
+	}
+	if strings.Contains(calls, "copy-mode -q -t %1") {
+		t.Fatalf("canceled a pane that was not in mode; calls: %q", calls)
+	}
+}
+
+func TestCancelCopyModeInSessionGoneAndMalformed(t *testing.T) {
+	t.Run("missing session is success", func(t *testing.T) {
+		installFakeTmux(t)
+		t.Setenv("PANE_EXIT", "1")
+		t.Setenv("PANE_STDERR", "can't find session: remote-dev")
+		backend := NewBackend(t.TempDir(), "remote-dev")
+		if err := backend.CancelCopyModeInSession(context.Background()); err != nil {
+			t.Fatalf("CancelCopyModeInSession: %v", err)
+		}
+	})
+	t.Run("malformed is an error", func(t *testing.T) {
+		installFakeTmux(t)
+		setPaneOutput(t, "%0\t2\n")
+		backend := NewBackend(t.TempDir(), "remote-dev")
+		if err := backend.CancelCopyModeInSession(context.Background()); err == nil {
+			t.Fatal("expected a malformed-response error")
+		}
+	})
 }
 
 func TestMissingTargetErrors(t *testing.T) {
