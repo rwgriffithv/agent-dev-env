@@ -47,43 +47,124 @@ type paneStateMessage struct {
 
 // panePublisher is the single writer of pane messages for one socket. It
 // suppresses duplicates and owns lastSent so the read-loop query, the watcher,
-// and the HTTP tab refresh cannot contradict each other.
+// and the HTTP tab refresh cannot contradict each other. It never blocks on the
+// output queue: pane state is idempotent and the watcher republishes it.
 type panePublisher struct {
-	mu        sync.Mutex
-	writer    *wsWriter
-	sent      bool
-	alternate bool
-	mouse     bool
+	mu           sync.Mutex
+	writer       *wsWriter
+	sent         bool
+	readyPending bool
+	readySending bool
+	alternate    bool
+	mouse        bool
+	pendingSet   bool
+	pendingAlt   bool
+	pendingMouse bool
 }
 
 func newPanePublisher(writer *wsWriter) *panePublisher {
 	return &panePublisher{writer: writer}
 }
 
-func (p *panePublisher) seed(alternate, mouse bool) {
+// armReady records the startup state and holds back pane messages until the
+// ready frame is queued. The caller must hold paneMu so a tab refresh cannot
+// publish between the startup query and this transition.
+func (p *panePublisher) armReady(alternate, mouse bool) {
 	p.mu.Lock()
+	p.sent = true
+	p.readyPending = true
+	p.readySending = false
+	p.alternate = alternate
+	p.mouse = mouse
+	p.pendingSet = false
+	p.mu.Unlock()
+}
+
+// sendReady queues the ready frame and the newest pane state that arrived while
+// it was pending, in that order. The blocking send happens without p.mu so a
+// slow client cannot stall pane operations through a waiting publish.
+func (p *panePublisher) sendReady() bool {
+	p.mu.Lock()
+	if !p.readyPending || p.readySending {
+		p.mu.Unlock()
+		return true
+	}
+	p.readySending = true
+	alternate, mouse := p.alternate, p.mouse
+	p.mu.Unlock()
+
+	if !p.writer.sendControl(paneStateMessage{
+		Type:      "ready",
+		Alternate: alternate,
+		Mouse:     mouse,
+	}) {
+		p.mu.Lock()
+		p.readySending = false
+		p.mu.Unlock()
+		return false
+	}
+
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.readyPending = false
+	p.readySending = false
 	p.sent = true
 	p.alternate = alternate
 	p.mouse = mouse
-	p.mu.Unlock()
+	if p.pendingSet && (p.pendingAlt != alternate || p.pendingMouse != mouse) {
+		// Non-blocking on purpose: the caller may hold paneMu. If the queue is
+		// full, the next watcher tick retries this state.
+		queued, open := p.writer.trySendControl(paneStateMessage{
+			Type:      "pane",
+			Alternate: p.pendingAlt,
+			Mouse:     p.pendingMouse,
+		})
+		if !open {
+			return false
+		}
+		if queued {
+			p.alternate = p.pendingAlt
+			p.mouse = p.pendingMouse
+		}
+	}
+	p.pendingSet = false
+	return true
 }
 
 func (p *panePublisher) publish(alternate, mouse bool) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.readyPending || p.readySending {
+		// The ready frame is about to be sent. Keep only the newest state and
+		// let sendReady publish it immediately after ready.
+		select {
+		case <-p.writer.finished():
+			return false
+		default:
+		}
+		p.pendingSet = true
+		p.pendingAlt = alternate
+		p.pendingMouse = mouse
+		return true
+	}
 	if p.sent && p.alternate == alternate && p.mouse == mouse {
 		return true
 	}
-	if !p.writer.sendControl(paneStateMessage{
+	queued, open := p.writer.trySendControl(paneStateMessage{
 		Type:      "pane",
 		Alternate: alternate,
 		Mouse:     mouse,
-	}) {
+	})
+	if !open {
 		return false
 	}
-	p.sent = true
-	p.alternate = alternate
-	p.mouse = mouse
+	if queued {
+		p.sent = true
+		p.alternate = alternate
+		p.mouse = mouse
+	}
+	// A dropped frame leaves the state unchanged so the next watcher tick or
+	// refresh retries it. Pane state is not terminal output.
 	return true
 }
 
@@ -228,6 +309,7 @@ func (c *scrollController) startup(ctx context.Context) bool {
 		c.paneKnown = false
 		c.cachePaneID = ""
 	}
+	c.publisher.armReady(alternate, mouse)
 	c.server.paneMu.Unlock()
 
 	if cleanupErr != nil {
@@ -241,15 +323,7 @@ func (c *scrollController) startup(ctx context.Context) bool {
 		c.logger.Debug("startup pane query failed", "err", queryErr)
 	}
 
-	if !c.writer.sendControl(paneStateMessage{
-		Type:      "ready",
-		Alternate: alternate,
-		Mouse:     mouse,
-	}) {
-		return false
-	}
-	c.publisher.seed(alternate, mouse)
-	return true
+	return c.publisher.sendReady()
 }
 
 // scroll handles one validated scroll frame. Frames closer than the server
@@ -472,9 +546,9 @@ func (c *scrollController) close() {
 	case <-c.watcherDone:
 	case <-time.After(watcherStopBudget):
 	}
+	c.server.paneMu.Lock()
 	ctx, cancel := context.WithTimeout(context.Background(), closeCancelBudget)
 	defer cancel()
-	c.server.paneMu.Lock()
 	if c.possibleCopyMode || c.pane.InMode {
 		paneID := c.cachePaneID
 		if paneID == "" {

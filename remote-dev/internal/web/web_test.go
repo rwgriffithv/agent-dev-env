@@ -103,6 +103,7 @@ type fakeBackend struct {
 	cancelErr    error
 	cleanupCalls int
 	cleanupErr   error
+	cleanupCtx   chan error
 }
 
 func (b *fakeBackend) Check() error {
@@ -181,10 +182,13 @@ func (b *fakeBackend) CancelCopyMode(_ context.Context, paneID string) error {
 	return b.cancelErr
 }
 
-func (b *fakeBackend) CancelCopyModeInSession(_ context.Context) error {
+func (b *fakeBackend) CancelCopyModeInSession(ctx context.Context) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.cleanupCalls++
+	if b.cleanupCtx != nil {
+		b.cleanupCtx <- ctx.Err()
+	}
 	return b.cleanupErr
 }
 

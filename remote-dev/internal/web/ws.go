@@ -137,6 +137,38 @@ func (w *wsWriter) sendControl(payload any) bool {
 	return w.send(websocket.MessageText, encoded)
 }
 
+// trySend queues one frame without waiting for queue capacity. It returns
+// open=false when the writer is closed and queued=false, open=true when the
+// queue is full. A dropped control frame is safe because the caller can retry
+// on its next tick; terminal output must keep using the blocking send.
+func (w *wsWriter) trySend(typ websocket.MessageType, data []byte) (queued, open bool) {
+	select {
+	case <-w.done:
+		return false, false
+	default:
+	}
+	copied := append([]byte(nil), data...)
+	select {
+	case w.ch <- wsMessage{typ: typ, data: copied}:
+		select {
+		case <-w.done:
+			return false, false
+		default:
+			return true, true
+		}
+	default:
+		return false, true
+	}
+}
+
+func (w *wsWriter) trySendControl(payload any) (queued, open bool) {
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		return false, true
+	}
+	return w.trySend(websocket.MessageText, encoded)
+}
+
 // closeWith records the first reason the socket ended and stops the writer.
 // The close frame itself is sent by closeHandshake on the writer's own
 // goroutine. The caller must not wait: the library's close handshake can take
