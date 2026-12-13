@@ -113,6 +113,10 @@ func TestCommandLocaleScope(t *testing.T) {
 	t.Setenv("LANG", "de_DE.UTF-8")
 	t.Setenv("LC_ALL", "de_DE.UTF-8")
 	t.Setenv("LC_CTYPE", "de_DE.UTF-8")
+	t.Setenv("LANGUAGE", "de_DE:de")
+	t.Setenv("TMUX", "/tmp/tmux-1000/default,1,0")
+	t.Setenv("TMUX_PANE", "%1")
+	t.Setenv("TMUX_TMPDIR", "/tmp/keep-tmux-dir")
 
 	backend := NewBackend(t.TempDir(), "remote-dev")
 	plain := backend.command(context.Background(), "new-session")
@@ -124,6 +128,16 @@ func TestCommandLocaleScope(t *testing.T) {
 	}
 	if envContains(plain.Env, "LC_CTYPE=de_DE.UTF-8") {
 		t.Fatalf("plain command must strip inherited LC_*; env: %#v", plain.Env)
+	}
+	if envContains(plain.Env, "LANGUAGE=de_DE:de") {
+		t.Fatalf("plain command must strip inherited LANGUAGE; env: %#v", plain.Env)
+	}
+	if envContains(plain.Env, "TMUX=/tmp/tmux-1000/default,1,0") ||
+		envContains(plain.Env, "TMUX_PANE=%1") {
+		t.Fatalf("plain command must strip inherited tmux client variables; env: %#v", plain.Env)
+	}
+	if !envContains(plain.Env, "TMUX_TMPDIR=/tmp/keep-tmux-dir") {
+		t.Fatalf("plain command must preserve TMUX_TMPDIR; env: %#v", plain.Env)
 	}
 
 	diagnostic := backend.diagnosticCommand(context.Background(), "list-windows")
@@ -626,6 +640,104 @@ func TestNewWindowCreateSessionError(t *testing.T) {
 	backend := NewBackend(t.TempDir(), "remote-dev")
 	if err := backend.NewWindow(context.Background()); err == nil {
 		t.Fatal("expected new-session error")
+	}
+}
+
+func TestCopyModeWithRealTmux(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux is not installed in this environment")
+	}
+	isolateTmuxRuntime(t)
+	backend := NewBackend(t.TempDir(), fmt.Sprintf("rd-scroll-%d", time.Now().UnixNano()))
+	t.Cleanup(func() {
+		_ = backend.KillSession(context.Background())
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	session, err := backend.Start(ctx, 80, 24)
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer func() { _ = session.Close() }()
+
+	waitPane := func() PaneState {
+		t.Helper()
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			pane, queryErr := backend.PaneState(ctx)
+			if queryErr == nil && pane.ID != "" {
+				return pane
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("pane did not appear: %v", queryErr)
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+
+	pane := waitPane()
+	if pane.InMode {
+		t.Fatalf("new pane is already in a mode: %#v", pane)
+	}
+
+	// Enter copy mode with -e and scroll up. A second scroll must work while
+	// the pane is already in mode, and a scroll down must keep the mode until
+	// the bottom is reached.
+	if err := backend.Scroll(ctx, pane, 3); err != nil {
+		t.Fatalf("Scroll up: %v", err)
+	}
+	pane = waitPane()
+	if !pane.InMode {
+		t.Fatalf("pane did not enter copy mode: %#v", pane)
+	}
+	if err := backend.Scroll(ctx, pane, 2); err != nil {
+		t.Fatalf("Scroll again in mode: %v", err)
+	}
+	if err := backend.Scroll(ctx, pane, -1); err != nil {
+		t.Fatalf("Scroll down in mode: %v", err)
+	}
+	if err := backend.Scroll(ctx, pane, 0); err != nil {
+		t.Fatalf("zero scroll: %v", err)
+	}
+	// The -e flag exits copy mode at the live bottom; the adapter treats the
+	// resulting not-in-mode diagnostic as success.
+	if err := backend.Scroll(ctx, pane, -100); err != nil {
+		t.Fatalf("Scroll to bottom: %v", err)
+	}
+	pane = waitPane()
+	if pane.InMode {
+		t.Fatalf("pane stayed in copy mode at the bottom: %#v", pane)
+	}
+	if err := backend.CancelCopyMode(ctx, pane.ID); err != nil {
+		t.Fatalf("CancelCopyMode outside a mode: %v", err)
+	}
+
+	if err := backend.Scroll(ctx, pane, 3); err != nil {
+		t.Fatalf("Scroll before cancel: %v", err)
+	}
+	if err := backend.CancelCopyMode(ctx, ""); err != nil {
+		t.Fatalf("CancelCopyMode active pane: %v", err)
+	}
+	pane = waitPane()
+	if pane.InMode {
+		t.Fatalf("CancelCopyMode left the pane in a mode: %#v", pane)
+	}
+
+	clock := backend.command(ctx, "clock-mode", "-t", pane.ID)
+	if output, clockErr := clock.CombinedOutput(); clockErr != nil {
+		t.Fatalf("clock-mode: %v: %s", clockErr, strings.TrimSpace(string(output)))
+	}
+	pane = waitPane()
+	if !pane.InMode {
+		t.Fatalf("clock-mode did not enter a pane mode: %#v", pane)
+	}
+	if err := backend.CancelCopyModeInSession(ctx); err != nil {
+		t.Fatalf("CancelCopyModeInSession: %v", err)
+	}
+	pane = waitPane()
+	if pane.InMode {
+		t.Fatalf("session cleanup left the pane in a mode: %#v", pane)
 	}
 }
 

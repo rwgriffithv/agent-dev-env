@@ -1110,6 +1110,9 @@ func TestScrollControllerFencesReplacedSocket(t *testing.T) {
 	if err := controller.writeKey(ctx, []byte("x")); !errors.Is(err, errStaleConnection) {
 		t.Fatalf("writeKey error = %v, want errStaleConnection", err)
 	}
+	if err := controller.resize(100, 40); !errors.Is(err, errStaleConnection) {
+		t.Fatalf("resize error = %v, want errStaleConnection", err)
+	}
 	backend.mu.Lock()
 	scrolled := len(backend.scrollLines)
 	backend.mu.Unlock()
@@ -1121,6 +1124,37 @@ func TestScrollControllerFencesReplacedSocket(t *testing.T) {
 	defer backend.mu.Unlock()
 	if len(backend.scrollLines) != 0 {
 		t.Fatalf("stale socket scrolled after replacement: %#v", backend.scrollLines)
+	}
+}
+
+func TestScrollControllerRejectsEffectsAfterClose(t *testing.T) {
+	backend := &fakeBackend{paneState: terminal.PaneState{ID: "%1"}}
+	server := &Server{
+		Terminal: backend,
+		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
+		hub:      &terminalHub{},
+	}
+	writer := newWSWriter(discardWSConn{})
+	server.hub.register(writer)
+	controller := server.registerController(writer)
+	writer.closeWith("idle", closeIdleTimeout, "idle timeout")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := controller.writeKey(ctx, []byte("x")); !errors.Is(err, errStaleConnection) {
+		t.Fatalf("writeKey error = %v, want errStaleConnection", err)
+	}
+	if err := controller.resize(100, 40); !errors.Is(err, errStaleConnection) {
+		t.Fatalf("resize error = %v, want errStaleConnection", err)
+	}
+	controller.scroll(ctx, 5)
+	controller.scrollEnd(ctx)
+
+	backend.mu.Lock()
+	defer backend.mu.Unlock()
+	if len(backend.scrollLines) != 0 || len(backend.cancelCalls) != 0 {
+		t.Fatalf("closed socket produced effects: scroll=%#v cancel=%#v",
+			backend.scrollLines, backend.cancelCalls)
 	}
 }
 

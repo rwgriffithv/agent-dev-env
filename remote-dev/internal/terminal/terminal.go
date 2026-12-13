@@ -157,12 +157,15 @@ func (b *Backend) command(ctx context.Context, args ...string) *exec.Cmd {
 
 // tmuxEnv pins the tmux environment to UTF-8. LC_ALL is deliberately not set
 // here: the tmux server and every pane inherit this environment, so forcing C
-// would break UTF-8 in the interactive shell. Inherited locale overrides are
-// stripped for the same reason.
+// would break UTF-8 in the interactive shell. Inherited locale overrides,
+// language priority, and client socket variables are stripped so the service
+// talks to the default server and English diagnostics stay deterministic.
 func tmuxEnv() []string {
 	env := make([]string, 0, len(os.Environ())+2)
 	for _, entry := range os.Environ() {
-		if strings.HasPrefix(entry, "LANG=") || strings.HasPrefix(entry, "LC_") {
+		if strings.HasPrefix(entry, "LANG=") || strings.HasPrefix(entry, "LC_") ||
+			strings.HasPrefix(entry, "TMUX=") || strings.HasPrefix(entry, "TMUX_PANE=") ||
+			strings.HasPrefix(entry, "LANGUAGE=") {
 			continue
 		}
 		env = append(env, entry)

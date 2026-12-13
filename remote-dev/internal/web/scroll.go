@@ -222,6 +222,21 @@ func (c *scrollController) isCurrentLocked() bool {
 	return c.server.hub.isCurrent(c.writer) && c.generation == c.server.sessionGeneration
 }
 
+// resize serializes with pane operations and rejects a socket that has been
+// replaced or reset. The PTY/tmux client is shared, so a stale resize must not
+// change the current socket's window.
+func (c *scrollController) resize(cols, rows uint16) error {
+	c.server.paneMu.Lock()
+	defer c.server.paneMu.Unlock()
+	if !c.isCurrentLocked() || c.writer.closed() {
+		return errStaleConnection
+	}
+	if c.term == nil {
+		return errors.New("terminal session is not ready")
+	}
+	return c.term.Resize(cols, rows)
+}
+
 func (c *scrollController) clearPaneLocked() {
 	c.pane = terminal.PaneState{}
 	c.paneKnown = false
@@ -340,7 +355,7 @@ func (c *scrollController) scroll(ctx context.Context, lines int) {
 	epoch := c.server.paneEpoch.Load()
 	c.server.paneMu.Lock()
 	defer c.server.paneMu.Unlock()
-	if !c.isCurrentLocked() || epoch != c.server.paneEpoch.Load() {
+	if !c.isCurrentLocked() || c.writer.closed() || epoch != c.server.paneEpoch.Load() {
 		return
 	}
 	now := time.Now()
@@ -408,7 +423,7 @@ func (c *scrollController) scroll(ctx context.Context, lines int) {
 // reported through the status channel and keeps the conservative flag.
 func (c *scrollController) scrollEnd(ctx context.Context) {
 	c.server.paneMu.Lock()
-	if !c.isCurrentLocked() {
+	if !c.isCurrentLocked() || c.writer.closed() {
 		c.server.paneMu.Unlock()
 		return
 	}
@@ -440,7 +455,7 @@ func (c *scrollController) scrollEnd(ctx context.Context) {
 // and the caller closes the socket.
 func (c *scrollController) writeKey(ctx context.Context, data []byte) error {
 	c.server.paneMu.Lock()
-	if !c.isCurrentLocked() {
+	if !c.isCurrentLocked() || c.writer.closed() {
 		c.server.paneMu.Unlock()
 		return errStaleConnection
 	}

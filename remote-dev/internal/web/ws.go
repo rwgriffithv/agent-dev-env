@@ -217,6 +217,18 @@ func clientCloseCode(err error) websocket.StatusCode {
 
 func (w *wsWriter) finished() <-chan struct{} { return w.done }
 
+// closed reports whether the writer has recorded a close. It is a non-blocking
+// check for control paths that must not produce effects after an idle, revoked,
+// or expired decision.
+func (w *wsWriter) closed() bool {
+	select {
+	case <-w.done:
+		return true
+	default:
+		return false
+	}
+}
+
 // closeNow asks the transport to drop immediately. It is used only after a
 // bounded wait for a replaced handler, so a zombie peer cannot pin the new
 // connection. The normal close handshake still gets the first chance to send
@@ -509,7 +521,11 @@ func (s *Server) terminalWS(w http.ResponseWriter, r *http.Request) {
 					writer.sendControl(map[string]string{"type": "error", "code": "invalid_resize", "message": "resize requires cols and rows"})
 					continue
 				}
-				if err := term.Resize(*control.Cols, *control.Rows); err != nil {
+				if err := controller.resize(*control.Cols, *control.Rows); err != nil {
+					if errors.Is(err, errStaleConnection) {
+						writer.closeWith("stale_connection", websocket.StatusNormalClosure, "")
+						return
+					}
 					writer.sendControl(map[string]string{"type": "error", "code": "invalid_resize", "message": "resize out of bounds"})
 				}
 			case "scroll":
