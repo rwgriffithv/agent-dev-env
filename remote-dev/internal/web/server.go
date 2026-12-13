@@ -101,6 +101,7 @@ type Server struct {
 	Sessions           *identity.SessionManager
 	Terminal           TerminalBackend
 	Voice              VoiceSource
+	Skills             SkillSource
 	CSRF               identity.CSRF
 	Logger             *slog.Logger
 	templates          *template.Template
@@ -127,6 +128,7 @@ type Server struct {
 // config read; Compose still orders startup after auth is healthy.
 func New(cfg config.Config, logger *slog.Logger) (*Server, error) {
 	client := identity.NewClient(cfg.AuthURL)
+	opencodeClient := opencode.New(cfg.Workdir)
 
 	templates, err := template.ParseFS(templateFS, "templates/*.html")
 	if err != nil {
@@ -141,7 +143,8 @@ func New(cfg config.Config, logger *slog.Logger) (*Server, error) {
 		Auth:               client,
 		Sessions:           &identity.SessionManager{Client: client, Username: cfg.Username},
 		Terminal:           terminal.NewBackend(cfg.Workdir, cfg.TmuxSession),
-		Voice:              opencode.New(cfg.Workdir),
+		Voice:              opencodeClient,
+		Skills:             opencodeClient,
 		Logger:             logger,
 		templates:          templates,
 		static:             http.FileServer(http.FS(staticRoot)),
@@ -162,6 +165,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /{$}", s.terminalPage)
 	mux.HandleFunc("GET /ws", s.terminalWS)
 	mux.HandleFunc("GET /api/tabs", s.listTabs)
+	mux.HandleFunc("GET /api/skills", s.listSkills)
 	mux.HandleFunc("POST /api/tabs/select", s.selectTab)
 	mux.HandleFunc("POST /api/tabs/new", s.newTab)
 	mux.HandleFunc("POST /api/session/reset", s.resetSession)

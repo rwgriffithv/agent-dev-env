@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -40,11 +41,23 @@ var (
 )
 
 // paneStateMessage is the ready/pane control payload. Booleans are explicit so
-// a query failure can send the TUI-safe true,true state.
+// a query failure can send the TUI-safe true,true state; opencode is the one
+// fail-closed flag and is only true when the pane is confirmed to be the
+// OpenCode TUI.
 type paneStateMessage struct {
 	Type      string `json:"type"`
 	Alternate bool   `json:"alternate"`
 	Mouse     bool   `json:"mouse"`
+	Opencode  bool   `json:"opencode"`
+}
+
+// paneFlags is one pane's public state. A single value keeps alternate, mouse,
+// and opencode derived together at the query boundary instead of at each
+// publish site.
+type paneFlags struct {
+	Alternate bool
+	Mouse     bool
+	OpenCode  bool
 }
 
 // panePublisher is the single writer of pane messages for one socket. It
@@ -57,11 +70,9 @@ type panePublisher struct {
 	sent         bool
 	readyPending bool
 	readySending bool
-	alternate    bool
-	mouse        bool
+	flags        paneFlags
 	pendingSet   bool
-	pendingAlt   bool
-	pendingMouse bool
+	pendingFlags paneFlags
 }
 
 func newPanePublisher(writer *wsWriter) *panePublisher {
@@ -71,13 +82,12 @@ func newPanePublisher(writer *wsWriter) *panePublisher {
 // armReady records the startup state and holds back pane messages until the
 // ready frame is queued. The caller must hold paneMu so a tab refresh cannot
 // publish between the startup query and this transition.
-func (p *panePublisher) armReady(alternate, mouse bool) {
+func (p *panePublisher) armReady(flags paneFlags) {
 	p.mu.Lock()
 	p.sent = true
 	p.readyPending = true
 	p.readySending = false
-	p.alternate = alternate
-	p.mouse = mouse
+	p.flags = flags
 	p.pendingSet = false
 	p.mu.Unlock()
 }
@@ -92,13 +102,14 @@ func (p *panePublisher) sendReady() bool {
 		return true
 	}
 	p.readySending = true
-	alternate, mouse := p.alternate, p.mouse
+	flags := p.flags
 	p.mu.Unlock()
 
 	if !p.writer.sendControl(paneStateMessage{
 		Type:      "ready",
-		Alternate: alternate,
-		Mouse:     mouse,
+		Alternate: flags.Alternate,
+		Mouse:     flags.Mouse,
+		Opencode:  flags.OpenCode,
 	}) {
 		p.mu.Lock()
 		p.readySending = false
@@ -111,29 +122,29 @@ func (p *panePublisher) sendReady() bool {
 	p.readyPending = false
 	p.readySending = false
 	p.sent = true
-	p.alternate = alternate
-	p.mouse = mouse
-	if p.pendingSet && (p.pendingAlt != alternate || p.pendingMouse != mouse) {
+	p.flags = flags
+	if p.pendingSet && p.pendingFlags != flags {
 		// Non-blocking on purpose: the caller may hold paneMu. If the queue is
 		// full, the next watcher tick retries this state.
+		pending := p.pendingFlags
 		queued, open := p.writer.trySendControl(paneStateMessage{
 			Type:      "pane",
-			Alternate: p.pendingAlt,
-			Mouse:     p.pendingMouse,
+			Alternate: pending.Alternate,
+			Mouse:     pending.Mouse,
+			Opencode:  pending.OpenCode,
 		})
 		if !open {
 			return false
 		}
 		if queued {
-			p.alternate = p.pendingAlt
-			p.mouse = p.pendingMouse
+			p.flags = pending
 		}
 	}
 	p.pendingSet = false
 	return true
 }
 
-func (p *panePublisher) publish(alternate, mouse bool) bool {
+func (p *panePublisher) publish(flags paneFlags) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.readyPending || p.readySending {
@@ -145,29 +156,64 @@ func (p *panePublisher) publish(alternate, mouse bool) bool {
 		default:
 		}
 		p.pendingSet = true
-		p.pendingAlt = alternate
-		p.pendingMouse = mouse
+		p.pendingFlags = flags
 		return true
 	}
-	if p.sent && p.alternate == alternate && p.mouse == mouse {
+	if p.sent && p.flags == flags {
 		return true
 	}
 	queued, open := p.writer.trySendControl(paneStateMessage{
 		Type:      "pane",
-		Alternate: alternate,
-		Mouse:     mouse,
+		Alternate: flags.Alternate,
+		Mouse:     flags.Mouse,
+		Opencode:  flags.OpenCode,
 	})
 	if !open {
 		return false
 	}
 	if queued {
 		p.sent = true
-		p.alternate = alternate
-		p.mouse = mouse
+		p.flags = flags
 	}
 	// A dropped frame leaves the state unchanged so the next watcher tick or
 	// refresh retries it. Pane state is not terminal output.
 	return true
+}
+
+// clearOpenCode republishes the last known alternate/mouse state with opencode
+// false. It is the fail-closed transition for a failed query, a reset, or a tab
+// switch, where the new pane is not yet confirmed.
+func (p *panePublisher) clearOpenCode() bool {
+	p.mu.Lock()
+	flags := p.flags
+	p.mu.Unlock()
+	flags.OpenCode = false
+	return p.publish(flags)
+}
+
+// isOpenCodeCommand reports whether tmux's foreground command names the
+// OpenCode TUI. The comparison uses the path base and ignores an optional .exe
+// suffix, case-insensitively; anything else (a shell, an editor, a wrapper) is
+// false.
+func isOpenCodeCommand(command string) bool {
+	base := strings.TrimSpace(command)
+	if index := strings.LastIndexAny(base, `/\`); index >= 0 {
+		base = base[index+1:]
+	}
+	if len(base) >= 4 && strings.EqualFold(base[len(base)-4:], ".exe") {
+		base = base[:len(base)-4]
+	}
+	return strings.EqualFold(base, "opencode")
+}
+
+// flagsForPane derives the public pane flags once per query. opencode is true
+// only when the foreground command is confirmed; unknown state is false.
+func flagsForPane(pane terminal.PaneState) paneFlags {
+	return paneFlags{
+		Alternate: pane.Alternate,
+		Mouse:     pane.Mouse,
+		OpenCode:  isOpenCodeCommand(pane.Command),
+	}
 }
 
 // scrollController owns one socket's scroll cache and coordinates with the
@@ -245,6 +291,9 @@ func (c *scrollController) clearPaneLocked() {
 	c.paneKnown = false
 	c.cachePaneID = ""
 	c.possibleCopyMode = false
+	// The pane is no longer confirmed; normalization must not survive on a
+	// stale flag. A successful query republishes the real state.
+	c.publisher.clearOpenCode()
 }
 
 // startup queries and cleans pane modes before ready. A missing session/pane
@@ -315,18 +364,16 @@ func (c *scrollController) startup(ctx context.Context) bool {
 		// keep the conservative flag so the first key cancels or fails closed.
 		c.possibleCopyMode = true
 	}
-	alternate := true
-	mouse := true
+	flags := paneFlags{Alternate: true, Mouse: true}
 	if known {
-		alternate = c.pane.Alternate
-		mouse = c.pane.Mouse
+		flags = flagsForPane(c.pane)
 	}
 	if !known {
 		c.pane = terminal.PaneState{}
 		c.paneKnown = false
 		c.cachePaneID = ""
 	}
-	c.publisher.armReady(alternate, mouse)
+	c.publisher.armReady(flags)
 	c.server.paneMu.Unlock()
 
 	if cleanupErr != nil {
@@ -400,7 +447,7 @@ func (c *scrollController) scroll(ctx context.Context, lines int) {
 		c.cachePaneID = fresh.ID
 		c.lastPaneQuerySuccess = time.Now()
 		c.queryBackoffUntil = time.Time{}
-		if !c.publisher.publish(fresh.Alternate, fresh.Mouse) {
+		if !c.publisher.publish(flagsForPane(fresh)) {
 			return
 		}
 	}
@@ -505,12 +552,16 @@ func (c *scrollController) refreshPaneLocked(ctx context.Context, epoch uint64) 
 	fresh, err := c.server.Terminal.PaneState(queryCtx)
 	cancel()
 	if err != nil || fresh.ID == "" {
+		// The new pane is unconfirmed. Fail closed instead of leaving the
+		// previous pane's opencode flag armed on a socket that may now be a
+		// shell.
+		c.publisher.clearOpenCode()
 		return
 	}
 	if epoch != c.server.paneEpoch.Load() {
 		return
 	}
-	c.publisher.publish(fresh.Alternate, fresh.Mouse)
+	c.publisher.publish(flagsForPane(fresh))
 }
 
 // refreshPane is the shared public entry used by the watcher and HTTP tab

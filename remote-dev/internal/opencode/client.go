@@ -33,6 +33,7 @@ const (
 	serviceFileName = "service.json"
 	sessionPath     = "/api/session"
 	eventPath       = "/api/event"
+	skillPath       = "/api/skill"
 
 	// maxJSONBody bounds the session list so a misbehaving service cannot make
 	// the app allocate without limit.
@@ -91,6 +92,12 @@ type Session struct {
 	ID       string `json:"id"`
 	ParentID string `json:"parentID"`
 	Title    string `json:"title"`
+}
+
+// Skill is one registered skill. Only the exact ID is kept; name, content, and
+// frontmatter are deliberately ignored.
+type Skill struct {
+	ID string `json:"id"`
 }
 
 // Client talks to the current OpenCode service. Directory scopes session
@@ -278,6 +285,57 @@ func (c *Client) RootSessions(ctx context.Context) ([]Session, error) {
 		roots = append(roots, session)
 	}
 	return roots, nil
+}
+
+// Skills lists the registered skills for the configured workspace. The
+// location is a deep-object query: /api/skill ignores a top-level directory
+// parameter. IDs are decoded leniently so one malformed entry does not discard
+// the catalog.
+func (c *Client) Skills(ctx context.Context) ([]Skill, error) {
+	service, err := c.Service()
+	if err != nil {
+		return nil, err
+	}
+	query := url.Values{}
+	query.Set("location[directory]", c.Directory)
+	endpoint := service.URL.ResolveReference(&url.URL{Path: skillPath, RawQuery: query.Encode()})
+
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint.String(), nil)
+	if err != nil {
+		return nil, fmt.Errorf("build opencode skill request: %w", err)
+	}
+	request.SetBasicAuth(ServiceUsername, service.Password)
+	request.Header.Set("Accept", "application/json")
+
+	response, err := c.httpClient().Do(request)
+	if err != nil {
+		return nil, fmt.Errorf("list opencode skills: %w", err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	if response.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("list opencode skills: status %d", response.StatusCode)
+	}
+	var payload struct {
+		Data []json.RawMessage `json:"data"`
+	}
+	if err := json.NewDecoder(io.LimitReader(response.Body, maxJSONBody)).Decode(&payload); err != nil {
+		return nil, fmt.Errorf("decode opencode skills: %w", err)
+	}
+	skills := make([]Skill, 0, len(payload.Data))
+	for _, entry := range payload.Data {
+		var raw struct {
+			ID json.RawMessage `json:"id"`
+		}
+		if err := json.Unmarshal(entry, &raw); err != nil {
+			continue
+		}
+		var id string
+		if err := json.Unmarshal(raw.ID, &id); err != nil || id == "" {
+			continue
+		}
+		skills = append(skills, Skill{ID: id})
+	}
+	return skills, nil
 }
 
 // Subscribe opens the server-wide event stream filtered to the given types and

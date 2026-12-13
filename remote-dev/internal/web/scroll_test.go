@@ -3,10 +3,12 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/rwgriffithv/agent-dev-env/remote-dev/internal/terminal"
 )
 
 func readPaneMessage(t *testing.T, writer *wsWriter) paneStateMessage {
@@ -31,8 +33,8 @@ func TestPanePublisherOrdersReadyBeforePendingPane(t *testing.T) {
 	writer := newWSWriter(&noopConn{})
 	publisher := newPanePublisher(writer)
 
-	publisher.armReady(true, true)
-	if !publisher.publish(false, false) {
+	publisher.armReady(paneFlags{Alternate: true, Mouse: true})
+	if !publisher.publish(paneFlags{}) {
 		t.Fatal("publish while ready was pending failed")
 	}
 	if len(writer.ch) != 0 {
@@ -55,7 +57,7 @@ func TestPanePublisherOrdersReadyBeforePendingPane(t *testing.T) {
 func TestPanePublisherDropsWhenQueueIsFullWithoutBlocking(t *testing.T) {
 	writer := newWSWriter(&noopConn{})
 	publisher := newPanePublisher(writer)
-	publisher.armReady(true, true)
+	publisher.armReady(paneFlags{Alternate: true, Mouse: true})
 	if !publisher.sendReady() {
 		t.Fatal("sendReady failed")
 	}
@@ -69,7 +71,7 @@ func TestPanePublisherDropsWhenQueueIsFullWithoutBlocking(t *testing.T) {
 
 	done := make(chan bool, 1)
 	go func() {
-		done <- publisher.publish(false, false)
+		done <- publisher.publish(paneFlags{})
 	}()
 	select {
 	case ok := <-done:
@@ -85,7 +87,7 @@ func TestPanePublisherDropsWhenQueueIsFullWithoutBlocking(t *testing.T) {
 	for index := 0; index < wsOutputQueue; index++ {
 		<-writer.ch
 	}
-	if !publisher.publish(false, false) {
+	if !publisher.publish(paneFlags{}) {
 		t.Fatal("publish after draining the queue failed")
 	}
 	if pane := readPaneMessage(t, writer); pane.Type != "pane" || pane.Alternate || pane.Mouse {
@@ -96,11 +98,189 @@ func TestPanePublisherDropsWhenQueueIsFullWithoutBlocking(t *testing.T) {
 func TestPanePublisherStopsWhenWriterIsClosed(t *testing.T) {
 	writer := newWSWriter(&noopConn{})
 	publisher := newPanePublisher(writer)
-	publisher.armReady(true, true)
+	publisher.armReady(paneFlags{Alternate: true, Mouse: true})
 	writer.closeWith("test_close", websocket.StatusNormalClosure, "test")
 
-	if publisher.publish(false, false) {
+	if publisher.publish(paneFlags{}) {
 		t.Fatal("publish succeeded after the writer closed")
+	}
+}
+
+func TestIsOpenCodeCommand(t *testing.T) {
+	cases := map[string]bool{
+		"opencode":                true,
+		" OpenCode ":              true,
+		"/usr/local/bin/opencode": true,
+		"opencode.exe":            true,
+		"C:\\tools\\opencode.exe": true,
+		"":                        false,
+		"bash":                    false,
+		"node":                    false,
+		"opencode-helper":         false,
+		"myopencode":              false,
+		"opencode --some-flag":    false,
+	}
+	for command, want := range cases {
+		if got := isOpenCodeCommand(command); got != want {
+			t.Errorf("isOpenCodeCommand(%q) = %v, want %v", command, got, want)
+		}
+	}
+}
+
+func TestPanePublisherPublishesOpenCodeOnlyChange(t *testing.T) {
+	writer := newWSWriter(&noopConn{})
+	publisher := newPanePublisher(writer)
+	publisher.armReady(paneFlags{Alternate: true, Mouse: true, OpenCode: true})
+	if !publisher.sendReady() {
+		t.Fatal("sendReady failed")
+	}
+	if ready := readPaneMessage(t, writer); ready.Type != "ready" || !ready.Opencode {
+		t.Fatalf("ready = %#v", ready)
+	}
+
+	if !publisher.publish(paneFlags{Alternate: true, Mouse: true}) {
+		t.Fatal("opencode-only publish failed")
+	}
+	pane := readPaneMessage(t, writer)
+	if pane.Type != "pane" || pane.Opencode || !pane.Alternate || !pane.Mouse {
+		t.Fatalf("pane = %#v", pane)
+	}
+}
+
+func TestPanePublisherSuppressesDuplicateFlags(t *testing.T) {
+	writer := newWSWriter(&noopConn{})
+	publisher := newPanePublisher(writer)
+	flags := paneFlags{Alternate: true, Mouse: true, OpenCode: true}
+	publisher.armReady(flags)
+	if !publisher.sendReady() {
+		t.Fatal("sendReady failed")
+	}
+	_ = readPaneMessage(t, writer)
+
+	if !publisher.publish(flags) {
+		t.Fatal("duplicate publish failed")
+	}
+	if len(writer.ch) != 0 {
+		t.Fatalf("duplicate state was queued: %d messages", len(writer.ch))
+	}
+}
+
+func TestPanePublisherClearOpenCodeKeepsOtherFlags(t *testing.T) {
+	writer := newWSWriter(&noopConn{})
+	publisher := newPanePublisher(writer)
+	publisher.armReady(paneFlags{Alternate: true, Mouse: true, OpenCode: true})
+	if !publisher.sendReady() {
+		t.Fatal("sendReady failed")
+	}
+	_ = readPaneMessage(t, writer)
+
+	if !publisher.clearOpenCode() {
+		t.Fatal("clearOpenCode failed")
+	}
+	pane := readPaneMessage(t, writer)
+	if pane.Type != "pane" || pane.Opencode || !pane.Alternate || !pane.Mouse {
+		t.Fatalf("pane = %#v", pane)
+	}
+}
+
+func TestPanePublisherKeepsOpenCodePendingUntilReady(t *testing.T) {
+	writer := newWSWriter(&noopConn{})
+	publisher := newPanePublisher(writer)
+	publisher.armReady(paneFlags{Alternate: true, Mouse: true})
+	if !publisher.publish(paneFlags{Alternate: true, Mouse: true, OpenCode: true}) {
+		t.Fatal("publish while ready was pending failed")
+	}
+	if !publisher.sendReady() {
+		t.Fatal("sendReady failed")
+	}
+	if ready := readPaneMessage(t, writer); ready.Type != "ready" || ready.Opencode {
+		t.Fatalf("ready = %#v", ready)
+	}
+	pane := readPaneMessage(t, writer)
+	if pane.Type != "pane" || !pane.Opencode {
+		t.Fatalf("pane = %#v", pane)
+	}
+}
+
+func TestPanePublisherRetriesDroppedOpenCodeChange(t *testing.T) {
+	writer := newWSWriter(&noopConn{})
+	publisher := newPanePublisher(writer)
+	publisher.armReady(paneFlags{Alternate: true, Mouse: true, OpenCode: true})
+	if !publisher.sendReady() {
+		t.Fatal("sendReady failed")
+	}
+	_ = readPaneMessage(t, writer)
+
+	for index := 0; index < wsOutputQueue; index++ {
+		writer.ch <- wsMessage{typ: websocket.MessageText, data: []byte("x")}
+	}
+	if !publisher.publish(paneFlags{Alternate: true, Mouse: true}) {
+		t.Fatal("publish with a full queue failed")
+	}
+	for index := 0; index < wsOutputQueue; index++ {
+		<-writer.ch
+	}
+	if !publisher.publish(paneFlags{Alternate: true, Mouse: true}) {
+		t.Fatal("publish after draining the queue failed")
+	}
+	pane := readPaneMessage(t, writer)
+	if pane.Type != "pane" || pane.Opencode {
+		t.Fatalf("pane = %#v", pane)
+	}
+}
+
+func TestRefreshPaneFailureClearsOpenCode(t *testing.T) {
+	server, backend, _ := newTestServerInstance(t, testAuthServer(t).URL, 0, nil)
+	writer := newWSWriter(&noopConn{})
+	server.hub.register(writer)
+	controller := server.registerController(writer)
+
+	backend.mu.Lock()
+	backend.paneState = terminal.PaneState{ID: "%1", Alternate: true, Mouse: true, Command: "opencode"}
+	backend.mu.Unlock()
+	server.paneMu.Lock()
+	controller.refreshPaneLockedNoLock(context.Background())
+	server.paneMu.Unlock()
+	if pane := readPaneMessage(t, writer); !pane.Opencode {
+		t.Fatalf("pane = %#v, want opencode", pane)
+	}
+
+	backend.mu.Lock()
+	backend.paneErr = errors.New("tmux query failed")
+	backend.mu.Unlock()
+	server.paneMu.Lock()
+	controller.refreshPaneLockedNoLock(context.Background())
+	server.paneMu.Unlock()
+	pane := readPaneMessage(t, writer)
+	if pane.Opencode || !pane.Alternate || !pane.Mouse {
+		t.Fatalf("pane after failed refresh = %#v, want preserved mode with opencode false", pane)
+	}
+}
+
+func TestFinishTabSwitchFailureClearsOpenCode(t *testing.T) {
+	server, backend, _ := newTestServerInstance(t, testAuthServer(t).URL, 0, nil)
+	writer := newWSWriter(&noopConn{})
+	server.hub.register(writer)
+	controller := server.registerController(writer)
+
+	backend.mu.Lock()
+	backend.paneState = terminal.PaneState{ID: "%1", Alternate: true, Mouse: true, Command: "opencode"}
+	backend.mu.Unlock()
+	server.paneMu.Lock()
+	controller.refreshPaneLockedNoLock(context.Background())
+	server.paneMu.Unlock()
+	if pane := readPaneMessage(t, writer); !pane.Opencode {
+		t.Fatalf("pane = %#v, want opencode", pane)
+	}
+
+	backend.mu.Lock()
+	backend.paneErr = errors.New("tmux query failed")
+	backend.mu.Unlock()
+	server.paneMu.Lock()
+	_ = server.finishTabSwitch(context.Background())
+	server.paneMu.Unlock()
+	if pane := readPaneMessage(t, writer); pane.Opencode {
+		t.Fatalf("pane after failed tab switch = %#v, want opencode false", pane)
 	}
 }
 

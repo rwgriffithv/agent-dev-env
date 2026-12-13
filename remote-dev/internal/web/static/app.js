@@ -61,6 +61,13 @@
   var paneAlternate = true;
   var paneMouse = true;
   var paneMode = '';
+  var paneOpenCode = false;
+  // Exact skill IDs for dictation, scoped to the page session and refreshed
+  // from the authenticated same-origin endpoint.
+  var dictationSkills = [];
+  var skillRefreshInFlight = false;
+  var skillRefreshRetryTimer = 0;
+  var skillRefreshRetryUsed = false;
   var wheelPending = 0;
   var scrollPending = 0;
   var scrollTimer = null;
@@ -527,11 +534,69 @@
   }
 
   // The server sends explicit booleans. A malformed or missing field means the
-  // safe TUI state, never truthy coercion and never a synthetic shell.
+  // safe TUI state, never truthy coercion and never a synthetic shell. The
+  // opencode flag is the one fail-closed exception: only an explicit true arms
+  // dictation normalization, and a false -> true transition refreshes the
+  // catalog even when Voice was enabled before OpenCode started.
   function applyPaneState(message) {
     var alternate = typeof message.alternate === 'boolean' ? message.alternate : true;
     var mouse = typeof message.mouse === 'boolean' ? message.mouse : true;
+    var opencode = message.opencode === true;
+    var wasOpenCode = paneOpenCode;
+    paneOpenCode = opencode;
     setPaneMode(alternate, mouse);
+    if (opencode && !wasOpenCode) {
+      requestDictationSkills();
+    }
+  }
+
+  // Fetch the exact skill catalog. One request is in flight at a time;
+  // failures keep the last successful list. A single retry covers a transient
+  // OpenCode start; the next trigger is a pane transition, Voice enable, or
+  // page visibility.
+  function refreshDictationSkills() {
+    if (!paneOpenCode || skillRefreshInFlight || typeof window.fetch !== 'function') {
+      return;
+    }
+    skillRefreshInFlight = true;
+    var options = { credentials: 'same-origin', cache: 'no-store' };
+    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+      options.signal = AbortSignal.timeout(10000);
+    }
+    window.fetch('/api/skills', options).then(function (response) {
+      if (!response.ok) {
+        throw new Error('skills unavailable');
+      }
+      return response.json();
+    }).then(function (payload) {
+      var catalog = clientLogic.skillCatalogFromPayload(payload);
+      if (catalog === null) {
+        throw new Error('skills malformed');
+      }
+      dictationSkills = catalog;
+      skillRefreshRetryUsed = false;
+    }).catch(function () {
+      if (paneOpenCode && !skillRefreshRetryUsed) {
+        skillRefreshRetryUsed = true;
+        skillRefreshRetryTimer = window.setTimeout(function () {
+          skillRefreshRetryTimer = 0;
+          refreshDictationSkills();
+        }, 5000);
+      }
+    }).finally(function () {
+      skillRefreshInFlight = false;
+    });
+  }
+
+  // A new external trigger gets a fresh retry budget. Any pending retry is
+  // superseded by this request.
+  function requestDictationSkills() {
+    if (skillRefreshRetryTimer) {
+      window.clearTimeout(skillRefreshRetryTimer);
+      skillRefreshRetryTimer = 0;
+    }
+    skillRefreshRetryUsed = false;
+    refreshDictationSkills();
   }
 
   function updateCopyButton() {
@@ -882,7 +947,8 @@
   // performs effects.
   function sendDictation(transcript, lang) {
     var decision = clientLogic.dictationAction(
-      transcript, bufferText, fullBuffer, FULL_BUFFER_MAX_CHARS, lang);
+      transcript, bufferText, fullBuffer, FULL_BUFFER_MAX_CHARS, lang,
+      { opencode: paneOpenCode && paneAlternate, skills: dictationSkills });
     switch (decision.action) {
       case 'buffer':
         handleFullBufferInput(decision.data);
@@ -1171,6 +1237,7 @@
     current.onopen = function () {
       reconnectAttempt = 0;
       lastInbound = Date.now();
+      paneOpenCode = false;
       setStatus('online');
       // The overlay stays until ready: the pane mode decides the shell inset
       // and whether wheel input belongs to xterm or the server.
@@ -1201,6 +1268,7 @@
       if (socket === current) {
         socket = null;
       }
+      paneOpenCode = false;
       clearReadyTimeout();
       cancelPendingScroll();
       clearInputResidue();
@@ -1473,9 +1541,11 @@
     }
     // A tab switch changes the pane the PTY displays. Drop queued scroll and
     // ask the server to leave the old pane's copy mode before the HTTP request;
-    // the server also serializes and bumps the pane epoch.
+    // the server also serializes and bumps the pane epoch. The OpenCode gate
+    // stays false until the new pane is confirmed.
     cancelPendingScroll();
     sendScrollEnd();
+    paneOpenCode = false;
     setTabsBusy(true);
     setTabsStatus('');
     postTabAction(path, body).then(function (response) {
@@ -1555,6 +1625,7 @@
   window.RemoteDev.sendKey = sendKey;
   window.RemoteDev.pasteText = pasteRemote;
   window.RemoteDev.sendDictation = sendDictation;
+  window.RemoteDev.refreshDictationSkills = requestDictationSkills;
   window.RemoteDev.scrollLines = queueScroll;
   window.RemoteDev.scrollMode = scrollMode;
   window.RemoteDev.showTerminalStatus = showTerminalStatus;
@@ -1583,6 +1654,10 @@
     }
     if (!socket || socket.readyState !== WebSocket.OPEN || Date.now() - lastInbound > STALE_AFTER_MS) {
       reconnectNow();
+    } else if (paneOpenCode) {
+      // A catalog refresh while OpenCode stayed active is cheap and bounded;
+      // the socket is healthy, so the pane state is still trusted.
+      requestDictationSkills();
     }
   });
 

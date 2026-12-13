@@ -5,11 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/rwgriffithv/agent-dev-env/remote-dev/internal/identity"
+	"github.com/rwgriffithv/agent-dev-env/remote-dev/internal/opencode"
 	"github.com/rwgriffithv/agent-dev-env/remote-dev/internal/terminal"
 )
 
@@ -351,6 +354,62 @@ func (s *Server) newTab(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Logger.Info("tab created", "client", ClientIP(r))
 	s.writeJSON(w, http.StatusOK, apiResult{Success: true})
+}
+
+// SkillSource is the narrow read port for the dictation skill catalog. The
+// concrete *opencode.Client satisfies it; the web layer only needs exact IDs.
+type SkillSource interface {
+	Skills(ctx context.Context) ([]opencode.Skill, error)
+}
+
+const (
+	maxSkillIDLength = 64
+	maxSkillIDs      = 256
+)
+
+var safeSkillID = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
+
+type skillsResponse struct {
+	Skills []string `json:"skills"`
+}
+
+// listSkills returns the exact registered skill IDs for the configured
+// workspace. It is authenticated and read-only: no CSRF token is required. The
+// server owns the safe-ID filter; IDs outside the portable kebab grammar are
+// ignored rather than repaired.
+func (s *Server) listSkills(w http.ResponseWriter, r *http.Request) {
+	if err := s.authorizeSession(w, r); err != nil {
+		return
+	}
+	if s.Skills == nil {
+		s.writeJSON(w, http.StatusServiceUnavailable, apiResult{Error: "skills_unavailable"})
+		return
+	}
+	skills, err := s.Skills.Skills(r.Context())
+	if err != nil {
+		s.Logger.Error("skills list failed", "err", err)
+		s.writeJSON(w, http.StatusServiceUnavailable, apiResult{Error: "skills_unavailable"})
+		return
+	}
+	ids := make([]string, 0, len(skills))
+	seen := make(map[string]struct{}, len(skills))
+	for _, skill := range skills {
+		id := skill.ID
+		if len(id) > maxSkillIDLength || !safeSkillID.MatchString(id) {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	if len(ids) > maxSkillIDs {
+		ids = ids[:maxSkillIDs]
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	s.writeJSON(w, http.StatusOK, skillsResponse{Skills: ids})
 }
 
 func (s *Server) resetSession(w http.ResponseWriter, r *http.Request) {

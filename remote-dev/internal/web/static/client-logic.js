@@ -281,7 +281,85 @@
     return clean.substring(0, match.index).replace(/\s+$/, '');
   }
 
-  function dictationAction(transcript, current, fullBuffer, maxChars, lang) {
+  // Escape a literal for use inside a RegExp. Skill IDs come from the
+  // same-origin catalog, but a malformed payload must not compile a hostile
+  // pattern.
+  function escapeRegExp(value) {
+    return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
+  // Parse the authenticated /api/skills payload. Returns null for a malformed
+  // shape (treated as a failed refresh) and [] for a valid empty catalog.
+  function skillCatalogFromPayload(payload) {
+    if (!payload || typeof payload !== 'object' || !Array.isArray(payload.skills)) {
+      return null;
+    }
+    var skills = [];
+    for (var index = 0; index < payload.skills.length; index += 1) {
+      var id = payload.skills[index];
+      if (typeof id === 'string' && id.length > 0 && id.length <= 64) {
+        skills.push(id);
+      }
+    }
+    return skills;
+  }
+
+  // Rewrite a spoken skill name to the exact registered kebab-case ID when it
+  // is followed by the standalone word "skill". Only known IDs match, so
+  // ordinary prose is left alone; surrounding text and the word "skill" are
+  // preserved. The helper is pure, idempotent, and never mutates the catalog.
+  function normalizeSkillNames(text, skills) {
+    var value = String(text == null ? '' : text);
+    if (!value || !Array.isArray(skills)) {
+      return value;
+    }
+    var ids = [];
+    for (var skillIndex = 0; skillIndex < skills.length; skillIndex += 1) {
+      var candidate = skills[skillIndex];
+      if (typeof candidate === 'string' && candidate.length > 0 && candidate.length <= 64) {
+        ids.push(candidate);
+      }
+    }
+    // Longest first keeps overlapping IDs deterministic when one spoken form
+    // is a sub-phrase of another.
+    ids.sort(function (left, right) {
+      return right.length - left.length;
+    });
+    for (var index = 0; index < ids.length; index += 1) {
+      var id = ids[index];
+      var words = id.split('-');
+      var namePattern = '';
+      for (var wordIndex = 0; wordIndex < words.length; wordIndex += 1) {
+        if (wordIndex > 0) {
+          namePattern += '\\s+';
+        }
+        namePattern += escapeRegExp(words[wordIndex]);
+      }
+      var matcher = new RegExp(
+        "(^|[^\\w-])(" + namePattern + ")(\\s+skill)(?![\\w'-])",
+        'gi'
+      );
+      value = value.replace(matcher, function (_match, lead, _spoken, suffix) {
+        return lead + id + suffix;
+      });
+    }
+    return value;
+  }
+
+  // Dictation context is optional. A missing or malformed options object must
+  // behave exactly like the old five-argument call.
+  function dictationOptions(options) {
+    if (!options || typeof options !== 'object') {
+      return { opencode: false, skills: [] };
+    }
+    return {
+      opencode: options.opencode === true,
+      skills: Array.isArray(options.skills) ? options.skills : []
+    };
+  }
+
+  function dictationAction(transcript, current, fullBuffer, maxChars, lang, options) {
+    var context = dictationOptions(options);
     var sanitized = sanitizeTranscript(transcript);
     if (!sanitized) {
       return { action: 'none' };
@@ -291,11 +369,18 @@
     // only accepts a command that is the entire segment.
     var submitted = stripSubmitCommand(sanitized);
     if (submitted !== null && (!fullBuffer || submitted === '')) {
-      return { action: 'pty', text: punctuateTranscript(submitted, lang) };
+      var submitText = punctuateTranscript(submitted, lang);
+      if (context.opencode) {
+        submitText = normalizeSkillNames(submitText, context.skills);
+      }
+      return { action: 'pty', text: submitText };
     }
     var clean = punctuateTranscript(sanitized, lang);
     if (!clean) {
       return { action: 'none' };
+    }
+    if (context.opencode) {
+      clean = normalizeSkillNames(clean, context.skills);
     }
     if (!fullBuffer) {
       return { action: 'pty', text: clean };
@@ -983,6 +1068,8 @@
     dictationJoiner: dictationJoiner,
     sanitizeTranscript: sanitizeTranscript,
     punctuateTranscript: punctuateTranscript,
+    normalizeSkillNames: normalizeSkillNames,
+    skillCatalogFromPayload: skillCatalogFromPayload,
     bufferCountLabel: bufferCountLabel,
     dictationAction: dictationAction,
     isTerminalReply: isTerminalReply,

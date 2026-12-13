@@ -240,6 +240,96 @@ func TestRootSessionsError(t *testing.T) {
 	}
 }
 
+func TestSkills(t *testing.T) {
+	var gotPath, gotLocation string
+	var gotUser, gotPassword string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotLocation = r.URL.Query().Get("location[directory]")
+		if name, password, ok := r.BasicAuth(); ok {
+			gotUser, gotPassword = name, password
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[
+			{"id":"design-change","name":"Design Change","content":"ignored"},
+			{"id":"review-council","name":"Review Council"},
+			{"id":42,"name":"Non-string ID"},
+			{"name":"Missing ID"},
+			{"id":""},
+			"not-an-object"
+		]}`))
+	}))
+	defer server.Close()
+
+	client := testClient(t, server)
+	skills, err := client.Skills(context.Background())
+	if err != nil {
+		t.Fatalf("Skills: %v", err)
+	}
+	if len(skills) != 2 || skills[0].ID != "design-change" || skills[1].ID != "review-council" {
+		t.Fatalf("skills = %+v", skills)
+	}
+	if gotPath != "/api/skill" {
+		t.Errorf("path = %q, want /api/skill", gotPath)
+	}
+	if gotLocation != "/workspaces/project" {
+		t.Errorf("location[directory] = %q, want the workspace", gotLocation)
+	}
+	if gotUser != ServiceUsername || gotPassword != "secret" {
+		t.Errorf("basic auth = %q/%q", gotUser, gotPassword)
+	}
+}
+
+func TestSkillsEmptyData(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":null}`))
+	}))
+	defer server.Close()
+	client := testClient(t, server)
+	skills, err := client.Skills(context.Background())
+	if err != nil {
+		t.Fatalf("Skills: %v", err)
+	}
+	if len(skills) != 0 {
+		t.Fatalf("skills = %+v, want empty", skills)
+	}
+}
+
+func TestSkillsError(t *testing.T) {
+	cases := map[string]http.HandlerFunc{
+		"status": func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusServiceUnavailable)
+		},
+		"malformed json": func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(`{"data":[`))
+		},
+	}
+	for name, handler := range cases {
+		t.Run(name, func(t *testing.T) {
+			server := httptest.NewServer(handler)
+			defer server.Close()
+			client := testClient(t, server)
+			if _, err := client.Skills(context.Background()); err == nil {
+				t.Fatal("Skills succeeded, want an error")
+			}
+		})
+	}
+}
+
+func TestSkillsOversizedBody(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"data":["`))
+		_, _ = w.Write([]byte(strings.Repeat("x", maxJSONBody+1)))
+		_, _ = w.Write([]byte(`"]}`))
+	}))
+	defer server.Close()
+	client := testClient(t, server)
+	if _, err := client.Skills(context.Background()); err == nil {
+		t.Fatal("Skills accepted an oversized body")
+	}
+}
+
 func TestSubscribe(t *testing.T) {
 	var gotTypes []string
 	var gotUser, gotPassword string

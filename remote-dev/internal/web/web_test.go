@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"html/template"
 	"io"
 	"log/slog"
@@ -20,6 +21,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/rwgriffithv/agent-dev-env/remote-dev/internal/config"
+	"github.com/rwgriffithv/agent-dev-env/remote-dev/internal/opencode"
 	"github.com/rwgriffithv/agent-dev-env/remote-dev/internal/terminal"
 )
 
@@ -198,6 +200,21 @@ func (b *fakeBackend) current() *fakeSession {
 	return b.session
 }
 
+type fakeSkillSource struct {
+	mu     sync.Mutex
+	skills []opencode.Skill
+	err    error
+}
+
+func (f *fakeSkillSource) Skills(context.Context) ([]opencode.Skill, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return nil, f.err
+	}
+	return append([]opencode.Skill(nil), f.skills...), nil
+}
+
 func testAuthServer(t *testing.T) *httptest.Server {
 	t.Helper()
 	return testAuthServerForUsername(t, "dev@example.com")
@@ -311,6 +328,10 @@ func newTestServerInstance(t *testing.T, authURL string, revalidate time.Duratio
 	server.loginDelay = 0
 	backend := &fakeBackend{paneState: terminal.PaneState{ID: "%1"}}
 	server.Terminal = backend
+	server.Skills = &fakeSkillSource{skills: []opencode.Skill{
+		{ID: "design-change"},
+		{ID: "review-council"},
+	}}
 	httpServer := httptest.NewServer(server.Handler())
 	t.Cleanup(httpServer.Close)
 	return server, backend, httpServer
@@ -870,14 +891,14 @@ func TestWebSocketReadyReportsPaneMode(t *testing.T) {
 	auth := testAuthServer(t)
 	_, backend, httpServer := newTestServerInstance(t, auth.URL, 0, nil)
 	backend.mu.Lock()
-	backend.paneState = terminal.PaneState{ID: "%1", Alternate: true, Mouse: false}
+	backend.paneState = terminal.PaneState{ID: "%1", Alternate: true, Mouse: false, Command: "opencode"}
 	backend.mu.Unlock()
 
 	conn, _, cancel, ready := openTestSocketReady(t, httpServer.URL)
 	defer cancel()
 	defer func() { _ = conn.Close(websocket.StatusNormalClosure, "") }()
 
-	if ready["alternate"] != true || ready["mouse"] != false {
+	if ready["alternate"] != true || ready["mouse"] != false || ready["opencode"] != true {
 		t.Fatalf("ready = %#v", ready)
 	}
 }
@@ -887,13 +908,13 @@ func TestWebSocketPublishesPaneChanges(t *testing.T) {
 	server, backend, httpServer := newTestServerInstance(t, auth.URL, 0, nil)
 	server.panePollInterval = 20 * time.Millisecond
 	backend.mu.Lock()
-	backend.paneState = terminal.PaneState{ID: "%1", Alternate: true, Mouse: true}
+	backend.paneState = terminal.PaneState{ID: "%1", Alternate: true, Mouse: true, Command: "opencode"}
 	backend.mu.Unlock()
 
 	conn, ctx, cancel, ready := openTestSocketReady(t, httpServer.URL)
 	defer cancel()
 	defer func() { _ = conn.Close(websocket.StatusNormalClosure, "") }()
-	if ready["alternate"] != true || ready["mouse"] != true {
+	if ready["alternate"] != true || ready["mouse"] != true || ready["opencode"] != true {
 		t.Fatalf("ready = %#v", ready)
 	}
 
@@ -902,7 +923,32 @@ func TestWebSocketPublishesPaneChanges(t *testing.T) {
 	backend.mu.Unlock()
 
 	pane := readControlOfType(t, ctx, conn, "pane")
-	if pane["alternate"] != false || pane["mouse"] != false {
+	if pane["alternate"] != false || pane["mouse"] != false || pane["opencode"] != false {
+		t.Fatalf("pane = %#v", pane)
+	}
+}
+
+func TestWebSocketPublishesOpenCodeOnlyChange(t *testing.T) {
+	auth := testAuthServer(t)
+	server, backend, httpServer := newTestServerInstance(t, auth.URL, 0, nil)
+	server.panePollInterval = 20 * time.Millisecond
+	backend.mu.Lock()
+	backend.paneState = terminal.PaneState{ID: "%1", Alternate: true, Mouse: true, Command: "opencode"}
+	backend.mu.Unlock()
+
+	conn, ctx, cancel, ready := openTestSocketReady(t, httpServer.URL)
+	defer cancel()
+	defer func() { _ = conn.Close(websocket.StatusNormalClosure, "") }()
+	if ready["opencode"] != true {
+		t.Fatalf("ready = %#v", ready)
+	}
+
+	backend.mu.Lock()
+	backend.paneState = terminal.PaneState{ID: "%1", Alternate: true, Mouse: true, Command: "bash"}
+	backend.mu.Unlock()
+
+	pane := readControlOfType(t, ctx, conn, "pane")
+	if pane["opencode"] != false || pane["alternate"] != true || pane["mouse"] != true {
 		t.Fatalf("pane = %#v", pane)
 	}
 }
@@ -1454,5 +1500,155 @@ func TestTabsNewError(t *testing.T) {
 	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d, want 503", response.StatusCode)
+	}
+}
+
+func skillsRequest(t *testing.T, serverURL string, method string) (*http.Response, []byte) {
+	t.Helper()
+	request, _ := http.NewRequest(method, serverURL+"/api/skills", nil)
+	request.AddCookie(sessionAccessCookie())
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatalf("%s /api/skills: %v", method, err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	body, err := io.ReadAll(response.Body)
+	if err != nil {
+		t.Fatalf("read /api/skills: %v", err)
+	}
+	return response, body
+}
+
+func TestSkillsList(t *testing.T) {
+	server, _, httpServer := newTestServerInstance(t, testAuthServer(t).URL, 0, nil)
+	server.Skills = &fakeSkillSource{skills: []opencode.Skill{
+		{ID: "review-council"},
+		{ID: "design-change"},
+		{ID: "design-change"},
+		{ID: "Bad ID"},
+		{ID: "UPPER"},
+		{ID: "under_score"},
+		{ID: "dot.id"},
+		{ID: "server:skill"},
+		{ID: "-leading"},
+		{ID: "trailing-"},
+		{ID: strings.Repeat("a", maxSkillIDLength+1)},
+		{ID: ""},
+	}}
+
+	response, body := skillsRequest(t, httpServer.URL, http.MethodGet)
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", response.StatusCode, body)
+	}
+	if got := response.Header.Get("Cache-Control"); got != "no-store" {
+		t.Fatalf("Cache-Control = %q, want no-store", got)
+	}
+	var payload skillsResponse
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if got := strings.Join(payload.Skills, ","); got != "design-change,review-council" {
+		t.Fatalf("skills = %q, want sorted safe IDs", got)
+	}
+}
+
+func TestSkillsListAcceptsMaxLengthID(t *testing.T) {
+	server, _, httpServer := newTestServerInstance(t, testAuthServer(t).URL, 0, nil)
+	id := strings.Repeat("a", maxSkillIDLength)
+	server.Skills = &fakeSkillSource{skills: []opencode.Skill{{ID: id}}}
+	response, body := skillsRequest(t, httpServer.URL, http.MethodGet)
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", response.StatusCode, body)
+	}
+	var payload skillsResponse
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if len(payload.Skills) != 1 || payload.Skills[0] != id {
+		t.Fatalf("skills = %#v, want the 64-character ID", payload.Skills)
+	}
+}
+
+func TestSkillsListEmptyBody(t *testing.T) {
+	server, _, httpServer := newTestServerInstance(t, testAuthServer(t).URL, 0, nil)
+	server.Skills = &fakeSkillSource{}
+	response, body := skillsRequest(t, httpServer.URL, http.MethodGet)
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", response.StatusCode)
+	}
+	if got := strings.TrimSpace(string(body)); got != `{"skills":[]}` {
+		t.Fatalf("body = %q, want an explicit empty array", got)
+	}
+}
+
+func TestSkillsListCaps(t *testing.T) {
+	server, _, httpServer := newTestServerInstance(t, testAuthServer(t).URL, 0, nil)
+	skills := make([]opencode.Skill, 0, maxSkillIDs+10)
+	for index := 0; index < maxSkillIDs+10; index++ {
+		skills = append(skills, opencode.Skill{ID: fmt.Sprintf("skill-%03d", index)})
+	}
+	server.Skills = &fakeSkillSource{skills: skills}
+
+	response, body := skillsRequest(t, httpServer.URL, http.MethodGet)
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", response.StatusCode)
+	}
+	var payload skillsResponse
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if len(payload.Skills) != maxSkillIDs {
+		t.Fatalf("skills = %d, want %d", len(payload.Skills), maxSkillIDs)
+	}
+	if payload.Skills[0] != "skill-000" || payload.Skills[maxSkillIDs-1] != "skill-255" {
+		t.Fatalf("skills = %q..%q", payload.Skills[0], payload.Skills[maxSkillIDs-1])
+	}
+}
+
+func TestSkillsRequiresSession(t *testing.T) {
+	_, _, httpServer := newTestServerInstance(t, testAuthServer(t).URL, 0, nil)
+	response, err := http.Get(httpServer.URL + "/api/skills")
+	if err != nil {
+		t.Fatalf("GET /api/skills: %v", err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	if response.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401", response.StatusCode)
+	}
+}
+
+func TestSkillsSourceError(t *testing.T) {
+	server, _, httpServer := newTestServerInstance(t, testAuthServer(t).URL, 0, nil)
+	server.Skills = &fakeSkillSource{err: errors.New("opencode unavailable")}
+	response, body := skillsRequest(t, httpServer.URL, http.MethodGet)
+	if response.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503", response.StatusCode)
+	}
+	var payload apiResult
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if payload.Success || payload.Error != "skills_unavailable" {
+		t.Fatalf("body = %#v", payload)
+	}
+	if strings.Contains(string(body), "opencode unavailable") {
+		t.Fatalf("response leaked the source error: %s", body)
+	}
+}
+
+func TestSkillsNilSource(t *testing.T) {
+	server, _, httpServer := newTestServerInstance(t, testAuthServer(t).URL, 0, nil)
+	server.Skills = nil
+	response, body := skillsRequest(t, httpServer.URL, http.MethodGet)
+	if response.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503: %s", response.StatusCode, body)
+	}
+}
+
+func TestSkillsRejectsOtherMethods(t *testing.T) {
+	_, _, httpServer := newTestServerInstance(t, testAuthServer(t).URL, 0, nil)
+	response, body := skillsRequest(t, httpServer.URL, http.MethodPost)
+	if response.StatusCode != http.StatusMethodNotAllowed {
+		t.Fatalf("status = %d, want 405: %s", response.StatusCode, body)
 	}
 }

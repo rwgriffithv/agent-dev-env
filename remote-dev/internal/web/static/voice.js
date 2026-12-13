@@ -273,6 +273,9 @@
       scheduleVoiceResolution();
     }
     startListening();
+    if (typeof window.RemoteDev.refreshDictationSkills === 'function') {
+      window.RemoteDev.refreshDictationSkills();
+    }
     return true;
   }
 

@@ -339,10 +339,11 @@ toolset, and the remote-dev image build verifies the same tools are present.
     `scroll` (`lines` required integer, clamped to ±24; positive scrolls toward
     older output), `scroll-end` (no `lines`; cancels the app-owned scroll copy
     mode), and `ping`.
-  - Server to client: `ready` and `pane` (`alternate` and `mouse` booleans),
-    `pong`, `error` (`code` and `message`), `exit` (`code`), and `ping` every
-    30 seconds. Any inbound frame counts as liveness; two missed pings mark the
-    socket dead.
+  - Server to client: `ready` and `pane` (`alternate`, `mouse`, and `opencode`
+    booleans; `opencode` is true only when the active pane is confirmed to be
+    the OpenCode TUI), `pong`, `error` (`code` and `message`), `exit` (`code`),
+    and `ping` every 30 seconds. Any inbound frame counts as liveness; two
+    missed pings mark the socket dead.
 - `/healthz` checks `tmux` and the workspace; it does not depend on auth. The
   container healthcheck also requires the HTTP listener to answer that route on
   `127.0.0.1:<port>`, so a wedged server is reported unhealthy.
@@ -512,6 +513,9 @@ the terminal degrades cleanly on unsupported browsers.
   the preceding text with Buffer off; with Buffer on, only a segment that is
   just the command submits the box (see
   [Spoken punctuation](#spoken-punctuation-dictation)).
+  While the active pane is the OpenCode TUI, known skill names followed by
+  `skill` are rewritten to their exact registered hyphenated IDs (see
+  [Spoken skill names](#spoken-skill-names-dictation)).
   Hidden tabs stop the microphone and resume when the page is visible; browser
   permission errors turn the mode off with one message. Chrome/Edge may send
   audio to the browser vendor; the first enable asks for confirmation.
@@ -599,6 +603,38 @@ mode a newline sends the box.
 A sentence that legitimately ends with one of these words is a known false
 positive: `I studied the period` becomes `I studied the.`. The buffer is
 editable, and `full stop` is unambiguous when the word itself is intended.
+
+### Spoken skill names (dictation)
+
+When the active pane is the OpenCode TUI, dictation rewrites a spoken skill name
+followed by the word `skill` to the exact ID OpenCode registered. It works in
+PTY and Buffer modes and composes with punctuation and submit commands:
+
+| Say | Result |
+|---|---|
+| `design change skill` | `design-change skill` |
+| `review council skill` | `review-council skill` |
+| `please use the design change skill to review this` | `please use the design-change skill to review this` |
+| `design change skill period` | `design-change skill.` |
+| `design change skill enter` (Buffer off) | `design-change skill` plus the usual one Enter |
+
+Matching is deliberately narrow: only IDs registered for the workspace match,
+frontmatter display names do not, and a standalone `skill` must follow the name.
+`design change skills`, `design change skill's`, `design change skill-set`, and
+unknown phrases are unchanged; the surrounding text and the word `skill` are
+preserved. A name split across two dictated segments is not joined.
+
+The rewrite applies only while the active pane is confirmed to be the OpenCode
+TUI; a shell or another TUI is never rewritten, and a reconnect, tab switch, or
+failed pane query keeps it off until the pane is confirmed again. Launch
+`opencode` directly (a wrapper that reports `node`/`bun` is not detected) and
+allow up to one 3-second pane poll after launch. The catalog is scoped to the
+workspace, so a TUI started in a subdirectory may register a different skill
+set. If the catalog is unavailable, dictation still works without blocking on
+it.
+
+See [Skill-name normalization internals](docs/skill-name-normalization.md) for
+the detection, catalog, matching, and refresh mechanics.
 
 ---
 
@@ -722,7 +758,10 @@ Run `go test ./...` from `agent-dev-env/remote-dev`. Besides the Go packages,
 runner. Those tests are JavaScript because the shipped helpers are browser
 JavaScript, and a Go copy could drift. CI and the devcontainer install Node, so
 the tests are required there; a minimal host without `node` on `PATH` skips them
-instead of failing. DOM, `speechSynthesis`, and the WebSocket transport have no
+instead of failing. The same suite covers the dictated skill-name normalizer;
+`go test ./...` covers the catalog route, the OpenCode skill client, the
+pane command parser, and the `opencode` publisher flag. DOM, `speechSynthesis`,
+and the WebSocket transport have no
 automated browser fixture; they are covered only by manual testing in Chrome on
 desktop and Chrome on Android (voice, IME, and mobile layout).
 
@@ -813,10 +852,20 @@ In **Chrome on desktop**, verify:
    Buffer off and confirm the command word is removed and exactly one Enter is
    sent. With Buffer on, confirm `list files enter` is appended as text; a
    standalone `enter` submits the box.
-9. With Voice on, open a second tab and take over the terminal. Confirm the
-   first tab shows the takeover overlay, pauses voice, and does not reconnect
-   its voice stream; click **Take over** in the first tab and confirm voice
-   resumes without a reconnect loop.
+9. With Voice on and `opencode` active at the workspace root, dictate
+   `design change skill` with Buffer off; confirm the prompt receives
+   `design-change skill` and exactly the usual one Enter. Repeat with Buffer on
+   (not submitted), and dictate `please use the review council skill to audit
+   this`; confirm both IDs are hyphenated. Confirm `unknown skill` and
+   `design change skills` are unchanged, and that the same phrase in a shell
+   tab is unchanged. In DevTools, block `/api/skills`, reload while OpenCode is
+   active, and confirm dictation still works with no normalization; then unblock
+   and reload, confirm normalization works, block the refresh without reloading,
+   and confirm the last successful catalog is still used.
+10. With Voice on, open a second tab and take over the terminal. Confirm the
+    first tab shows the takeover overlay, pauses voice, and does not reconnect
+    its voice stream; click **Take over** in the first tab and confirm voice
+    resumes without a reconnect loop.
 
 In **Chrome on Android** (not only desktop emulation), verify:
 
@@ -854,9 +903,12 @@ In **Chrome on Android** (not only desktop emulation), verify:
    unchanged, the next segment is separated correctly, and Buffer stays on.
    Repeat with Buffer off and confirm an existing mark is not doubled. Dictate
    `list files send` and confirm the text is submitted once with one Enter.
-10. Switch to a CJK IME (Chinese, Japanese, or Korean), compose a word, choose a
+10. With `opencode` active, dictate `design change skill` with Buffer on and
+    off; confirm `design-change skill` and that the same phrase in a shell tab
+    is unchanged.
+11. Switch to a CJK IME (Chinese, Japanese, or Korean), compose a word, choose a
     candidate, and replace it; only the delta reaches the shell.
-11. Lock/unlock the phone or switch apps; the watchdog reconnects and no stale
+12. Lock/unlock the phone or switch apps; the watchdog reconnects and no stale
     input is replayed.
 
 ---
@@ -893,6 +945,8 @@ In **Chrome on Android** (not only desktop emulation), verify:
 | Voice reads a few words, then goes silent or stops mid-sentence | Enable diagnostics with `?voice-debug=1` (or `localStorage.setItem('rd-voice-debug','1')`) and reload; the on-screen panel logs lengths, the selected voice, and error codes, never text. The client aborts recognition before speaking, waits for the session to close, replays the unspoken tail after an interruption, and uses an on-device TTS voice only; if no local voice matches, reading is unavailable while dictation keeps working. If the panel shows `speak` with no `start`/`end`/`error`, the Android TTS engine is dropping the utterance and the selected voice or engine is the next thing to change. |
 | Dictation says the speech service is unavailable (Brave, some Chromium builds) | Brave blocks Chrome's speech-recognition service, and some builds report `network`. The Voice toggle now keeps working for TTS and only disables dictation; the button title says dictation is unavailable. Use Chrome for dictation, or use the terminal keyboard. |
 | A spoken `period` or `comma` is sent literally, or a word is replaced | Spoken punctuation is English-only and matches only the final word or phrase of a finalized segment. Check the recognition language; `a period of time` is intentionally unchanged. A sentence-final `period` is the known false positive: edit the buffer or say `full stop` when the word is literal. |
+| A spoken skill name is not hyphenated | Normalization runs only while the active pane is the OpenCode TUI (foreground command `opencode`, alternate screen), uses the exact IDs registered for the workspace, and needs the skill-catalog request to have succeeded. The catalog depends on the TUI's local OpenCode service, just like TTS, so confirm OpenCode is running and its service is discoverable. Launch `opencode` directly (a wrapper that reports `node`/`bun` is not detected), wait one 3-second pane poll after launch, and launch at the workspace root; a TUI started in a subdirectory may register a different skill set. Unknown names, plural `skills`, and `skill's`/`skill-set` are unchanged by design. After a failed tab action, re-select the tab or reconnect to re-arm normalization. |
+| Skill normalization still uses an old catalog after adding a skill | The catalog refreshes when OpenCode becomes active and when the page becomes visible; a failed refresh keeps the last successful list. Reload the page or switch away and back to the OpenCode pane to force a refresh. |
 | Voice stops when the phone screen locks or Chrome is backgrounded | Chrome on Android cancels synthesis and refuses `speak()` once the page is backgrounded; this is a browser limitation, not the app. Keep the page visible while listening. |
 | Buffer stops accepting text | The counter is at `8000/8000` and the status says the buffer is full. Press Enter or the arrow to send and clear it, or Backspace to free room. The truncated tail was not added, so re-dictate it after clearing. |
 
@@ -906,7 +960,9 @@ In **Chrome on Android** (not only desktop emulation), verify:
 | `internal/config/` | Env parsing, domain/session validation. |
 | `internal/identity/` | Auth client, cookies, CSRF, single-account check, seed reconciliation. |
 | `internal/terminal/` | Fixed tmux session and tab controls, local PTY, resize, session reset. |
+| `internal/opencode/` | Loopback OpenCode client: TTS event relay and the exact skill catalog. |
 | `internal/web/` | Routes, WebSocket bridge, templates, vendored xterm.js. |
+| `docs/` | Component design records, including [skill-name normalization internals](docs/skill-name-normalization.md). |
 | `Dockerfile` | Build stage + derived runtime stage. |
 | `entrypoint.sh` | Workspace configuration for `serve`, then exec. |
 | `docker-compose.yml` | Services, networks, hardening, healthchecks. |

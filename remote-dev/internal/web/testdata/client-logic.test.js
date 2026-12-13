@@ -686,3 +686,118 @@ test('reduceWheel accumulates, caps, and preserves a remainder', () => {
 });
 
 
+
+test('skillCatalogFromPayload validates the catalog boundary', () => {
+  assert.equal(
+    logic.skillCatalogFromPayload({ skills: ['design-change', 'review-council'] }).join(','),
+    'design-change,review-council');
+  assert.equal(logic.skillCatalogFromPayload({ skills: [] }).length, 0);
+  assert.equal(
+    logic.skillCatalogFromPayload({ skills: ['a', 2, null, '', 'x'.repeat(65)] }).join(','),
+    'a');
+  assert.equal(logic.skillCatalogFromPayload({}), null);
+  assert.equal(logic.skillCatalogFromPayload({ skills: 'nope' }), null);
+  assert.equal(logic.skillCatalogFromPayload(null), null);
+  assert.equal(logic.skillCatalogFromPayload('nope'), null);
+  assert.doesNotThrow(() => logic.skillCatalogFromPayload(undefined));
+});
+
+test('normalizeSkillNames maps exact registered IDs before the word skill', () => {
+  const skills = ['design-change', 'review-council'];
+  assert.equal(
+    logic.normalizeSkillNames('design change skill', skills),
+    'design-change skill');
+  assert.equal(
+    logic.normalizeSkillNames('review council skill', skills),
+    'review-council skill');
+  assert.equal(
+    logic.normalizeSkillNames('please use the design change skill to review this', skills),
+    'please use the design-change skill to review this');
+  assert.equal(
+    logic.normalizeSkillNames('Design Change Skill', skills),
+    'design-change Skill');
+  assert.equal(
+    logic.normalizeSkillNames('design   change skill', skills),
+    'design-change skill');
+  assert.equal(
+    logic.normalizeSkillNames('(design change skill)', skills),
+    '(design-change skill)');
+  assert.equal(
+    logic.normalizeSkillNames('"design change skill"', skills),
+    '"design-change skill"');
+  assert.equal(
+    logic.normalizeSkillNames('design change skill, then review council skill.', skills),
+    'design-change skill, then review-council skill.');
+});
+
+test('normalizeSkillNames leaves unknown and near-miss phrases alone', () => {
+  const skills = ['design-change', 'review-council'];
+  assert.equal(logic.normalizeSkillNames('design change skills', skills), 'design change skills');
+  assert.equal(logic.normalizeSkillNames("design change skill's", skills), "design change skill's");
+  assert.equal(logic.normalizeSkillNames('design change skill-set', skills), 'design change skill-set');
+  assert.equal(logic.normalizeSkillNames('unknown skill', skills), 'unknown skill');
+  assert.equal(logic.normalizeSkillNames('design change', skills), 'design change');
+  assert.equal(logic.normalizeSkillNames('design change skill', []), 'design change skill');
+  assert.equal(logic.normalizeSkillNames('design change skill', null), 'design change skill');
+  assert.equal(logic.normalizeSkillNames('', skills), '');
+});
+
+test('normalizeSkillNames is idempotent, order-stable, and non-mutating', () => {
+  const skills = ['design-change', 'review-council'];
+  const once = logic.normalizeSkillNames('design change skill', skills);
+  assert.equal(logic.normalizeSkillNames(once, skills), once);
+
+  const overlapping = ['change', 'design-change'];
+  assert.equal(
+    logic.normalizeSkillNames('design change skill', overlapping),
+    'design-change skill');
+  assert.equal(logic.normalizeSkillNames('change skill', overlapping), 'change skill');
+
+  const catalog = ['review-council', 'design-change'];
+  logic.normalizeSkillNames('design change skill', catalog);
+  assert.equal(catalog.join(','), 'review-council,design-change');
+
+  assert.equal(
+    logic.normalizeSkillNames('design change skill', ['design-change', 42, null, '', 'x'.repeat(65)]),
+    'design-change skill');
+});
+
+test('dictationAction gates skill normalization on the OpenCode context', () => {
+  const context = { opencode: true, skills: ['design-change', 'review-council'] };
+  assert.deepEqual(shape(logic.dictationAction('design change skill', '', false, 8000, 'en-US', context)), {
+    action: 'pty', text: 'design-change skill'
+  });
+  assert.deepEqual(shape(logic.dictationAction('design change skill', '', true, 8000, 'en-US', context)), {
+    action: 'buffer', data: 'design-change skill'
+  });
+  assert.deepEqual(shape(logic.dictationAction('design change skill', '', false, 8000, 'en-US',
+    { opencode: false, skills: context.skills })), {
+    action: 'pty', text: 'design change skill'
+  });
+  assert.deepEqual(shape(logic.dictationAction('design change skill', '', false, 8000, 'en-US')), {
+    action: 'pty', text: 'design change skill'
+  });
+  assert.deepEqual(shape(logic.dictationAction('design change skill', '', false, 8000, 'en-US', null)), {
+    action: 'pty', text: 'design change skill'
+  });
+  assert.deepEqual(shape(logic.dictationAction('design change skill', '', false, 8000, 'en-US',
+    { opencode: true, skills: 'nope' })), {
+    action: 'pty', text: 'design change skill'
+  });
+});
+
+test('dictationAction composes normalization with punctuation and submit commands', () => {
+  const context = { opencode: true, skills: ['design-change', 'review-council'] };
+  assert.deepEqual(shape(logic.dictationAction('design change skill period', '', false, 8000, 'en-US', context)), {
+    action: 'pty', text: 'design-change skill.'
+  });
+  assert.deepEqual(shape(logic.dictationAction('design change skill enter', '', false, 8000, 'en-US', context)), {
+    action: 'pty', text: 'design-change skill'
+  });
+  assert.deepEqual(shape(logic.dictationAction('design change skill enter', '', true, 8000, 'en-US', context)), {
+    action: 'buffer', data: 'design-change skill enter'
+  });
+  assert.deepEqual(shape(logic.dictationAction('review council skill', '', true, 8000, 'en-US', context)), {
+    action: 'buffer', data: 'review-council skill'
+  });
+});

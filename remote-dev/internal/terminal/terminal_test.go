@@ -301,21 +301,35 @@ func setPaneOutput(t *testing.T, output string) {
 
 func TestPaneState(t *testing.T) {
 	logPath := installFakeTmux(t)
-	setPaneOutput(t, "%0\t0\t0\t0\t0\n%1\t1\t1\t0\t0\n")
+	setPaneOutput(t, "%0\t0\t0\t0\t0\tbash\n%1\t1\t1\t0\t0\topencode\n")
 
 	backend := NewBackend(t.TempDir(), "remote-dev")
 	pane, err := backend.PaneState(context.Background())
 	if err != nil {
 		t.Fatalf("PaneState: %v", err)
 	}
-	want := PaneState{ID: "%1", Alternate: true}
+	want := PaneState{ID: "%1", Alternate: true, Command: "opencode"}
 	if pane != want {
 		t.Fatalf("pane = %#v, want %#v", pane, want)
 	}
 	calls := readCalls(t, logPath)
-	wantCall := "list-panes -t =remote-dev: -F #{pane_id}\t#{pane_active}\t#{alternate_on}\t#{mouse_any_flag}\t#{pane_in_mode}"
+	wantCall := "list-panes -t =remote-dev: -F #{pane_id}\t#{pane_active}\t#{alternate_on}\t#{mouse_any_flag}\t#{pane_in_mode}\t#{pane_current_command}"
 	if !strings.Contains(calls, wantCall) {
 		t.Fatalf("list-panes call = %q, want %q", calls, wantCall)
+	}
+}
+
+func TestPaneStateCommandWithSpaces(t *testing.T) {
+	installFakeTmux(t)
+	setPaneOutput(t, "%1\t1\t1\t0\t0\tpython3 -m http.server\n")
+
+	backend := NewBackend(t.TempDir(), "remote-dev")
+	pane, err := backend.PaneState(context.Background())
+	if err != nil {
+		t.Fatalf("PaneState: %v", err)
+	}
+	if pane.Command != "python3 -m http.server" {
+		t.Fatalf("command = %q, want the full foreground command", pane.Command)
 	}
 }
 
@@ -345,11 +359,12 @@ func TestPaneStateClassifiesGone(t *testing.T) {
 func TestPaneStateRejectsMalformed(t *testing.T) {
 	cases := map[string]string{
 		"empty":           "",
-		"zero active":     "%0\t0\t0\t0\t0\n",
-		"multiple active": "%0\t1\t0\t0\t0\n%1\t1\t0\t0\t0\n",
-		"bad flag":        "%0\t1\t2\t0\t0\n",
-		"bad id":          "@0\t1\t0\t0\t0\n",
-		"short line":      "%0\t1\t0\t0\n",
+		"zero active":     "%0\t0\t0\t0\t0\tbash\n",
+		"multiple active": "%0\t1\t0\t0\t0\tbash\n%1\t1\t0\t0\t0\tbash\n",
+		"bad flag":        "%0\t1\t2\t0\t0\tbash\n",
+		"bad id":          "@0\t1\t0\t0\t0\tbash\n",
+		"short line":      "%0\t1\t0\t0\tbash\n",
+		"long line":       "%0\t1\t0\t0\t0\tbash\textra\n",
 	}
 	for name, output := range cases {
 		t.Run(name, func(t *testing.T) {

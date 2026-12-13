@@ -43,12 +43,14 @@ var (
 )
 
 // PaneState is the tmux pane the PTY currently displays. ID is a
-// server-generated %N pane ID; the browser never supplies it.
+// server-generated %N pane ID; the browser never supplies it. Command is the
+// pane's foreground command name, used only to recognize the OpenCode TUI.
 type PaneState struct {
 	ID        string
 	Alternate bool
 	Mouse     bool
 	InMode    bool
+	Command   string
 }
 
 const (
@@ -290,7 +292,7 @@ func (b *Backend) PaneState(ctx context.Context) (PaneState, error) {
 	operationCtx, cancel := context.WithTimeout(ctx, paneQueryTimeout)
 	defer cancel()
 	list := b.diagnosticCommand(operationCtx, "list-panes", "-t", "="+b.TmuxSession+":", "-F",
-		"#{pane_id}\t#{pane_active}\t#{alternate_on}\t#{mouse_any_flag}\t#{pane_in_mode}")
+		"#{pane_id}\t#{pane_active}\t#{alternate_on}\t#{mouse_any_flag}\t#{pane_in_mode}\t#{pane_current_command}")
 	var stderr bytes.Buffer
 	list.Stderr = &stderr
 	output, err := list.Output()
@@ -319,7 +321,7 @@ func parsePaneState(output string) (PaneState, error) {
 	var active *PaneState
 	for _, line := range strings.Split(trimmed, "\n") {
 		fields := strings.Split(line, "\t")
-		if len(fields) != 5 || !validPaneID(fields[0]) {
+		if len(fields) != 6 || !validPaneID(fields[0]) {
 			return PaneState{}, fmt.Errorf("query tmux pane: malformed response")
 		}
 		activeValue, err := parsePaneFlag(fields[1])
@@ -344,7 +346,13 @@ func parsePaneState(output string) (PaneState, error) {
 		if active != nil {
 			return PaneState{}, fmt.Errorf("query tmux pane: malformed response")
 		}
-		active = &PaneState{ID: fields[0], Alternate: alternate, Mouse: mouse, InMode: inMode}
+		active = &PaneState{
+			ID:        fields[0],
+			Alternate: alternate,
+			Mouse:     mouse,
+			InMode:    inMode,
+			Command:   fields[5],
+		}
 	}
 	if active == nil {
 		return PaneState{}, fmt.Errorf("query tmux pane: malformed response")
