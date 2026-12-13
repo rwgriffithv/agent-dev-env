@@ -597,14 +597,17 @@ test('chooseVoice never falls back to a remote voice', () => {
   assert.equal(logic.chooseVoice(null, 'en-US'), null);
 });
 
-test('dictationAction treats enter/send as end-of-segment submit commands', () => {
+test('dictationAction treats enter/send/submit as end-of-segment submit commands', () => {
   const cases = [
     ['enter', ''],
     ['send', ''],
+    ['submit', ''],
     ['Enter.', ''],
     ['Send!', ''],
+    ['Submit.', ''],
     ['list files enter', 'list files'],
     ['list files send', 'list files'],
+    ['list files submit', 'list files'],
     ['run the tests, send', 'run the tests,']
   ];
   for (const [transcript, text] of cases) {
@@ -618,12 +621,16 @@ test('dictationAction treats enter/send as end-of-segment submit commands', () =
     action: 'pty',
     text: 'please enter the value'
   });
-  // Buffer mode appends the remainder and lets the app submit once.
+  // Buffer mode only accepts a whole-segment command; inline words are text.
   assert.deepEqual(shape(logic.dictationAction('list files enter', 'hello', true, 8000, 'en-US')), {
-    action: 'pty',
-    text: 'list files'
+    action: 'buffer',
+    data: ' list files enter'
   });
   assert.deepEqual(shape(logic.dictationAction('enter', 'hello', true, 8000, 'en-US')), {
+    action: 'pty',
+    text: ''
+  });
+  assert.deepEqual(shape(logic.dictationAction('submit', '', true, 8000, 'en-US')), {
     action: 'pty',
     text: ''
   });

@@ -267,11 +267,11 @@
   //   buffer  append data to the visible box without submitting
   //   replace replace the visible box with value without submitting
   //   limit   near-full buffer; do not append
-  // A spoken "enter" or "send" at the end of a finalized segment submits the
-  // preceding text. The command word (and optional engine punctuation) is
-  // removed; an empty remainder means a bare Enter. The app layer sends the
-  // remainder and exactly one Enter, in both PTY and Buffer modes.
-  var SUBMIT_COMMAND = /(?:^|\s)(?:enter|send)[.,!?;:]?\s*$/i;
+  // A spoken enter, send, or submit at the end of a finalized segment submits
+  // the preceding text in PTY mode. In Buffer mode only the whole segment is a
+  // command; an inline word is ordinary text. The command word (and optional
+  // engine punctuation) is removed; an empty remainder means a bare Enter.
+  var SUBMIT_COMMAND = /(?:^|\s)(?:enter|send|submit)[.,!?;:]?\s*$/i;
 
   function stripSubmitCommand(clean) {
     var match = SUBMIT_COMMAND.exec(clean);
@@ -287,9 +287,10 @@
       return { action: 'none' };
     }
     // Strip a submit command before punctuation conversion so "period send"
-    // still becomes "period" → "." and then submits.
+    // still becomes "period" → "." and then submits in PTY mode. Buffer mode
+    // only accepts a command that is the entire segment.
     var submitted = stripSubmitCommand(sanitized);
-    if (submitted !== null) {
+    if (submitted !== null && (!fullBuffer || submitted === '')) {
       return { action: 'pty', text: punctuateTranscript(submitted, lang) };
     }
     var clean = punctuateTranscript(sanitized, lang);

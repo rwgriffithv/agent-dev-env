@@ -480,8 +480,10 @@ the terminal degrades cleanly on unsupported browsers.
   browser transcribes continuously. With Buffer off, each finalized utterance
   goes to the active input; with Buffer on, utterances accumulate in the box
   with a separating space and are sent only when you press Enter or the arrow.
-  A spoken `enter` or `send` at the end of a finalized segment submits the
-  preceding text (see [Spoken punctuation](#spoken-punctuation-dictation)).
+  A spoken `enter`, `send`, or `submit` at the end of a finalized segment submits
+  the preceding text with Buffer off; with Buffer on, only a segment that is
+  just the command submits the box (see
+  [Spoken punctuation](#spoken-punctuation-dictation)).
   Hidden tabs stop the microphone and resume when the page is visible; browser
   permission errors turn the mode off with one message. Chrome/Edge may send
   audio to the browser vendor; the first enable asks for confirmation.
@@ -537,14 +539,15 @@ finalized segment**. Say the command instead of the mark:
 | `colon` | `:` |
 | `semicolon` | `;` |
 
-`enter` and `send` are end-of-segment submit commands, not punctuation. The
-command word is stripped and the preceding text is submitted with exactly one
-Enter; saying only `enter` or `send` sends a bare Enter. This works with Buffer
-on and off.
+`enter`, `send`, and `submit` are end-of-segment submit commands, not
+punctuation. With Buffer off, the command word is stripped and the preceding
+text is sent with exactly one Enter; saying only the command sends a bare
+Enter. With Buffer on, only a segment that is the whole command submits the
+box; an inline command word is ordinary text and is appended to the buffer
+with the rest of the segment.
 
 The command must be the last word or phrase; `a period of time` and other
-mid-sentence uses are left alone. In Buffer mode, the command may be the whole
-finalized segment; it attaches directly to the buffer text. English only: other
+mid-sentence uses are left alone. English only: other
 recognition languages pass through unchanged, and the table is not localized.
 Pauses do **not** add punctuation or submit the buffer by themselves. Existing
 `.`, `!`, or `?` is kept and not doubled; weaker trailing punctuation (comma,

@@ -901,14 +901,9 @@
         renderBufferView();
         return;
       case 'pty':
-        // In Buffer mode this path is the explicit submit command: append the
-        // remainder with the normal joiner, then let Enter send the box once.
-        // In PTY mode it is ordinary dictation and always ends with one Enter.
+        // Buffer mode only reaches this for a whole-segment submit command;
+        // PTY mode sends ordinary dictation plus one Enter.
         if (fullBuffer) {
-          if (decision.text) {
-            handleFullBufferInput(
-              clientLogic.dictationJoiner(bufferText, decision.text) + decision.text);
-          }
           sendInput('\r');
           return;
         }
