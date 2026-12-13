@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 	"time"
@@ -100,6 +101,21 @@ func TestPanePublisherStopsWhenWriterIsClosed(t *testing.T) {
 
 	if publisher.publish(false, false) {
 		t.Fatal("publish succeeded after the writer closed")
+	}
+}
+
+func TestScrollEndNoOpWithoutMode(t *testing.T) {
+	server, backend, _ := newTestServerInstance(t, testAuthServer(t).URL, 0, nil)
+	writer := newWSWriter(&noopConn{})
+	server.hub.register(writer)
+	controller := server.registerController(writer)
+
+	controller.scrollEnd(context.Background())
+	backend.mu.Lock()
+	defer backend.mu.Unlock()
+	if len(backend.cancelCalls) != 0 || backend.cleanupCalls != 0 {
+		t.Fatalf("clean scroll-end spawned tmux: cancel=%#v cleanup=%d",
+			backend.cancelCalls, backend.cleanupCalls)
 	}
 }
 

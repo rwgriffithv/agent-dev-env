@@ -1151,12 +1151,24 @@
       return;
     }
     probing = true;
+    var controller = typeof window.AbortController === 'function' ? new AbortController() : null;
+    var timer = controller ? window.setTimeout(function () {
+      controller.abort();
+    }, 10000) : 0;
+    function finish() {
+      if (timer) {
+        window.clearTimeout(timer);
+        timer = 0;
+      }
+      probing = false;
+    }
     window.fetch('/api/session/status', {
       credentials: 'same-origin',
       cache: 'no-store',
-      headers: { 'Accept': 'application/json' }
+      headers: { 'Accept': 'application/json' },
+      signal: controller ? controller.signal : undefined
     }).then(function (response) {
-      probing = false;
+      finish();
       if (response.status === 401 || response.status === 403) {
         window.location.href = '/login';
         return;
@@ -1165,7 +1177,7 @@
         scheduleReconnect(backoffDelay());
       }
     }).catch(function () {
-      probing = false;
+      finish();
       if (retry) {
         scheduleReconnect(backoffDelay());
       }

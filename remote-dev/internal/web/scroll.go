@@ -427,6 +427,10 @@ func (c *scrollController) scrollEnd(ctx context.Context) {
 		c.server.paneMu.Unlock()
 		return
 	}
+	if !c.possibleCopyMode && !c.pane.InMode && c.cachePaneID == "" {
+		c.server.paneMu.Unlock()
+		return
+	}
 	cancelCtx, cancel := context.WithTimeout(ctx, scrollEndCancelBudget)
 	err := c.server.Terminal.CancelCopyMode(cancelCtx, c.cachePaneID)
 	cancel()
