@@ -197,8 +197,10 @@ type scrollController struct {
 }
 
 // registerController creates this socket's controller and captures the current
-// session generation under paneMu. Tab/reset bump the generation so operations
-// from a superseded socket are rejected.
+// session generation under paneMu. A reset bumps the generation, so operations
+// from a superseded socket are rejected. Reset and tab switches bump the pane
+// epoch: scroll is rejected after either, while keys intentionally continue to
+// the new tab.
 func (s *Server) registerController(writer *wsWriter) *scrollController {
 	s.paneMu.Lock()
 	defer s.paneMu.Unlock()
@@ -386,7 +388,11 @@ func (c *scrollController) scroll(ctx context.Context, lines int) {
 			c.pane = terminal.PaneState{}
 			c.cachePaneID = ""
 			c.queryBackoffUntil = now.Add(scrollQueryBackoff)
-			c.logger.Debug("scroll pane query failed", "err", err)
+			if err != nil {
+				c.logger.Debug("scroll pane query failed", "err", err)
+			} else {
+				c.logger.Debug("scroll pane query returned no pane ID")
+			}
 			return
 		}
 		c.pane = fresh
