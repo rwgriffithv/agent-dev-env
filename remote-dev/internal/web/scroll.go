@@ -424,15 +424,17 @@ func (c *scrollController) scroll(ctx context.Context, lines int) {
 	}
 }
 
-// scrollEnd attempts the redundant explicit cancel. A real cancel failure is
-// reported through the status channel and keeps the conservative flag.
+// scrollEnd attempts the redundant explicit cancel of the app's scroll copy
+// mode. A manual tmux copy mode is user-owned and is left alone. A real cancel
+// failure is reported through the status channel and keeps the conservative
+// flag.
 func (c *scrollController) scrollEnd(ctx context.Context) {
 	c.server.paneMu.Lock()
 	if !c.isCurrentLocked() || c.writer.closed() {
 		c.server.paneMu.Unlock()
 		return
 	}
-	if !c.possibleCopyMode && !c.pane.InMode && c.cachePaneID == "" {
+	if !c.possibleCopyMode {
 		c.server.paneMu.Unlock()
 		return
 	}
@@ -458,16 +460,17 @@ func (c *scrollController) scrollEnd(ctx context.Context) {
 	}
 }
 
-// writeKey cancels copy mode before any binary input, under the same pane lock
-// as the write. A real cancel failure fails closed: the current key is dropped
-// and the caller closes the socket.
+// writeKey cancels the app's scroll copy mode before any binary input, under
+// the same pane lock as the write. A manual tmux copy mode is user-owned and is
+// left to the user. A real cancel failure fails closed: the current key is
+// dropped and the caller closes the socket.
 func (c *scrollController) writeKey(ctx context.Context, data []byte) error {
 	c.server.paneMu.Lock()
 	if !c.isCurrentLocked() || c.writer.closed() {
 		c.server.paneMu.Unlock()
 		return errStaleConnection
 	}
-	if c.possibleCopyMode || c.pane.InMode {
+	if c.possibleCopyMode {
 		cancelCtx, cancel := context.WithTimeout(ctx, keyboardCancelBudget)
 		err := c.server.Terminal.CancelCopyMode(cancelCtx, c.cachePaneID)
 		cancel()

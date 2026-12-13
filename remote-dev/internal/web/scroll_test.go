@@ -104,18 +104,52 @@ func TestPanePublisherStopsWhenWriterIsClosed(t *testing.T) {
 	}
 }
 
-func TestScrollEndNoOpWithoutMode(t *testing.T) {
+func TestScrollEndLeavesManualCopyMode(t *testing.T) {
 	server, backend, _ := newTestServerInstance(t, testAuthServer(t).URL, 0, nil)
 	writer := newWSWriter(&noopConn{})
 	server.hub.register(writer)
 	controller := server.registerController(writer)
+	server.paneMu.Lock()
+	controller.pane.InMode = true
+	controller.cachePaneID = "%1"
+	server.paneMu.Unlock()
 
 	controller.scrollEnd(context.Background())
 	backend.mu.Lock()
 	defer backend.mu.Unlock()
 	if len(backend.cancelCalls) != 0 || backend.cleanupCalls != 0 {
-		t.Fatalf("clean scroll-end spawned tmux: cancel=%#v cleanup=%d",
+		t.Fatalf("manual copy mode was touched: cancel=%#v cleanup=%d",
 			backend.cancelCalls, backend.cleanupCalls)
+	}
+}
+
+func TestWriteKeyLeavesManualCopyMode(t *testing.T) {
+	server, backend, _ := newTestServerInstance(t, testAuthServer(t).URL, 0, nil)
+	writer := newWSWriter(&noopConn{})
+	server.hub.register(writer)
+	controller := server.registerController(writer)
+	session := newFakeSession()
+	controller.term = session
+	server.paneMu.Lock()
+	controller.pane.InMode = true
+	controller.cachePaneID = "%1"
+	server.paneMu.Unlock()
+
+	if err := controller.writeKey(context.Background(), []byte("x")); err != nil {
+		t.Fatalf("writeKey: %v", err)
+	}
+	backend.mu.Lock()
+	defer backend.mu.Unlock()
+	if len(backend.cancelCalls) != 0 {
+		t.Fatalf("manual copy mode was touched: cancel=%#v", backend.cancelCalls)
+	}
+	select {
+	case input := <-session.input:
+		if string(input) != "x" {
+			t.Fatalf("input = %q", input)
+		}
+	default:
+		t.Fatal("key was not written")
 	}
 }
 
