@@ -384,8 +384,8 @@ positive drag-down means older output, the server enters copy mode, and typing
 cancels the scroll gesture's copy mode before the key is sent. A copy mode
 entered manually with the tmux prefix is user-owned; leave it with `q` or
 `Escape`. A reconnect may clear a leftover pane mode as best-effort recovery.
-Shell mode adds an 8 px bottom clearance on
-coarse pointers for Gboard's divider; TUI and mouse modes are unchanged. Pinch
+Shell mode adds an 8 px bottom clearance on coarse pointers for Gboard's
+divider; TUI and mouse modes are unchanged. Pinch
 zoom is disabled on the terminal; use the key bar A−/A+ buttons to change the
 font size. The local xterm scrollbar is not tmux history; use the drag gesture
 or the wheel.
