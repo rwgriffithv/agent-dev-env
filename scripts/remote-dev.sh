@@ -216,8 +216,9 @@ validate_workspace_name() {
 
 # The shell owns only the checks it needs to build a safe Compose invocation and
 # protect host paths. Domain and username shape, ports, idle minutes, log level,
-# and password rules are owned by the app/auth config and fail there, so they
-# are not duplicated here.
+# password rules, and placeholder/default values are owned by the app/auth
+# config or the external service and fail there, so they are not duplicated
+# here.
 validate_required() {
     local domain="${REMOTE_DEV_DOMAIN:-}"
     local token="${REMOTE_DEV_TUNNEL_TOKEN:-}"
@@ -226,24 +227,9 @@ validate_required() {
     local protocol="${REMOTE_DEV_TUNNEL_PROTOCOL:-http2}"
 
     [[ -n "$domain" ]] || fail "REMOTE_DEV_DOMAIN is required in $ENV_FILE."
-    case "$domain" in
-        example.com|*.example.com)
-            fail "REMOTE_DEV_DOMAIN still has the example value '$domain'; set the real hostname in $ENV_FILE."
-            ;;
-    esac
     [[ -n "$token" ]] || fail "REMOTE_DEV_TUNNEL_TOKEN is required."
-    if [[ "$token" == "your_cloudflare_tunnel_token" || "$token" == "your_cloudflare_tunnel_token_here" ]]; then
-        fail "REMOTE_DEV_TUNNEL_TOKEN is still the example placeholder; set the real token in $ENV_FILE."
-    fi
     [[ -n "$username" ]] || fail "REMOTE_DEV_USERNAME is required."
-    if [[ "$username" == "you@example.com" ]]; then
-        fail "REMOTE_DEV_USERNAME is still the example placeholder; set the real account name in $ENV_FILE."
-    fi
     [[ -n "$password" ]] || fail "REMOTE_DEV_PASSWORD is required."
-    # Older copies of the example file shipped this literal value. Reject it
-    # explicitly so a forgotten edit cannot seed a known credential.
-    [[ "$password" != "use-a-long-unique-password" ]] ||
-        fail "REMOTE_DEV_PASSWORD is still the example placeholder; set a long, unique password in $ENV_FILE."
 
     validate_workspace_name
     case "$protocol" in

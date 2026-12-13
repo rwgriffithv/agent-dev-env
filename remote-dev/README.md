@@ -106,6 +106,12 @@ root `.env.remote-dev` is the runtime file. Compose reads it for interpolation
 only: it is never passed as `env_file`, but it lives inside the read-write
 live-root mount, so the remote shell can read it (see [Security](#security)).
 
+Placeholder values are not special-cased. If an older `.env.remote-dev` still
+contains the example domain, tunnel token, username, or password, `up` passes it
+through: auth may accept the example password when it meets the length policy,
+and Cloudflare rejects the example domain or token. Replace every value before
+starting the stack; the seed does not try to detect a forgotten example.
+
 The shared configuration model and format-selection rules are in
 [`../rules/config-standards.md`](../rules/config-standards.md).
 This section covers only the remote-dev-specific values.

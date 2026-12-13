@@ -138,8 +138,8 @@ func TestLoadSeed(t *testing.T) {
 		t.Fatal("expected short password error")
 	}
 	values["REMOTE_DEV_PASSWORD"] = "use-a-long-unique-password"
-	if _, err := LoadSeed(env(values)); err == nil {
-		t.Fatal("expected placeholder password error")
+	if _, err := LoadSeed(env(values)); err != nil {
+		t.Fatalf("legacy example password must be left to auth policy: %v", err)
 	}
 	values["REMOTE_DEV_PASSWORD"] = "a-long-unique-password"
 	delete(values, "AUTH_API_TOKEN")

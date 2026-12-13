@@ -23,10 +23,6 @@ const (
 	maxIdleMinutes     = 1440
 	maxPasswordLength  = 1024
 	minPasswordLength  = 8
-	// examplePasswordPlaceholder is the value older copies of
-	// .env.remote-dev.example shipped. It is rejected so a forgotten edit
-	// cannot seed a known credential.
-	examplePasswordPlaceholder = "use-a-long-unique-password"
 )
 
 // Getenv mirrors os.Getenv so tests can inject a map-backed function.
@@ -267,9 +263,6 @@ func LoadSeed(getenv Getenv) (Config, error) {
 	}
 	if len(cfg.Password) > maxPasswordLength {
 		return Config{}, fmt.Errorf("REMOTE_DEV_PASSWORD must be at most %d characters", maxPasswordLength)
-	}
-	if cfg.Password == examplePasswordPlaceholder {
-		return Config{}, fmt.Errorf("REMOTE_DEV_PASSWORD is the example placeholder; set a long, unique password")
 	}
 	cfg.AuthAPIToken = strings.TrimSpace(getenv("AUTH_API_TOKEN"))
 	if cfg.AuthAPIToken == "" {
