@@ -59,9 +59,10 @@ already exists.
   (200k+).
 
 ### Phase 4: Approve and Hand Off
-- **Complex changes:** hand the blueprint to `review-council` for adversarial review. The
-  final approval gate is after `review-council` synthesis.
-- **Simple changes:** present the blueprint for operator approval before implementation.
+- **Review routing:** apply `review-council`'s `When to use me` section to decide whether the
+  blueprint needs adversarial review. If it applies, hand the blueprint to `review-council`;
+  the final approval gate is after synthesis. Otherwise present the blueprint for operator
+  approval before implementation.
 - **Stop:** do not write implementation code before the operator approves the plan.
 - **Durable record:** after approval, summarize accepted decisions in the project's
   documentation layout per `documentation-standards.md`. Not every change needs a permanent
