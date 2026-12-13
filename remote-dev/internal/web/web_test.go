@@ -592,7 +592,6 @@ func TestTerminalVoiceUi(t *testing.T) {
 		`id="status-text"`,
 		`role="dialog"`,
 		`aria-labelledby="overlay-text"`,
-		`id="select-toggle"`,
 		`id="copy-selection"`,
 		`id="terminal-status"`,
 		`class="icon-button desktop-only"`,

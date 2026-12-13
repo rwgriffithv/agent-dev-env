@@ -676,13 +676,4 @@ test('reduceWheel accumulates, caps, and preserves a remainder', () => {
   assert.deepEqual(shape(logic.reduceWheel(NaN, NaN, 24, 24)), { pending: 0, lines: 0 });
 });
 
-test('selection helpers use xterm exact platform list and modifiers', () => {
-  for (const platform of ['Macintosh', 'MacIntel', 'MacPPC', 'Mac68K']) {
-    assert.equal(logic.isMacPlatform(platform), true, platform);
-  }
-  for (const platform of ['Win32', 'Linux x86_64', 'iPad', 'iPhone', '']) {
-    assert.equal(logic.isMacPlatform(platform), false, platform);
-  }
-  assert.deepEqual(shape(logic.selectionModifiers(true)), { key: 'altKey', value: true });
-  assert.deepEqual(shape(logic.selectionModifiers(false)), { key: 'shiftKey', value: true });
-});
+

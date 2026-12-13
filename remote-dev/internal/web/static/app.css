@@ -493,12 +493,6 @@ button:focus-visible {
   }
 }
 
-.terminal-body.select-mode #terminal,
-.terminal-body.select-mode #terminal .xterm,
-.terminal-body.select-mode #terminal .xterm-viewport {
-  cursor: text;
-}
-
 .secondary {
   padding: 0.55rem 0.8rem;
   border: 1px solid var(--border);

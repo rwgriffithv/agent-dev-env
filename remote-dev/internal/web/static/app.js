@@ -49,7 +49,6 @@
   var bufferStatus = document.getElementById('buffer-status');
   var bufferSend = document.getElementById('buffer-send');
   var terminalStatus = document.getElementById('terminal-status');
-  var selectToggle = document.getElementById('select-toggle');
   var copySelectionButton = document.getElementById('copy-selection');
 
   // Phones redraw the full OpenCode alternate screen on every keystroke, so
@@ -62,13 +61,11 @@
   var paneAlternate = true;
   var paneMouse = true;
   var paneMode = '';
-  var selectMode = false;
   var wheelPending = 0;
   var scrollPending = 0;
   var scrollTimer = null;
   var statusTimer = null;
   var readyTimer = null;
-  var isMac = clientLogic.isMacPlatform(navigator.platform);
   var SCROLL_FLUSH_MS = 50;
   var SCROLL_LINES_PER_FRAME = 24;
   var MAX_PENDING_SCROLL_LINES = 240;
@@ -331,19 +328,10 @@
     clearInputResidue();
   }, true);
 
-  // Desktop Select/Copy. The controls keep focus on the hidden terminal
-  // textarea via mousedown+preventDefault, so clicking Copy does not collapse
-  // the xterm selection. Select forces the xterm modifier only while a
-  // mouse-tracking app owns the mouse; in a shell an ordinary drag already
-  // selects, so the handler is a no-op there.
-  if (selectToggle) {
-    selectToggle.addEventListener('mousedown', function (event) {
-      event.preventDefault();
-    });
-    selectToggle.addEventListener('click', function () {
-      setSelectMode(!selectMode);
-    });
-  }
+  // Desktop Copy. The control keeps focus on the hidden terminal textarea via
+  // mousedown+preventDefault, so clicking Copy does not collapse the xterm
+  // selection. Select text natively: Shift-drag (Option-drag on macOS) forces
+  // selection through a mouse-tracking app.
   if (copySelectionButton) {
     copySelectionButton.addEventListener('mousedown', function (event) {
       event.preventDefault();
@@ -353,17 +341,6 @@
   if (typeof term.onSelectionChange === 'function') {
     term.onSelectionChange(updateCopyButton);
   }
-  terminalElement.addEventListener('mousedown', function (event) {
-    if (!selectMode || event.button !== 0 || !liveMouseEvents()) {
-      return;
-    }
-    var modifier = clientLogic.selectionModifiers(isMac);
-    try {
-      Object.defineProperty(event, modifier.key, { value: modifier.value });
-    } catch (error) {
-      // The browser refused the override; ordinary selection still works.
-    }
-  }, true);
 
   var socket = null;
   var reconnectAttempt = 0;
@@ -555,21 +532,6 @@
     var alternate = typeof message.alternate === 'boolean' ? message.alternate : true;
     var mouse = typeof message.mouse === 'boolean' ? message.mouse : true;
     setPaneMode(alternate, mouse);
-  }
-
-  function setSelectMode(value) {
-    selectMode = !!value;
-    body.classList.toggle('select-mode', selectMode);
-    if (selectToggle) {
-      selectToggle.setAttribute('aria-pressed', selectMode ? 'true' : 'false');
-    }
-    if (!selectMode) {
-      if (typeof term.clearSelection === 'function') {
-        term.clearSelection();
-      }
-    }
-    updateCopyButton();
-    term.focus();
   }
 
   function updateCopyButton() {

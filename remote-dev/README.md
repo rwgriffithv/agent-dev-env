@@ -357,9 +357,9 @@ zoom is disabled on the terminal; use the key bar A−/A+ buttons to change the
 font size. The local xterm scrollbar is not tmux history; use the drag gesture
 or the wheel.
 
-Desktop **Select** and **Copy** are in the top bar. Select forces a terminal
-selection through a mouse-tracking app (Shift-drag, or Option-drag on macOS, also
-works without it); in a shell an ordinary drag already selects. Copy appears
+Desktop **Copy** is in the top bar. Select text with the mouse: in a shell an
+ordinary drag selects; in a mouse-tracking app use Shift-drag (Option-drag on
+macOS). Copy appears
 only when text is selected and uses the shared clipboard path with a status
 message on success or failure. It runs over the same HTTP origin; no terminal
 bytes are sent.
@@ -368,7 +368,7 @@ Touch devices do not use long-press selection. A long-press fires xterm.js's
 `contextmenu` handler, which copies the selection into its hidden textarea;
 Android can then re-commit that value as duplicated input while typing, often
 after a quick reconnect. The keybar Copy button is hidden on touch for the same
-reason and remains available with a mouse; the topbar Select/Copy controls are
+reason and remains available with a mouse; the topbar Copy control is
 desktop-only.
 
 IME suggestions are handled separately. xterm.js 6.0.0 diffs its hidden
@@ -746,9 +746,9 @@ In **Chrome on desktop**, verify:
 
 1. Sign in over the public URL and open the shell.
 2. Resize the window; the terminal refits and the page stays usable.
-3. Paste into the shell and copy a selection with **Select**/**Copy**; confirm
-   the status message, that the selection survives the top-bar click, and that
-   shift-drag (Option-drag on macOS) selects inside OpenCode. Scroll a plain
+3. Paste into the shell and copy a selection with **Copy**; confirm the status
+   message, that the selection survives the top-bar click, and that Shift-drag
+   (Option-drag on macOS) selects inside OpenCode. Scroll a plain
    shell with the wheel: older output appears, typing returns to the prompt, and
    no `q` is needed.
 4. Open **Tabs**, switch windows, create one with **+**, and confirm the active

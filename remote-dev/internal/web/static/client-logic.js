@@ -841,18 +841,6 @@
     };
   }
 
-  // Match xterm.js 6.0.0's exact platform list. A broader heuristic can choose
-  // the wrong forced-selection modifier on iPad or macOS.
-  function isMacPlatform(platform) {
-    return ['Macintosh', 'MacIntel', 'MacPPC', 'Mac68K'].indexOf(platform) !== -1;
-  }
-
-  function selectionModifiers(isMac) {
-    return isMac
-      ? { key: 'altKey', value: true }
-      : { key: 'shiftKey', value: true };
-  }
-
   // closeOutcome maps a WebSocket close code to what the UI should show. The
   // caller applies the result; this keeps the reconnect state machine testable.
   function closeOutcome(code, attempt, maxRetries) {
@@ -1006,8 +994,6 @@
     shellScrollLines: shellScrollLines,
     wheelPixels: wheelPixels,
     reduceWheel: reduceWheel,
-    isMacPlatform: isMacPlatform,
-    selectionModifiers: selectionModifiers,
     closeOutcome: closeOutcome,
     utteranceTimeout: utteranceTimeout,
     speechResumeOffset: speechResumeOffset,
