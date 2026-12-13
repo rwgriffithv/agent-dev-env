@@ -33,7 +33,7 @@ plan whose structural decisions are settled.
     context (200k+ preferred). Example: `opencode/subq-savant-1.4-free`.
   - Systemic critic: cross-file coupling and over-engineering; large context (200k+
     preferred) and a different model family from the other critics. Example:
-    `opencode/nemotron-3.5-super-vl-free`.
+    `opencode/flint-v1.1-free`.
 - **Availability:** confirm the chosen models are available. If one is unavailable, stop and
   ask the operator for an approved substitute that meets the same characteristics. Do not
   substitute silently and do not use the primary model as a critic.
