@@ -537,21 +537,34 @@ the terminal degrades cleanly on unsupported browsers.
   back to OpenCode, and there is no backend enable flag. Load the page with
   `?voice-debug=1` to show the same log in an on-screen panel (usable on a
   phone).
-- **On-device voices only:** TTS never falls back to a remote voice. If the
-  browser has no local voice matching the page language, reading is unavailable
-  (the toggle title says so) while dictation keeps working. Assistant text is
-  therefore not sent to the browser vendor for synthesis; recognition audio is
-  still governed by the browser's speech service and the first-enable prompt.
-  A single SSE stream is kept for the server (this deployment has one account),
-  and a new one replaces the previous.
-  The superseded page pauses voice and does not reconnect; taking the terminal
-  back resumes it, so two voice-enabled clients cannot fight over the stream.
+- **On-device voices only:** TTS never falls back to a remote voice. This is an
+  intentional privacy guarantee, not a missing fallback. If the browser has no
+  local voice matching the page language, reading is unavailable (the toggle
+  title says so) while dictation keeps working. Assistant text is therefore not
+  sent to the browser vendor for synthesis; recognition audio is still governed
+  by the browser's speech service and the first-enable prompt.
   The viewed root session is preserved across upstream and EventSource
   reconnects, so an inactive session is not spoken just because it emitted text
   first.
 - If only speech recognition is unavailable (for example, Brave blocks the
   recognition service), the toggle stays on for TTS and the title says dictation
   is unavailable instead of turning the mode off.
+
+### One terminal owner by design
+
+remote-dev is a single-user, single-active-client application. One WebSocket owns
+the terminal and one voice stream follows that owner. A second connection takes
+over: the old socket closes with `4001`, its page pauses voice without
+reconnecting the stream, and taking the terminal back resumes voice. There are no
+read-only viewers, multiple sockets, or listen-only voice. This is intentional:
+one user, one shell, no split input and no stale streams. Takeover is expected,
+not an error; the replaced client offers **Take over** and must not affect input,
+resize, scroll, or voice after it loses ownership.
+
+Copy-mode ownership follows the same rule. The app cancels only the copy mode its
+own scroll gesture created. A mode entered manually with the tmux prefix is
+user-owned and is left for the user to exit with `q` or `Escape`; a reconnect may
+clear a leftover pane mode as best-effort recovery.
 
 ### Spoken punctuation (dictation)
 
@@ -796,9 +809,10 @@ In **Chrome on desktop**, verify:
 8. With Voice on, dictate `first sentence period` with Buffer on and off;
    confirm the mark is inserted, `a period of time` is unchanged, and Buffer
    stays on. Repeat with `comma`, `question mark`, and `exclamation point`, and
-   confirm an existing mark is not doubled. Dictate `list files enter` and
-   confirm the command word is removed and exactly one Enter is sent; dictate
-   `enter` alone and confirm a bare Enter.
+   confirm an existing mark is not doubled. Dictate `list files enter` with
+   Buffer off and confirm the command word is removed and exactly one Enter is
+   sent. With Buffer on, confirm `list files enter` is appended as text; a
+   standalone `enter` submits the box.
 9. With Voice on, open a second tab and take over the terminal. Confirm the
    first tab shows the takeover overlay, pauses voice, and does not reconnect
    its voice stream; click **Take over** in the first tab and confirm voice
