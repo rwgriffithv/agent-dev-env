@@ -184,8 +184,8 @@ $EDITOR .env.remote-dev      # change REMOTE_DEV_USERNAME and/or REMOTE_DEV_PASS
 reconciles and the app reads the new configuration in the same start:
 
 - This is a **one-user application**. When the configured username is absent and
-  auth holds exactly one other active account, the seed treats that account as
-  the previous name and renames it in place. Treat the auth database as
+  auth holds exactly one other non-deleted account, the seed treats that account
+  as the previous name and renames it in place. Treat the auth database as
   dedicated to this app; do not share it with unrelated accounts.
 - A changed **username** renames the existing account in place, preserving its
   `sub` (and any downstream role assignments keyed by it). It does not create a
@@ -206,7 +206,7 @@ reconciles and the app reads the new configuration in the same start:
 #### Extra accounts left by an older seed
 
 The seed refuses to guess when `REMOTE_DEV_USERNAME` is absent and auth holds
-more than one active account, and the error lists them. An older seed or a
+more than one non-deleted account, and the error lists them. An older seed or a
 manual test can leave an extra account. Remove the extra deliberately, then run
 `up` again:
 
@@ -295,8 +295,11 @@ toolset, and the remote-dev image build verifies the same tools are present.
   argv, path, user, or container name; tab selection uses only a validated
   tmux window ID.
 - The shell is `tmux new-session -A -s <session> -c /workspaces/<workspace-name>
-  -- bash -l`. The explicit `-c` keeps the shell in the workspace even when the
-  tmux server was started elsewhere.
+  -- bash -l`. The explicit `-c` applies when the app creates the session, so a
+  new shell starts in the workspace even when the tmux server was started
+  elsewhere. Attaching to an existing session does not change its cwd; if an
+  operator-created session has the wrong cwd, recreate it or `cd` to the
+  workspace inside it.
 - Disconnecting detaches tmux; the shell and running OpenCode TUI survive.
   Reconnecting attaches again.
 - One active browser socket per account. A second connection immediately
@@ -856,7 +859,7 @@ In **Chrome on Android** (not only desktop emulation), verify:
 | Cannot write the workspace | The container runs as UID 1000. Check `stat -c %u .` and make the bind mount writable by that UID. |
 | Account says banned or soft-deleted | The seed refuses to launder a deliberate ban or deletion. Resolve it in auth deliberately. |
 | Terminal says "scroll copy mode could not be cancelled" | The app-owned scroll copy mode outlived its cancel budget. Typing retries the cancel; if the retry also fails the socket closes with `4006`. Reconnect to resume input. A manual tmux copy mode is user-owned; leave it with `q` or `Escape`. |
-| `up` says `auth has N accounts` | More than one active account exists and the configured name is absent. The error lists them; remove the extra deliberately with [Extra accounts](#extra-accounts-left-by-an-older-seed), then rerun `up`. |
+| `up` says `auth has N accounts` | More than one non-deleted account exists and the configured name is absent. The error lists them; remove the extra deliberately with [Extra accounts](#extra-accounts-left-by-an-older-seed), then rerun `up`. |
 | `remote-dev.sh` refuses to run | It is host-only; unset `REMOTE_CONTAINERS`/`CODESPACES`. |
 | Playwright browsers are missing | The entrypoint sets `REMOTE_DEV_NO_PLAYWRIGHT=1` to avoid re-downloading on every recreate. Run `npx playwright install chromium` inside the shell when needed. |
 | OpenCode repeatedly says "Restarting service…" | Another container is sharing `~/.local/state/opencode` (the managed-service registration in `service.json`). Keep runtime state per-container; only `.opencode-state` data may be shared. |
