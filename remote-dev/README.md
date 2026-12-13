@@ -330,11 +330,32 @@ toolset, and the remote-dev image build verifies the same tools are present.
 - Input is bounded by a 10 s PTY write deadline. A shell that stops reading
   input closes the socket with `terminal_write_failed`; it cannot pin the
   handler or its tmux client.
-- Frames: binary PTY bytes; small JSON control messages for `resize`, `ping`,
-  `ready`, `error`, and `exit`.
+- Frames are binary PTY bytes in both directions plus small JSON control
+  messages:
+  - Client to server: `resize` (`cols` and `rows` required, each 1–1000),
+    `scroll` (`lines` required integer, clamped to ±24; positive scrolls toward
+    older output), `scroll-end` (no `lines`; cancels the app-owned scroll copy
+    mode), and `ping`.
+  - Server to client: `ready` and `pane` (`alternate` and `mouse` booleans),
+    `pong`, `error` (`code` and `message`), `exit` (`code`), and `ping` every
+    30 seconds. Any inbound frame counts as liveness; two missed pings mark the
+    socket dead.
 - `/healthz` checks `tmux` and the workspace; it does not depend on auth. The
   container healthcheck also requires the HTTP listener to answer that route on
   `127.0.0.1:<port>`, so a wedged server is reported unhealthy.
+
+#### Close codes
+
+| Code | Cause | Client behavior |
+|---|---|---|
+| `1006` | The upgrade failed or the transport dropped without a close frame. | Retries; after several failures it probes `/api/session/status`. Only a real `401`/`403` navigates to `/login`. |
+| `4000` | Idle timeout with no client activity. tmux keeps running. | Shows Reconnect and Reset; reconnecting attaches the shell again. |
+| `4001` | A newer WebSocket replaced this one. | Offers **Take over**. |
+| `4002` | The terminal could not start, or a control frame was invalid or too large. | Shows Reset; check the container logs for the cause. |
+| `4003` | Auth rejected the session at revalidation (expired or revoked). | Reconnects; a `401`/`403` lands on `/login`. |
+| `4004` | The session belongs to a different account than the configured one. | Navigates to `/login`; sign in again. |
+| `4005` | The shell exited. | Shows Reconnect and Reset; does not auto-reconnect. |
+| `4006` | The app-owned scroll copy mode could not be cancelled before a key, so the key was dropped. | Shows Reconnect; reconnecting resumes input. |
 
 If `tmux` is missing, the app exits with an actionable error. Rebuild the base
 image (`./agent-dev-env/scripts/bootstrap.sh`) after adding it.
@@ -398,8 +419,9 @@ until you send them. A dictated segment can end with a spoken punctuation
 command; see [Spoken punctuation](#spoken-punctuation-dictation).
 
 Buffer is a hard input boundary: control keys, paste, and navigation never send
-the buffer to the PTY. Only Enter, the **→** button, or toggling Buffer off
-transmits text. Editing is readline-style:
+the buffer to the PTY. Only Enter, the **→** button, toggling Buffer off, or a
+standalone spoken `enter`/`send`/`submit` transmits text. Editing is
+readline-style:
 
 | Key | Action |
 |---|---|
@@ -833,6 +855,7 @@ In **Chrome on Android** (not only desktop emulation), verify:
 | Tunnel URL returns 530/524 or intermittently times out while the stack is healthy | Cloudflare reached the edge but could not complete the request through the tunnel; the app logs stay silent because the request never arrives. Confirm the app locally (`./remote-dev.sh shell`, then `curl -m 5 -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/login`) and Caddy→app (`docker exec <caddy> wget -qO- -T 5 http://remote-dev:8080/login`). Restart the tunnel container (`docker restart <tunnel>`). If you opted into `REMOTE_DEV_TUNNEL_PROTOCOL=quic`, a wedged QUIC connection can cause this; remove the override and recreate the tunnel. On the default HTTP/2 path, check the tunnel and edge configuration instead. |
 | Cannot write the workspace | The container runs as UID 1000. Check `stat -c %u .` and make the bind mount writable by that UID. |
 | Account says banned or soft-deleted | The seed refuses to launder a deliberate ban or deletion. Resolve it in auth deliberately. |
+| Terminal says "scroll copy mode could not be cancelled" | The app-owned scroll copy mode outlived its cancel budget. Typing retries the cancel; if the retry also fails the socket closes with `4006`. Reconnect to resume input. A manual tmux copy mode is user-owned; leave it with `q` or `Escape`. |
 | `up` says `auth has N accounts` | More than one active account exists and the configured name is absent. The error lists them; remove the extra deliberately with [Extra accounts](#extra-accounts-left-by-an-older-seed), then rerun `up`. |
 | `remote-dev.sh` refuses to run | It is host-only; unset `REMOTE_CONTAINERS`/`CODESPACES`. |
 | Playwright browsers are missing | The entrypoint sets `REMOTE_DEV_NO_PLAYWRIGHT=1` to avoid re-downloading on every recreate. Run `npx playwright install chromium` inside the shell when needed. |

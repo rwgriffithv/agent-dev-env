@@ -36,7 +36,7 @@ const (
 
 var (
 	errStaleConnection = errors.New("stale terminal connection")
-	errCopyModeCancel  = errors.New("tmux copy mode could not be cancelled")
+	errCopyModeCancel  = errors.New("scroll copy mode could not be cancelled")
 )
 
 // paneStateMessage is the ready/pane control payload. Booleans are explicit so
@@ -453,7 +453,7 @@ func (c *scrollController) scrollEnd(ctx context.Context) {
 		c.writer.sendControl(map[string]string{
 			"type":    "error",
 			"code":    "copy_mode_cancel_failed",
-			"message": "tmux copy mode could not be cancelled; input is paused until reconnect",
+			"message": "scroll copy mode could not be cancelled; typing will retry, and a failed retry disconnects",
 		})
 	}
 }

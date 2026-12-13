@@ -492,7 +492,7 @@ func (s *Server) terminalWS(w http.ResponseWriter, r *http.Request) {
 					writer.sendControl(map[string]string{
 						"type":    "error",
 						"code":    "copy_mode_cancel_failed",
-						"message": "tmux copy mode could not be cancelled; the current input was dropped",
+						"message": "scroll copy mode could not be cancelled; the current input was dropped",
 					})
 					select {
 					case <-time.After(paneModeStatusTimeout):

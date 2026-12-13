@@ -894,7 +894,7 @@
       return outcome;
     }
     if (code === 4006) {
-      outcome.text = 'Terminal input was paused because tmux copy mode could not be cancelled. Reconnect to continue.';
+      outcome.text = 'Terminal input was paused because scroll copy mode could not be cancelled. Reconnect to continue.';
       outcome.showReconnect = true;
       return outcome;
     }
