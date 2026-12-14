@@ -10,8 +10,11 @@ semantics.
 
 ## Pipeline
 
-`voice.js` hands each finalized transcript to
-`window.RemoteDev.sendDictation(transcript, lang)`. `app.js` delegates the
+The shared Opus speech controller
+(`/speech/client/v1/speech-client.js`, owned by `speech-server`) delivers each
+finalized raw `speech.v1` transcript to `voice.js`. `voice.js` hands it to
+`window.RemoteDev.sendDictation(transcript, lang)` with the page language for
+English-only spoken commands. `app.js` delegates the
 decision to the pure `dictationAction(transcript, current, fullBuffer,
 maxChars, lang, options)` in `internal/web/static/client-logic.js` and performs
 the resulting effect. Every segment, in both Buffer modes, goes through the
@@ -141,11 +144,19 @@ a single `needsBoundarySpace` test, not a joiner.
 | Concern | Code |
 |---|---|
 | Pure pipeline, action contract, spacing, cap | `internal/web/static/client-logic.js` |
-| Voice handoff and Buffer/PTY effects | `internal/web/static/voice.js`, `internal/web/static/app.js` |
-| Node coverage | `internal/web/testdata/client-logic.test.js` |
+| Raw `speech.v1` finals, controller lifecycle, TTS queue/handoff | `internal/web/static/voice.js` |
+| Shared Opus capture/playback and capability transport | `web-deploy-env/speech-server/clientassets/speech-client.js` |
+| Buffer/PTY effects | `internal/web/static/app.js` |
+| Node coverage | `internal/web/testdata/client-logic.test.js`, `internal/web/testdata/voice.test.js`, `web-deploy-env/speech-server/clientassets/speech-client.test.js` |
 
 `node --test internal/web/testdata/client-logic.test.js` covers routing,
 spacing, boundary, cap composition, submit words, `return`, punctuation,
-normalization, and the absent removed symbols. App wiring, browser speech, the
-TUI composer, and failure paths remain host-verified; the repository has no
-DOM/WebSocket fixture.
+normalization, and the absent removed symbols. `node --test
+internal/web/testdata/voice.test.js` covers controller construction, CSRF
+headers, raw-text handoff, Opus-unsupported disable, streamed sentence
+serialization, keyword interrupt queue clearing, takeover, visibility
+background/foreground, and the absence of browser speech APIs.
+`web-deploy-env/speech-server/clientassets/speech-client.test.js` covers the
+Opus-only controller, capability validation, synthesis framing, echo guard, and
+start/stop lifecycle. Live AEC, WebCodecs audio, the TUI composer, and browser
+behavior remain host-verified; the repository has no browser audio fixture.
