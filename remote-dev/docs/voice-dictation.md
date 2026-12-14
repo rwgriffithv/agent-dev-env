@@ -164,6 +164,7 @@ headers, raw-text handoff, Opus-unsupported disable, streamed sentence
 serialization, keyword interrupt queue clearing, takeover, visibility
 background/foreground, and the absence of browser speech APIs.
 `web-deploy-env/speech-server/clientassets/speech-client.test.js` covers the
-Opus-only controller, capability validation, synthesis framing, echo guard, and
-start/stop lifecycle. Live AEC, WebCodecs audio, the TUI composer, and browser
-behavior remain host-verified; the repository has no browser audio fixture.
+Opus-only controller, capability validation, synthesis framing, keyword
+interrupt without text filtering, and start/stop lifecycle. Live AEC,
+WebCodecs audio, the TUI composer, and browser behavior remain host-verified;
+the repository has no browser audio fixture.
