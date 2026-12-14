@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"sort"
 	"strings"
 	"time"
 )
@@ -14,6 +15,13 @@ type SeedConfig struct {
 	Password string
 	Name     string
 	ClientID string
+
+	// Speech is configured when the deployment includes speech-server. The
+	// seed registers the speech-owned capability purposes and verifies the
+	// configured KWS profile; it never leaves the purposes to runtime drift.
+	SpeechURL        string
+	SpeechAPIToken   string
+	SpeechKWSProfile string
 }
 
 func clientDrift(existing ClientRecord, name, audience string) []string {
@@ -66,6 +74,10 @@ func SeedReconcile(ctx context.Context, client *Client, cfg SeedConfig, logger *
 	} else if drift := clientDrift(*existing, cfg.Name, clientID); len(drift) > 0 {
 		logger.Warn("leaving operator-managed auth client unchanged",
 			"client", clientID, "differences", strings.Join(drift, "; "))
+	}
+
+	if err := seedSpeechCapabilities(ctx, client, cfg, clientID, logger); err != nil {
+		return err
 	}
 
 	active, _, err := client.ListUsers(ctx, cfg.Username, false)
@@ -181,6 +193,183 @@ func findUser(users []User, username string) *User {
 		}
 	}
 	return nil
+}
+
+func seedSpeechCapabilities(
+	ctx context.Context,
+	client *Client,
+	cfg SeedConfig,
+	clientID string,
+	logger *slog.Logger,
+) error {
+	speechURL := strings.TrimSpace(cfg.SpeechURL)
+	if speechURL == "" {
+		return nil
+	}
+	if strings.TrimSpace(cfg.SpeechAPIToken) == "" {
+		return fmt.Errorf("speech API token is required when REMOTE_DEV_SPEECH_URL is set")
+	}
+	speech := newSpeechService(speechURL, cfg.SpeechAPIToken)
+	contract, err := speech.contract(ctx)
+	if err != nil {
+		return fmt.Errorf("read speech capability contract: %w", err)
+	}
+
+	profileID := strings.TrimSpace(cfg.SpeechKWSProfile)
+	if profileID == "" {
+		profileID = "interrupt"
+	}
+	profile, err := speech.keywordProfile(ctx, profileID)
+	if err != nil {
+		return fmt.Errorf("verify speech keyword profile: %w", err)
+	}
+	if profile == nil {
+		return fmt.Errorf("speech keyword profile %q does not exist; create it before seeding remote-dev", profileID)
+	}
+	if !profile.Enabled {
+		return fmt.Errorf("speech keyword profile %q is disabled; enable it before seeding remote-dev", profileID)
+	}
+
+	created, updated := 0, 0
+	for _, purpose := range contract.Purposes {
+		existing, err := client.GetPurpose(ctx, purpose.Name)
+		if err != nil {
+			return fmt.Errorf("read auth capability purpose %q: %w", purpose.Name, err)
+		}
+		if existing == nil {
+			input := purposeInput(purpose)
+			input.SessionMinters = []string{clientID}
+			if err := client.UpsertPurpose(ctx, purpose.Name, input); err != nil {
+				return fmt.Errorf("register auth capability purpose %q: %w", purpose.Name, err)
+			}
+			created++
+			continue
+		}
+		if drift := purposeDrift(*existing, purpose); len(drift) > 0 {
+			return fmt.Errorf("auth capability purpose %q has speech-owned drift: %s",
+				purpose.Name, strings.Join(drift, "; "))
+		}
+		service := unionMinters(nil, existing.ServiceMinters...)
+		session := unionMinters(existing.SessionMinters, clientID)
+		if !sameStrings(service, existing.ServiceMinters) || !sameStrings(session, existing.SessionMinters) {
+			if err := client.SetPurposeMinters(ctx, purpose.Name, service, session); err != nil {
+				return fmt.Errorf("update auth capability purpose %q minters: %w", purpose.Name, err)
+			}
+			updated++
+		}
+	}
+
+	// Read back every purpose so a partial write cannot pass silently.
+	for _, purpose := range contract.Purposes {
+		existing, err := client.GetPurpose(ctx, purpose.Name)
+		if err != nil {
+			return fmt.Errorf("verify auth capability purpose %q: %w", purpose.Name, err)
+		}
+		if existing == nil {
+			return fmt.Errorf("auth capability purpose %q disappeared after seeding", purpose.Name)
+		}
+		if drift := purposeDrift(*existing, purpose); len(drift) > 0 {
+			return fmt.Errorf("auth capability purpose %q still has drift after seeding: %s",
+				purpose.Name, strings.Join(drift, "; "))
+		}
+		if !containsString(existing.SessionMinters, clientID) {
+			return fmt.Errorf("auth capability purpose %q is missing the %q session minter", purpose.Name, clientID)
+		}
+	}
+	logger.Info("reconciled speech capability purposes",
+		"purposes", len(contract.Purposes), "created", created, "updated", updated, "profile", profileID)
+	return nil
+}
+
+func purposeInput(purpose SpeechPurpose) PurposeInput {
+	return PurposeInput{
+		Audience:             purpose.Audience,
+		Description:          purpose.Description,
+		DefaultTTLSeconds:    purpose.DefaultTTLSeconds,
+		MaxTTLSeconds:        purpose.MaxTTLSeconds,
+		ClaimSchema:          purpose.ClaimSchema,
+		Revocable:            purpose.Revocable,
+		RequireIntrospection: purpose.RequireIntrospection,
+		MaxMintsPerMinute:    purpose.MaxMintsPerMinute,
+		Enabled:              true,
+		ServiceMinters:       []string{},
+		SessionMinters:       []string{},
+	}
+}
+
+func purposeDrift(existing AuthPurpose, purpose SpeechPurpose) []string {
+	drift := []string{}
+	if existing.Audience != purpose.Audience {
+		drift = append(drift, fmt.Sprintf("audience is %q", existing.Audience))
+	}
+	if existing.Description != purpose.Description {
+		drift = append(drift, "description differs")
+	}
+	if existing.DefaultTTLSeconds != purpose.DefaultTTLSeconds {
+		drift = append(drift, fmt.Sprintf("default TTL is %d", existing.DefaultTTLSeconds))
+	}
+	if existing.MaxTTLSeconds != purpose.MaxTTLSeconds {
+		drift = append(drift, fmt.Sprintf("max TTL is %d", existing.MaxTTLSeconds))
+	}
+	if existing.Revocable != purpose.Revocable {
+		drift = append(drift, "revocable differs")
+	}
+	if existing.RequireIntrospection != purpose.RequireIntrospection {
+		drift = append(drift, "requireIntrospection differs")
+	}
+	if existing.MaxMintsPerMinute != purpose.MaxMintsPerMinute {
+		drift = append(drift, fmt.Sprintf("mint rate is %d", existing.MaxMintsPerMinute))
+	}
+	if !existing.Enabled {
+		drift = append(drift, "purpose is disabled")
+	}
+	want, err := canonicalJSON(purpose.ClaimSchema)
+	if err != nil {
+		drift = append(drift, "contract claim schema is not valid JSON")
+	} else {
+		got, err := canonicalJSON([]byte(existing.ClaimSchema))
+		if err != nil || got != want {
+			drift = append(drift, "claim schema differs")
+		}
+	}
+	return drift
+}
+
+func unionMinters(existing []string, additions ...string) []string {
+	seen := make(map[string]struct{}, len(existing)+len(additions))
+	for _, value := range existing {
+		seen[value] = struct{}{}
+	}
+	for _, value := range additions {
+		seen[value] = struct{}{}
+	}
+	union := make([]string, 0, len(seen))
+	for value := range seen {
+		union = append(union, value)
+	}
+	sort.Strings(union)
+	return union
+}
+
+func sameStrings(left, right []string) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for index := range left {
+		if left[index] != right[index] {
+			return false
+		}
+	}
+	return true
+}
+
+func containsString(values []string, want string) bool {
+	for _, value := range values {
+		if value == want {
+			return true
+		}
+	}
+	return false
 }
 
 // WaitForAuth polls auth /healthz until it succeeds or the timeout elapses.

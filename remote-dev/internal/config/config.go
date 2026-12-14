@@ -13,16 +13,18 @@ import (
 )
 
 const (
-	DefaultAuthURL     = "http://auth:8082"
-	DefaultClientID    = "remote-dev"
-	DefaultPort        = 8080
-	DefaultWorkdir     = "/workspaces/project"
-	DefaultTmuxSession = "remote-dev"
-	DefaultIdleMinutes = 30
-	DefaultLogLevel    = "info"
-	maxIdleMinutes     = 1440
-	maxPasswordLength  = 1024
-	minPasswordLength  = 8
+	DefaultAuthURL          = "http://auth:8082"
+	DefaultClientID         = "remote-dev"
+	DefaultPort             = 8080
+	DefaultWorkdir          = "/workspaces/project"
+	DefaultTmuxSession      = "remote-dev"
+	DefaultIdleMinutes      = 30
+	DefaultLogLevel         = "info"
+	DefaultSpeechURL        = "http://speech:8083"
+	DefaultSpeechKWSProfile = "interrupt"
+	maxIdleMinutes          = 1440
+	maxPasswordLength       = 1024
+	minPasswordLength       = 8
 )
 
 // Getenv mirrors os.Getenv so tests can inject a map-backed function.
@@ -42,14 +44,21 @@ type Config struct {
 	TmuxSession  string
 	IdleTimeout  time.Duration
 	LogLevel     string
+
+	// Speech is the self-hosted speech service. The speech management token
+	// is seed-only; the long-running server never reads it.
+	SpeechURL        string
+	SpeechAPIToken   string
+	SpeechKWSProfile string
 }
 
 var (
 	// The auth service accepts these username characters; mirror its rule so
 	// a typo is caught before the seed job creates an unusable account.
-	usernamePattern = regexp.MustCompile(`^[A-Za-z0-9._@+-]{3,254}$`)
-	labelPattern    = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
-	sessionPattern  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
+	usernamePattern    = regexp.MustCompile(`^[A-Za-z0-9._@+-]{3,254}$`)
+	labelPattern       = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
+	sessionPattern     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
+	keywordProfileName = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
 )
 
 func stringEnv(getenv Getenv, name, fallback string) string {
@@ -142,6 +151,28 @@ func validateAuthURL(raw string) error {
 	return nil
 }
 
+func validateSpeechURL(raw string) error {
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return fmt.Errorf("REMOTE_DEV_SPEECH_URL is invalid: %w", err)
+	}
+	if parsed.Scheme != "http" && parsed.Scheme != "https" {
+		return fmt.Errorf("REMOTE_DEV_SPEECH_URL must use http or https")
+	}
+	if parsed.Host == "" {
+		return fmt.Errorf("REMOTE_DEV_SPEECH_URL must include a host")
+	}
+	return nil
+}
+
+func speechKWSProfile(getenv Getenv) (string, error) {
+	value := strings.TrimSpace(stringEnv(getenv, "REMOTE_DEV_SPEECH_KWS_PROFILE", DefaultSpeechKWSProfile))
+	if !keywordProfileName.MatchString(value) {
+		return "", fmt.Errorf("REMOTE_DEV_SPEECH_KWS_PROFILE must match %s", keywordProfileName)
+	}
+	return value, nil
+}
+
 // validateClientID mirrors the auth service's client-id rule so a typo fails
 // before the seed registers an unusable client.
 func validateClientID(value string) error {
@@ -209,13 +240,23 @@ func common(getenv Getenv) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	speechURL := stringEnv(getenv, "REMOTE_DEV_SPEECH_URL", DefaultSpeechURL)
+	if err := validateSpeechURL(speechURL); err != nil {
+		return Config{}, err
+	}
+	profile, err := speechKWSProfile(getenv)
+	if err != nil {
+		return Config{}, err
+	}
 	return Config{
-		AuthURL:     strings.TrimSuffix(authURL, "/"),
-		Port:        port,
-		Workdir:     workdir,
-		TmuxSession: tmuxSession,
-		IdleTimeout: time.Duration(idleMinutes) * time.Minute,
-		LogLevel:    logLevel,
+		AuthURL:          strings.TrimSuffix(authURL, "/"),
+		Port:             port,
+		Workdir:          workdir,
+		TmuxSession:      tmuxSession,
+		IdleTimeout:      time.Duration(idleMinutes) * time.Minute,
+		LogLevel:         logLevel,
+		SpeechURL:        strings.TrimSuffix(speechURL, "/"),
+		SpeechKWSProfile: profile,
 	}, nil
 }
 
@@ -267,6 +308,10 @@ func LoadSeed(getenv Getenv) (Config, error) {
 	cfg.AuthAPIToken = strings.TrimSpace(getenv("AUTH_API_TOKEN"))
 	if cfg.AuthAPIToken == "" {
 		return Config{}, fmt.Errorf("AUTH_API_TOKEN is required for seeding")
+	}
+	cfg.SpeechAPIToken = strings.TrimSpace(getenv("REMOTE_DEV_SPEECH_API_TOKEN"))
+	if cfg.SpeechAPIToken == "" {
+		return Config{}, fmt.Errorf("REMOTE_DEV_SPEECH_API_TOKEN is required for seeding")
 	}
 	cfg.SeedName = strings.TrimSpace(stringEnv(getenv, "REMOTE_DEV_SEED_NAME", cfg.Username))
 	if len(cfg.SeedName) > 128 {

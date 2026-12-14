@@ -38,6 +38,12 @@ func TestLoadServeDefaults(t *testing.T) {
 	if cfg.LogLevel != DefaultLogLevel {
 		t.Errorf("LogLevel = %q, want %q", cfg.LogLevel, DefaultLogLevel)
 	}
+	if cfg.SpeechURL != DefaultSpeechURL {
+		t.Errorf("SpeechURL = %q, want %q", cfg.SpeechURL, DefaultSpeechURL)
+	}
+	if cfg.SpeechKWSProfile != DefaultSpeechKWSProfile {
+		t.Errorf("SpeechKWSProfile = %q, want %q", cfg.SpeechKWSProfile, DefaultSpeechKWSProfile)
+	}
 }
 
 func TestLoadServeRejectsBadInput(t *testing.T) {
@@ -55,6 +61,8 @@ func TestLoadServeRejectsBadInput(t *testing.T) {
 		{"missing username", func(m map[string]string) { delete(m, "REMOTE_DEV_USERNAME") }},
 		{"short username", func(m map[string]string) { m["REMOTE_DEV_USERNAME"] = "ab" }},
 		{"bad auth url", func(m map[string]string) { m["AUTH_URL"] = "auth:8082" }},
+		{"bad speech url", func(m map[string]string) { m["REMOTE_DEV_SPEECH_URL"] = "speech:8083" }},
+		{"bad kws profile", func(m map[string]string) { m["REMOTE_DEV_SPEECH_KWS_PROFILE"] = "Bad Profile" }},
 		{"bad client id", func(m map[string]string) { m["REMOTE_DEV_AUTH_CLIENT_ID"] = "bad client" }},
 		{"bad port", func(m map[string]string) { m["REMOTE_DEV_PORT"] = "70000" }},
 		{"bad idle", func(m map[string]string) { m["REMOTE_DEV_IDLE_TIMEOUT_MINUTES"] = "0" }},
@@ -109,9 +117,10 @@ func TestLoadHealthcheck(t *testing.T) {
 
 func TestLoadSeed(t *testing.T) {
 	values := map[string]string{
-		"REMOTE_DEV_USERNAME": "dev@example.com",
-		"REMOTE_DEV_PASSWORD": "a-long-unique-password",
-		"AUTH_API_TOKEN":      "token",
+		"REMOTE_DEV_USERNAME":         "dev@example.com",
+		"REMOTE_DEV_PASSWORD":         "a-long-unique-password",
+		"AUTH_API_TOKEN":              "token",
+		"REMOTE_DEV_SPEECH_API_TOKEN": "speech-token",
 	}
 	cfg, err := LoadSeed(env(values))
 	if err != nil {
@@ -119,6 +128,12 @@ func TestLoadSeed(t *testing.T) {
 	}
 	if cfg.SeedName != "dev@example.com" {
 		t.Errorf("SeedName = %q", cfg.SeedName)
+	}
+	if cfg.SpeechAPIToken != "speech-token" {
+		t.Errorf("SpeechAPIToken not loaded")
+	}
+	if cfg.SpeechURL != DefaultSpeechURL || cfg.SpeechKWSProfile != DefaultSpeechKWSProfile {
+		t.Errorf("speech defaults = %q/%q", cfg.SpeechURL, cfg.SpeechKWSProfile)
 	}
 	if cfg.ClientID != DefaultClientID {
 		t.Errorf("ClientID = %q, want %q", cfg.ClientID, DefaultClientID)
@@ -145,6 +160,11 @@ func TestLoadSeed(t *testing.T) {
 	delete(values, "AUTH_API_TOKEN")
 	if _, err := LoadSeed(env(values)); err == nil {
 		t.Fatal("expected missing token error")
+	}
+	values["AUTH_API_TOKEN"] = "token"
+	delete(values, "REMOTE_DEV_SPEECH_API_TOKEN")
+	if _, err := LoadSeed(env(values)); err == nil {
+		t.Fatal("expected missing speech token error")
 	}
 }
 

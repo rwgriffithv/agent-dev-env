@@ -33,6 +33,16 @@ type fakeAuth struct {
 	revokeCalls map[string]int
 	// revokeStatus forces a revoke error when non-zero.
 	revokeStatus int
+	// purposes and minter call counters cover speech capability reconciliation.
+	purposes     map[string]*AuthPurpose
+	purposeCalls int
+	minterCalls  int
+	minterStatus int
+	// mint fields record the last capability mint.
+	mintCalls  int
+	mintAuth   string
+	mintBody   map[string]any
+	mintStatus int
 }
 
 func newFakeAuth() *fakeAuth {
@@ -44,6 +54,7 @@ func newFakeAuth() *fakeAuth {
 		sessions:    map[string]User{"session-1": user},
 		user:        user,
 		revokeCalls: map[string]int{},
+		purposes:    map[string]*AuthPurpose{},
 	}
 }
 
@@ -292,6 +303,110 @@ func (f *fakeAuth) handler() http.Handler {
 		default:
 			writeJSON(w, http.StatusOK, map[string]bool{"success": true})
 		}
+	})
+	mux.HandleFunc("GET /auth/api/v1/admin/capability-purposes/{name}", func(w http.ResponseWriter, r *http.Request) {
+		if !f.requireManagement(w, r) {
+			return
+		}
+		name := r.PathValue("name")
+		f.mu.Lock()
+		purpose := f.purposes[name]
+		var copy AuthPurpose
+		if purpose != nil {
+			copy = *purpose
+			copy.ServiceMinters = append([]string{}, purpose.ServiceMinters...)
+			copy.SessionMinters = append([]string{}, purpose.SessionMinters...)
+		}
+		f.mu.Unlock()
+		if purpose == nil {
+			writeError(w, http.StatusNotFound, "not_found")
+			return
+		}
+		writeJSON(w, http.StatusOK, copy)
+	})
+	mux.HandleFunc("PUT /auth/api/v1/admin/capability-purposes/{name}", func(w http.ResponseWriter, r *http.Request) {
+		if !f.requireManagement(w, r) {
+			return
+		}
+		var input PurposeInput
+		_ = json.NewDecoder(r.Body).Decode(&input)
+		name := r.PathValue("name")
+		f.mu.Lock()
+		f.purposeCalls++
+		f.purposes[name] = &AuthPurpose{
+			Name:                 name,
+			Audience:             input.Audience,
+			Description:          input.Description,
+			DefaultTTLSeconds:    input.DefaultTTLSeconds,
+			MaxTTLSeconds:        input.MaxTTLSeconds,
+			ClaimSchema:          string(input.ClaimSchema),
+			Revocable:            input.Revocable,
+			RequireIntrospection: input.RequireIntrospection,
+			MaxMintsPerMinute:    input.MaxMintsPerMinute,
+			Enabled:              input.Enabled,
+			ServiceMinters:       append([]string{}, input.ServiceMinters...),
+			SessionMinters:       append([]string{}, input.SessionMinters...),
+		}
+		stored := f.purposes[name]
+		var copy AuthPurpose
+		if stored != nil {
+			copy = *stored
+		}
+		f.mu.Unlock()
+		writeJSON(w, http.StatusOK, copy)
+	})
+	mux.HandleFunc("PUT /auth/api/v1/admin/capability-purposes/{name}/minters", func(w http.ResponseWriter, r *http.Request) {
+		if !f.requireManagement(w, r) {
+			return
+		}
+		var input struct {
+			ServiceMinters []string `json:"serviceMinters"`
+			SessionMinters []string `json:"sessionMinters"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&input)
+		name := r.PathValue("name")
+		f.mu.Lock()
+		status := f.minterStatus
+		purpose := f.purposes[name]
+		if status == 0 && purpose != nil {
+			purpose.ServiceMinters = append([]string{}, input.ServiceMinters...)
+			purpose.SessionMinters = append([]string{}, input.SessionMinters...)
+			f.minterCalls++
+		}
+		var copy AuthPurpose
+		if purpose != nil {
+			copy = *purpose
+		}
+		f.mu.Unlock()
+		if status != 0 {
+			writeError(w, status, "forced")
+			return
+		}
+		if purpose == nil {
+			writeError(w, http.StatusNotFound, "not_found")
+			return
+		}
+		writeJSON(w, http.StatusOK, copy)
+	})
+	mux.HandleFunc("POST /auth/api/v1/capabilities", func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		f.mu.Lock()
+		f.mintCalls++
+		f.mintAuth = r.Header.Get("Authorization")
+		f.mintBody = body
+		status := f.mintStatus
+		f.mu.Unlock()
+		if status != 0 {
+			writeError(w, status, "forced")
+			return
+		}
+		purpose, _ := body["purpose"].(string)
+		writeJSON(w, http.StatusCreated, MintedCapability{
+			Token: "token-" + purpose, JTI: "jti-" + purpose,
+			ExpiresAt: time.Now().Add(time.Minute).Unix(), Purpose: purpose,
+			Audience: "speech", Sub: "user:sub-1",
+		})
 	})
 	mux.HandleFunc("POST /auth/api/v1/admin/users/{sub}/password", func(w http.ResponseWriter, r *http.Request) {
 		if !f.requireManagement(w, r) {
