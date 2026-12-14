@@ -311,6 +311,17 @@ test('the buffer cap stays within the WebSocket read limit it mirrors', () => {
   );
 });
 
+test('sendDictation dispatches every dictation action', () => {
+  const app = fs.readFileSync(path.join(__dirname, '..', 'static', 'app.js'), 'utf8');
+  const start = app.indexOf('function sendDictation');
+  const end = app.indexOf('function updateFullBufferUi', start);
+  assert.ok(start !== -1 && end > start, 'sendDictation not found in app.js');
+  const body = app.slice(start, end);
+  for (const action of ['emit', 'buffer', 'submit', 'limit']) {
+    assert.match(body, new RegExp("case '" + action + "':"), action + ' is not handled');
+  }
+});
+
 test('bufferEdit appends printable text and enforces the cap', () => {
   assert.deepEqual(shape(logic.bufferEdit({ text: '', cursor: 0, kill: '' }, 'hello', 8000)), {
     text: 'hello', cursor: 5, kill: '', action: 'none'

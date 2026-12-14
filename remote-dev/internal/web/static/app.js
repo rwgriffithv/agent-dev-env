@@ -960,6 +960,10 @@
       transcript, bufferText, fullBuffer, FULL_BUFFER_MAX_CHARS, lang,
       { opencode: paneOpenCode && paneAlternate, skills: dictationSkills });
     switch (decision.action) {
+      case 'emit':
+        // Off mode: each finalized segment is sent immediately without Enter.
+        sendPtyData(decision.text);
+        return;
       case 'buffer':
         bufferCursor = bufferText.length;
         handleFullBufferInput(decision.data);
