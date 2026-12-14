@@ -549,13 +549,15 @@ disabled until the browser proves the Opus support each enabled feature needs.
   command. The Tabs popup lists the resulting tmux window like any other.
 - **Dictation:** one **Voice** toggle in the header. While it is on, the shared
   client streams Opus to the self-hosted `/speech/recognition` service and
-  transcribes continuously; no browser speech service receives audio. Ordinary
-  text never presses Enter: with Buffer off, each finalized utterance is sent
-  immediately with a trailing space; with Buffer on, utterances append to the
-  visible box with a separating space and are sent only when you press Enter or
-  the arrow. A spoken `enter`, `send`, or `submit` at the end of a finalized
-  segment submits the preceding text (Buffer off) or the whole box (Buffer on)
-  with exactly one Enter; see
+  transcribes continuously; no browser speech service receives audio. The
+  pinned ASR model emits uppercase text without sentence punctuation; the
+  remote-dev formatter lowercases a fully uppercase finalized segment and
+  leaves mixed-case output unchanged. Ordinary text never presses Enter: with
+  Buffer off, each finalized utterance is sent immediately with a trailing
+  space; with Buffer on, utterances append to the visible box with a separating
+  space and are sent only when you press Enter or the arrow. A spoken `enter`,
+  `send`, or `submit` at the end of a finalized segment submits the preceding
+  text (Buffer off) or the whole box (Buffer on) with exactly one Enter; see
   [Spoken punctuation](#spoken-punctuation-dictation).
   While the active pane is the OpenCode TUI, known skill names followed by
   `skill` are rewritten to their exact registered hyphenated IDs (see

@@ -23,14 +23,19 @@ same ordered pipeline:
 1. **Sanitize** (`sanitizeTranscript`): strip complete ANSI CSI/OSC sequences
    and selected two-byte escapes, neutralize remaining C0/DEL/C1 controls,
    collapse whitespace, trim. An empty result is `none`.
-2. **Strip a trailing submit command** (`stripSubmitCommand`): the last word
+2. **Normalize case** (`normalizeTranscriptCase`): if every cased letter in the
+   segment is uppercase, lowercase the segment. The pinned ASR model has an
+   uppercase vocabulary with no case information; mixed-case output from a
+   future model passes through unchanged. The speech service itself preserves
+   the engine's casing.
+3. **Strip a trailing submit command** (`stripSubmitCommand`): the last word
    must be `enter`, `send`, or `submit`, case-insensitive, optionally followed
    by engine punctuation (`.,!?;:`). The command and its punctuation are
    removed; the remainder is trimmed. `return` is never a command.
-3. **Format**: spoken punctuation (`punctuateTranscript`) at the end of the
+4. **Format**: spoken punctuation (`punctuateTranscript`) at the end of the
    segment, then, only while the OpenCode pane gate is armed, skill-name
    normalization (`normalizeSkillNames`).
-4. **Decide the effect** from the Buffer toggle, the current visible text, and
+5. **Decide the effect** from the Buffer toggle, the current visible text, and
    the cap.
 
 Pauses between segments are not word separators and carry no state. There is no

@@ -29,6 +29,27 @@ test('sanitizeTranscript neutralizes controls and strips ANSI sequences', () => 
   assert.equal(logic.sanitizeTranscript('你好 😀'), '你好 😀');
 });
 
+test('normalizeTranscriptCase lowercases only fully uppercase segments', () => {
+  assert.equal(logic.normalizeTranscriptCase('HELLO WORLD'), 'hello world');
+  assert.equal(logic.normalizeTranscriptCase('HELLO 123'), 'hello 123');
+  assert.equal(logic.normalizeTranscriptCase('Hello WORLD'), 'Hello WORLD');
+  assert.equal(logic.normalizeTranscriptCase('hello world'), 'hello world');
+  assert.equal(logic.normalizeTranscriptCase('123 !?'), '123 !?');
+  assert.equal(logic.normalizeTranscriptCase(''), '');
+  assert.deepEqual(
+    shape(logic.dictationAction('HELLO WORLD PERIOD', '', false, 8000, 'en-US')),
+    { action: 'emit', text: 'hello world. ' }
+  );
+  assert.deepEqual(
+    shape(logic.dictationAction('LIST FILES ENTER', '', false, 8000, 'en-US')),
+    { action: 'submit', target: 'pty', text: 'list files' }
+  );
+  assert.deepEqual(
+    shape(logic.dictationAction('HELLO WORLD', '', true, 8000, 'en-US')),
+    { action: 'buffer', data: 'hello world ' }
+  );
+});
+
 test('dictationAction sanitizes and routes empty, emitted, and buffered input', () => {
   assert.deepEqual(shape(logic.dictationAction('\u0003', '', false, 8000)), {
     action: 'none'

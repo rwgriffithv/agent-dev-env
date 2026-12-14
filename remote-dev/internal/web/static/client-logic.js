@@ -124,6 +124,19 @@
       .trim();
   }
 
+  // The pinned ASR model has an uppercase vocabulary and no case information.
+  // Lowercase only segments whose letters are entirely uppercase so terminal
+  // commands and dictated prose stay natural without discarding mixed-case
+  // output if a future model returns it. The speech service itself preserves
+  // the engine's casing.
+  function normalizeTranscriptCase(text) {
+    var value = String(text == null ? '' : text);
+    if (value !== value.toUpperCase() || value === value.toLowerCase()) {
+      return value;
+    }
+    return value.toLowerCase();
+  }
+
   // Spoken punctuation commands are matched only at the end of a finalized
   // segment. Longest phrases first so "exclamation point" is not mistaken for
   // a shorter command. English only: the recognition language gates this table.
@@ -320,7 +333,7 @@
 
   function dictationAction(transcript, current, fullBuffer, maxChars, lang, options) {
     var context = dictationOptions(options);
-    var sanitized = sanitizeTranscript(transcript);
+    var sanitized = normalizeTranscriptCase(sanitizeTranscript(transcript));
     if (!sanitized) {
       return { action: 'none' };
     }
@@ -959,6 +972,7 @@
     bufferLength: bufferLength,
     snapCursor: snapCursor,
     sanitizeTranscript: sanitizeTranscript,
+    normalizeTranscriptCase: normalizeTranscriptCase,
     punctuateTranscript: punctuateTranscript,
     normalizeSkillNames: normalizeSkillNames,
     skillCatalogFromPayload: skillCatalogFromPayload,
