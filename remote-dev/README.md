@@ -298,11 +298,17 @@ Image layering:
 web-deploy-dev-base
   -> agent-dev-env:latest (adds tmux, OpenCode, Chrome, Go tools)
        -> <project>-remote-dev:latest (adds the root-owned remote-dev binary)
-       -> <project>-speech:latest (sherpa-onnx + Piper models)
+
+web-deploy-dev-base (speech builder: Go build + model fetch)
+web-deploy-go-base (speech runtime: server, sherpa/piper libraries, models)
+  -> <project>-speech:latest
 ```
 
-The app binary and entrypoint are root-owned `0755`; the runtime user is
-`developer`.
+The remote-dev image derives from `agent-dev-env`; the speech image does not.
+It builds from `web-deploy-dev-base` and runs on `web-deploy-go-base`, both
+owned by `web-deploy-env`, so the speech service does not inherit the agent
+toolchain or Chrome. The remote-dev app binary and entrypoint are root-owned
+`0755`; its runtime user is `developer`.
 
 Local images are `:latest` only. The agent image is built as
 `agent-dev-env:latest` from `web-deploy-dev-base:latest`; after pulling toolkit

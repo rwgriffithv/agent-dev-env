@@ -8,7 +8,7 @@
 #
 #   ./remote-dev.sh init     create .env.remote-dev, secrets, state directories
 #   ./remote-dev.sh up       build, seed, and start the stack
-#   ./remote-dev.sh down     stop the stack (keeps auth data and workspace)
+#   ./remote-dev.sh down     stop the stack (keeps auth/speech data and workspace)
 #   ./remote-dev.sh logs     follow logs
 #   ./remote-dev.sh status   show container status
 #   ./remote-dev.sh validate check the Compose model only, no secrets printed
@@ -283,7 +283,8 @@ warn_uid_mismatch() {
     [[ "$(uname -s)" == "Linux" ]] || return 0
     local path owner
     # The container runs as UID 1000. Check every bind mount the stack writes:
-    # the workspace, the auth database directory, and the shared OpenCode state.
+    # the workspace, the auth and speech data directories, and the shared
+    # OpenCode state.
     for path in "$PROJECT_DIR" "$REMOTE_DEV_AUTH_DATA_DIR" "$REMOTE_DEV_SPEECH_DATA_DIR" "$PROJECT_DIR/.opencode-state"; do
         [[ -e "$path" ]] || continue
         owner="$(file_owner "$path")"
@@ -480,7 +481,7 @@ cmd_down() {
     fi
     require_stack_tools
     compose down --remove-orphans
-    success "Remote dev stopped. The workspace and auth data directory are untouched."
+    success "Remote dev stopped. The workspace, auth data, and speech configuration are untouched."
 }
 
 cmd_logs() {
@@ -530,7 +531,7 @@ Opt-in, host-only lifecycle for the remote development shell.
 Commands:
   init     Create .env.remote-dev, generated secrets, and state directories.
   up       Build, seed the single account, and start the stack.
-  down     Stop this Compose project (keeps the workspace and auth data).
+  down     Stop this Compose project (keeps the workspace, auth data, and speech configuration).
   logs     Follow logs: ./remote-dev.sh logs [service]
   status   Show container status and the URL.
   validate Check the Compose model only, without printing secrets.

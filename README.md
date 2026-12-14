@@ -189,7 +189,8 @@ guardrails. Ollama has no authentication: never expose port `11434` publicly.
 `agent-dev-env/remote-dev/` provides an opt-in browser terminal into a
 dedicated development container, reachable through a Cloudflare Tunnel. It is
 independent of VS Code, never started by `setup.sh`/`deploy.sh`, and uses the
-shared auth-server, Caddy, and cloudflared components from `web-deploy-env`.
+shared auth-server, speech-server, Caddy, and cloudflared components from
+`web-deploy-env`.
 
 ```bash
 ./setup.sh                 # build the base images first
