@@ -1,0 +1,401 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const voiceSource = fs.readFileSync(path.join(__dirname, '..', 'static', 'voice.js'), 'utf8');
+const voiceTextSource = fs.readFileSync(path.join(__dirname, '..', 'static', 'voice-text.js'), 'utf8');
+const templateSource = fs.readFileSync(path.join(__dirname, '..', 'templates', 'terminal.html'), 'utf8');
+
+function createDeferred() {
+  let resolve;
+  let reject;
+  const promise = new Promise((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+async function flush() {
+  await Promise.resolve();
+  await Promise.resolve();
+  await new Promise((resolve) => setImmediate(resolve));
+}
+
+function defaultStatus(overrides = {}) {
+  return {
+    started: true,
+    stt: true,
+    kws: true,
+    tts: true,
+    speech: true,
+    mode: 'stt',
+    speaking: false,
+    aec: true,
+    notices: [],
+    ...overrides
+  };
+}
+
+function createHarness(options = {}) {
+  const toggles = [];
+  const created = [];
+  const eventSources = [];
+  const spoken = [];
+  const dictations = [];
+  const statuses = [];
+  const storage = new Map();
+  if (options.savedPreference !== undefined) {
+    storage.set('rd-voice', options.savedPreference);
+  }
+
+  class FakeEventSource {
+    constructor(url) {
+      this.url = url;
+      this.listeners = Object.create(null);
+      this.closed = false;
+      eventSources.push(this);
+    }
+
+    addEventListener(type, listener) {
+      (this.listeners[type] || (this.listeners[type] = [])).push(listener);
+    }
+
+    emit(type, payload) {
+      const listeners = this.listeners[type] || [];
+      for (const listener of listeners) {
+        listener({ data: JSON.stringify(payload) });
+      }
+    }
+
+    close() {
+      this.closed = true;
+    }
+  }
+
+  class FakeController {
+    constructor(config) {
+      this.config = config;
+      this.startCount = 0;
+      this.stopCount = 0;
+      this.speaks = [];
+      this.stopSpeakingCount = 0;
+      created.push(this);
+    }
+
+    start() {
+      this.startCount += 1;
+      if (options.start) {
+        return options.start(this, this.startCount);
+      }
+      return Promise.resolve(defaultStatus());
+    }
+
+    speak(text) {
+      const deferred = createDeferred();
+      this.speaks.push({ text, deferred });
+      spoken.push(text);
+      return deferred.promise;
+    }
+
+    stopSpeaking() {
+      this.stopSpeakingCount += 1;
+    }
+
+    stop() {
+      this.stopCount += 1;
+    }
+
+    status() {
+      return defaultStatus();
+    }
+  }
+
+  const toggle = {
+    hidden: true,
+    title: '',
+    attrs: Object.create(null),
+    listeners: Object.create(null),
+    setAttribute(name, value) {
+      this.attrs[name] = String(value);
+    },
+    addEventListener(type, listener) {
+      (this.listeners[type] || (this.listeners[type] = [])).push(listener);
+    },
+    click() {
+      for (const listener of this.listeners.click || []) {
+        listener();
+      }
+    }
+  };
+  toggles.push(toggle);
+
+  const body = {
+    classList: { contains: (name) => name === 'terminal-body' },
+    dataset: { csrf: options.csrf === undefined ? 'csrf-token' : options.csrf }
+  };
+
+  const document = {
+    hidden: false,
+    body,
+    listeners: Object.create(null),
+    getElementById(id) {
+      return id === 'voice-toggle' ? toggle : null;
+    },
+    addEventListener(type, listener) {
+      (this.listeners[type] || (this.listeners[type] = [])).push(listener);
+    },
+    dispatch(type) {
+      for (const listener of this.listeners[type] || []) {
+        listener();
+      }
+    }
+  };
+
+  const windowObject = {
+    localStorage: {
+      getItem(key) {
+        return storage.has(key) ? storage.get(key) : null;
+      },
+      setItem(key, value) {
+        storage.set(key, String(value));
+      }
+    },
+    location: { search: options.search || '', hash: '' },
+    EventSource: FakeEventSource,
+    SpeechClient: {
+      version: '1',
+      createSpeechController(config) {
+        return new FakeController(config);
+      }
+    },
+    RemoteDev: {
+      sendDictation(transcript, lang) {
+        dictations.push({ transcript, lang });
+      },
+      showTerminalStatus(message, isError) {
+        statuses.push({ message, isError: !!isError });
+      },
+      refreshDictationSkills() {},
+      term: { focus() {} }
+    }
+  };
+
+  const sandbox = {
+    window: windowObject,
+    document,
+    navigator: { language: 'en-US' },
+    console: { debug() {} }
+  };
+  const context = vm.createContext(sandbox);
+  vm.runInContext(voiceTextSource, context);
+  vm.runInContext(voiceSource, context);
+
+  return {
+    toggle,
+    document,
+    context,
+    eventSources,
+    created,
+    spoken,
+    dictations,
+    statuses,
+    storage,
+    get controller() {
+      return created[0];
+    }
+  };
+}
+
+test('click creates the shared controller with CSRF and wires final dictation', async () => {
+  const harness = createHarness();
+  assert.equal(harness.toggle.hidden, false);
+
+  harness.toggle.click();
+  await flush();
+
+  assert.equal(harness.created.length, 1);
+  const controller = harness.controller;
+  const config = controller.config;
+  assert.equal(config.capabilityUrl, '/api/speech/capability');
+  assert.equal(config.capabilityHeaders['X-CSRF-Token'], 'csrf-token');
+  assert.equal(config.stt.enabled, true);
+  assert.equal(config.kws.duringTts, true);
+  assert.equal(config.tts.enabled, true);
+  assert.equal(config.tts.interrupt, true);
+  assert.equal(typeof config.onNotice, 'function');
+  assert.equal(controller.startCount, 1);
+  assert.equal(harness.toggle.attrs['aria-pressed'], 'true');
+  assert.equal(harness.eventSources.length, 1);
+  assert.equal(harness.eventSources[0].url, '/api/voice/stream');
+
+  config.stt.onFinal('raw transcript');
+  assert.deepEqual(harness.dictations, [{ transcript: 'raw transcript', lang: 'en-US' }]);
+});
+
+test('unsupported Opus disables all speech with a notice and no stream', async () => {
+  const harness = createHarness({
+    start(controller) {
+      controller.config.onNotice({
+        code: 'opus_capture_unsupported',
+        feature: 'stt',
+        message: 'Speech recognition requires Opus audio capture.'
+      });
+      return Promise.resolve(defaultStatus({
+        started: false,
+        stt: false,
+        kws: false,
+        tts: false,
+        speech: false,
+        mode: null,
+        aec: false
+      }));
+    }
+  });
+
+  harness.toggle.click();
+  await flush();
+
+  assert.equal(harness.toggle.attrs['aria-pressed'], 'false');
+  assert.equal(harness.storage.get('rd-voice'), '0');
+  assert.equal(harness.eventSources.length, 0);
+  assert.ok(harness.statuses.some((entry) =>
+    entry.isError && entry.message.includes('Opus audio capture')));
+  assert.equal(harness.controller.stopCount, 1);
+});
+
+test('start failure keeps Voice off and reports a notice', async () => {
+  const harness = createHarness({
+    start() {
+      return Promise.reject({ code: 'capability_unavailable' });
+    }
+  });
+
+  harness.toggle.click();
+  await flush();
+
+  assert.equal(harness.toggle.attrs['aria-pressed'], 'false');
+  assert.equal(harness.storage.get('rd-voice'), '0');
+  assert.ok(harness.statuses.some((entry) => entry.isError && entry.message === 'Speech could not start.'));
+  assert.equal(harness.eventSources.length, 0);
+});
+
+test('streamed text frames speak sequentially through the controller', async () => {
+  const harness = createHarness();
+  harness.toggle.click();
+  await flush();
+
+  const source = harness.eventSources[0];
+  source.emit('text', {
+    event: 'delta',
+    sessionID: 's1',
+    messageID: 'm1',
+    ordinal: 0,
+    delta: 'First sentence. Second sentence.'
+  });
+  source.emit('text', {
+    event: 'ended',
+    sessionID: 's1',
+    messageID: 'm1',
+    ordinal: 0
+  });
+
+  const controller = harness.controller;
+  assert.deepEqual(harness.spoken, ['First sentence.']);
+  controller.speaks[0].deferred.resolve();
+  await flush();
+  assert.deepEqual(harness.spoken, ['First sentence.', 'Second sentence.']);
+  controller.speaks[1].deferred.resolve();
+  await flush();
+  assert.equal(harness.spoken.length, 2);
+});
+
+test('keyword interrupt drops the remaining spoken queue', async () => {
+  const harness = createHarness();
+  harness.toggle.click();
+  await flush();
+
+  const source = harness.eventSources[0];
+  source.emit('text', {
+    event: 'delta',
+    sessionID: 's1',
+    messageID: 'm1',
+    ordinal: 0,
+    delta: 'First sentence. Second sentence.'
+  });
+  source.emit('text', {
+    event: 'ended',
+    sessionID: 's1',
+    messageID: 'm1',
+    ordinal: 0
+  });
+
+  const controller = harness.controller;
+  assert.deepEqual(harness.spoken, ['First sentence.']);
+  controller.config.kws.onKeyword({ profile: 'interrupt', id: 'stop' });
+  controller.speaks[0].deferred.reject({ code: 'interrupted' });
+  await flush();
+
+  assert.deepEqual(harness.spoken, ['First sentence.']);
+  assert.ok(harness.statuses.some((entry) => entry.message === 'Reading stopped.'));
+});
+
+test('takeover stops speech and resume restarts the controller', async () => {
+  const harness = createHarness();
+  harness.toggle.click();
+  await flush();
+  const controller = harness.controller;
+  assert.equal(controller.startCount, 1);
+  assert.equal(harness.eventSources.length, 1);
+
+  vm.runInContext('window.RemoteDev.voiceTakeover()', harness.context);
+  assert.equal(controller.stopCount, 1);
+  assert.equal(harness.eventSources[0].closed, true);
+  assert.equal(harness.toggle.attrs['aria-pressed'], 'true');
+  assert.equal(harness.toggle.title, 'Voice paused: another device took over');
+
+  vm.runInContext('window.RemoteDev.voiceResume()', harness.context);
+  await flush();
+  assert.equal(controller.startCount, 2);
+  assert.equal(harness.eventSources.length, 2);
+});
+
+test('hiding the page stops the controller and showing it restarts', async () => {
+  const harness = createHarness();
+  harness.toggle.click();
+  await flush();
+  const controller = harness.controller;
+  assert.equal(controller.startCount, 1);
+
+  harness.document.hidden = true;
+  harness.document.dispatch('visibilitychange');
+  assert.equal(controller.stopCount, 1);
+  assert.equal(harness.eventSources[0].closed, true);
+
+  harness.document.hidden = false;
+  harness.document.dispatch('visibilitychange');
+  await flush();
+  assert.equal(controller.startCount, 2);
+  assert.equal(harness.eventSources.length, 2);
+});
+
+test('saved preference starts speech on load', async () => {
+  const harness = createHarness({ savedPreference: '1' });
+  await flush();
+  assert.equal(harness.created.length, 1);
+  assert.equal(harness.controller.startCount, 1);
+  assert.equal(harness.toggle.attrs['aria-pressed'], 'true');
+});
+
+test('no browser speech APIs remain in the voice path or template', () => {
+  assert.doesNotMatch(voiceSource, /SpeechRecognition|speechSynthesis|SpeechSynthesisUtterance/);
+  assert.doesNotMatch(templateSource, /SpeechRecognition|speechSynthesis/);
+  const clientIndex = templateSource.indexOf('/speech/client/v1/speech-client.js');
+  const voiceIndex = templateSource.indexOf('/static/voice.js');
+  assert.ok(clientIndex !== -1, 'template must load the shared speech client');
+  assert.ok(voiceIndex > clientIndex, 'shared client must load before voice.js');
+});

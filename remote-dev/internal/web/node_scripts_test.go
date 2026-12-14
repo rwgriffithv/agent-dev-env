@@ -25,6 +25,11 @@ func TestVoiceTextScript(t *testing.T) {
 	runNodeTest(t, "testdata/voice-text.test.js")
 }
 
+// TestVoiceScript covers the shared speech controller and BFF wiring.
+func TestVoiceScript(t *testing.T) {
+	runNodeTest(t, "testdata/voice.test.js")
+}
+
 // TestClientLogicScript covers the pure terminal input/buffer helpers.
 func TestClientLogicScript(t *testing.T) {
 	runNodeTest(t, "testdata/client-logic.test.js")
