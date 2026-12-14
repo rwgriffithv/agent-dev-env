@@ -74,12 +74,15 @@ services:
       - REMOTE_DEV_DOMAIN=${REMOTE_DEV_DOMAIN:?REMOTE_DEV_DOMAIN is required}
       - REMOTE_DEV_APP_PORT=${REMOTE_DEV_APP_PORT:-8080}
       - AUTH_PORT=${REMOTE_DEV_AUTH_PORT:-8082}
+      - REMOTE_DEV_SPEECH_PORT=${REMOTE_DEV_SPEECH_PORT:-8083}
     volumes:
       - ./agent-dev-env/remote-dev/Caddyfile:/etc/caddy/Caddyfile:ro
     depends_on:
       remote-dev:
         condition: service_healthy
       auth:
+        condition: service_healthy
+      speech:
         condition: service_healthy
     networks:
       - frontend
@@ -149,6 +152,56 @@ services:
       retries: 3
       start_period: 10s
 
+  # Self-hosted speech (STT/KWS/TTS). Backend-only: Caddy proxies the public
+  # recognition, synthesis, and client-asset routes, and the seed reads the
+  # management contract. Models are baked into the image, so the service never
+  # downloads at runtime. The volume holds configuration and keyword profiles
+  # only; no audio, transcripts, or TTS output is persisted.
+  speech:
+    build:
+      context: ./web-deploy-env
+      dockerfile: speech-server/Dockerfile
+      args:
+        - IMAGE_REGISTRY=${REMOTE_DEV_IMAGE_REGISTRY:-local}
+    image: "${REMOTE_DEV_IMAGE_REGISTRY:-local}/${REMOTE_DEV_PROJECT_NAME:?}-speech:latest"
+    restart: unless-stopped
+    logging: *default-logging
+    labels:
+      <<: *remote-dev-labels
+      com.agent-dev-env.role: speech
+    environment:
+      - SPEECH_PORT=${REMOTE_DEV_SPEECH_PORT:-8083}
+      - SPEECH_PUBLIC_ORIGIN=https://${REMOTE_DEV_DOMAIN:?REMOTE_DEV_DOMAIN is required}
+      - SPEECH_AUTH_SERVICE_URL=http://auth:${REMOTE_DEV_AUTH_PORT:-8082}
+      - SPEECH_API_TOKEN=${REMOTE_DEV_SPEECH_API_TOKEN:-}
+      - SPEECH_DATA_DIR=/app/data/speech
+      - SPEECH_DB_PATH=/app/data/speech/db/speech.db
+      - SPEECH_LOG_LEVEL=${REMOTE_DEV_LOG_LEVEL:-info}
+    volumes:
+      - ${REMOTE_DEV_SPEECH_DATA_DIR:?REMOTE_DEV_SPEECH_DATA_DIR is required}:/app/data/speech
+    networks:
+      - backend
+    depends_on:
+      auth:
+        condition: service_started
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD", "/app/server", "healthcheck"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      # Native model load/warm-up is slower than the Go-only services.
+      start_period: 90s
+    # G2-accepted complete-service profile from the speech blueprint.
+    mem_limit: 2g
+    cpus: 2.0
+
   remote-dev:
     build:
       context: ./agent-dev-env/remote-dev
@@ -189,6 +242,10 @@ services:
       - REMOTE_DEV_TMUX_SESSION=${REMOTE_DEV_TMUX_SESSION:-remote-dev}
       - REMOTE_DEV_IDLE_TIMEOUT_MINUTES=${REMOTE_DEV_IDLE_TIMEOUT_MINUTES:-30}
       - AUTH_URL=http://auth:${REMOTE_DEV_AUTH_PORT:-8082}
+      # The app only needs the URL to know speech is configured and the
+      # allowlisted KWS profile to mint. The management token is seed-only.
+      - REMOTE_DEV_SPEECH_URL=${REMOTE_DEV_SPEECH_URL:-http://speech:8083}
+      - REMOTE_DEV_SPEECH_KWS_PROFILE=${REMOTE_DEV_SPEECH_KWS_PROFILE:-interrupt}
       - TERM=xterm-256color
       - LANG=C.UTF-8
       - LOG_LEVEL=${REMOTE_DEV_LOG_LEVEL:-info}
@@ -241,11 +298,17 @@ services:
       # LoadSeed rejects an empty password with its own message.
       - REMOTE_DEV_PASSWORD=${REMOTE_DEV_PASSWORD:-}
       - REMOTE_DEV_SEED_NAME=${REMOTE_DEV_SEED_NAME:-}
+      - REMOTE_DEV_SPEECH_URL=${REMOTE_DEV_SPEECH_URL:-http://speech:8083}
+      # Non-fatal here for down/status/logs; `up` generates or requires it.
+      - REMOTE_DEV_SPEECH_API_TOKEN=${REMOTE_DEV_SPEECH_API_TOKEN:-}
+      - REMOTE_DEV_SPEECH_KWS_PROFILE=${REMOTE_DEV_SPEECH_KWS_PROFILE:-interrupt}
       - LOG_LEVEL=${REMOTE_DEV_LOG_LEVEL:-info}
     networks:
       - backend
     depends_on:
       auth:
+        condition: service_healthy
+      speech:
         condition: service_healthy
     security_opt:
       - no-new-privileges:true

@@ -139,6 +139,9 @@ load_stack_env() {
     REMOTE_DEV_BASE_IMAGE="${REMOTE_DEV_BASE_IMAGE:-${REMOTE_DEV_IMAGE_REGISTRY}/agent-dev-env:latest}"
     REMOTE_DEV_AUTH_PORT="${REMOTE_DEV_AUTH_PORT:-8082}"
     REMOTE_DEV_AUTH_CLIENT_ID="${REMOTE_DEV_AUTH_CLIENT_ID:-remote-dev}"
+    REMOTE_DEV_SPEECH_PORT="${REMOTE_DEV_SPEECH_PORT:-8083}"
+    REMOTE_DEV_SPEECH_URL="${REMOTE_DEV_SPEECH_URL:-http://speech:${REMOTE_DEV_SPEECH_PORT}}"
+    REMOTE_DEV_SPEECH_KWS_PROFILE="${REMOTE_DEV_SPEECH_KWS_PROFILE:-interrupt}"
     REMOTE_DEV_APP_PORT="${REMOTE_DEV_APP_PORT:-8080}"
     REMOTE_DEV_TMUX_SESSION="${REMOTE_DEV_TMUX_SESSION:-remote-dev}"
     REMOTE_DEV_IDLE_TIMEOUT_MINUTES="${REMOTE_DEV_IDLE_TIMEOUT_MINUTES:-30}"
@@ -161,11 +164,16 @@ load_stack_env() {
     # Project-local and deconflicted from the primary app's ./data. The live
     # root mount can still read it; the management token is the real control.
     REMOTE_DEV_AUTH_DATA_DIR="${REMOTE_DEV_AUTH_DATA_DIR:-$PROJECT_DIR/agent-dev-env/data/auth}"
+    REMOTE_DEV_SPEECH_DATA_DIR="${REMOTE_DEV_SPEECH_DATA_DIR:-$PROJECT_DIR/agent-dev-env/data/speech}"
 
     if [[ "$REMOTE_DEV_AUTH_DATA_DIR" != /* ]]; then
         REMOTE_DEV_AUTH_DATA_DIR="$PROJECT_DIR/$REMOTE_DEV_AUTH_DATA_DIR"
     fi
     REMOTE_DEV_AUTH_DATA_DIR="$(resolve_path "$REMOTE_DEV_AUTH_DATA_DIR")"
+    if [[ "$REMOTE_DEV_SPEECH_DATA_DIR" != /* ]]; then
+        REMOTE_DEV_SPEECH_DATA_DIR="$PROJECT_DIR/$REMOTE_DEV_SPEECH_DATA_DIR"
+    fi
+    REMOTE_DEV_SPEECH_DATA_DIR="$(resolve_path "$REMOTE_DEV_SPEECH_DATA_DIR")"
 
     # Commands other than `up` use the name written by the last `up` when it is
     # present, matching down.sh/direct Compose in web-deploy-env. `up` derives it
@@ -185,10 +193,11 @@ load_stack_env() {
     export REMOTE_DEV_WORKSPACE_DIR REMOTE_DEV_IMAGE_REGISTRY REMOTE_DEV_BASE_IMAGE
     export REMOTE_DEV_AUTH_PORT REMOTE_DEV_APP_PORT REMOTE_DEV_TMUX_SESSION
     export REMOTE_DEV_AUTH_CLIENT_ID
+    export REMOTE_DEV_SPEECH_PORT REMOTE_DEV_SPEECH_URL REMOTE_DEV_SPEECH_KWS_PROFILE
     export REMOTE_DEV_IDLE_TIMEOUT_MINUTES REMOTE_DEV_WORKSPACE_NAME
     export REMOTE_DEV_LOG_LEVEL
     export REMOTE_DEV_TUNNEL_PROTOCOL
-    export REMOTE_DEV_AUTH_DATA_DIR
+    export REMOTE_DEV_AUTH_DATA_DIR REMOTE_DEV_SPEECH_DATA_DIR
 }
 
 ########################################
@@ -238,23 +247,31 @@ validate_required() {
     esac
 }
 
-validate_auth_data_dir() {
-    local resolved project home allowed_root
-    resolved="$(resolve_path "$REMOTE_DEV_AUTH_DATA_DIR")"
+validate_data_dir() {
+    local name="$1" value="$2" resolved project home allowed_root
+    resolved="$(resolve_path "$value")"
     project="$(resolve_path "$PROJECT_DIR")"
     home="$(resolve_path "$HOME")"
     allowed_root="$project/agent-dev-env/data"
 
-    [[ "$resolved" != "/" ]] || fail "REMOTE_DEV_AUTH_DATA_DIR must not be the filesystem root."
-    [[ "$resolved" != "$project" ]] || fail "REMOTE_DEV_AUTH_DATA_DIR must not be the project root."
+    [[ "$resolved" != "/" ]] || fail "$name must not be the filesystem root."
+    [[ "$resolved" != "$project" ]] || fail "$name must not be the project root."
     [[ "$resolved" != "$allowed_root" ]] ||
-        fail "REMOTE_DEV_AUTH_DATA_DIR must be a subdirectory of agent-dev-env/data, not agent-dev-env/data itself."
+        fail "$name must be a subdirectory of agent-dev-env/data, not agent-dev-env/data itself."
     if [[ "$resolved" == "$project"/* && "$resolved" != "$allowed_root"/* ]]; then
-        fail "A project-local REMOTE_DEV_AUTH_DATA_DIR must be under $allowed_root/<subdir>; ./data is reserved for the primary app."
+        fail "A project-local $name must be under $allowed_root/<subdir>; ./data is reserved for the primary app."
     fi
     if [[ "$resolved" == "$home" || "$home" == "$resolved"/* ]]; then
-        fail "REMOTE_DEV_AUTH_DATA_DIR must be a dedicated directory, not HOME or one of its ancestors."
+        fail "$name must be a dedicated directory, not HOME or one of its ancestors."
     fi
+}
+
+validate_auth_data_dir() {
+    validate_data_dir REMOTE_DEV_AUTH_DATA_DIR "$REMOTE_DEV_AUTH_DATA_DIR"
+}
+
+validate_speech_data_dir() {
+    validate_data_dir REMOTE_DEV_SPEECH_DATA_DIR "$REMOTE_DEV_SPEECH_DATA_DIR"
 }
 
 ensure_base_image() {
@@ -267,7 +284,7 @@ warn_uid_mismatch() {
     local path owner
     # The container runs as UID 1000. Check every bind mount the stack writes:
     # the workspace, the auth database directory, and the shared OpenCode state.
-    for path in "$PROJECT_DIR" "$REMOTE_DEV_AUTH_DATA_DIR" "$PROJECT_DIR/.opencode-state"; do
+    for path in "$PROJECT_DIR" "$REMOTE_DEV_AUTH_DATA_DIR" "$REMOTE_DEV_SPEECH_DATA_DIR" "$PROJECT_DIR/.opencode-state"; do
         [[ -e "$path" ]] || continue
         owner="$(file_owner "$path")"
         if [[ -n "$owner" && "$owner" != "1000" ]]; then
@@ -281,31 +298,36 @@ warn_uid_mismatch() {
 # Directories and secrets
 ########################################
 
-ensure_dirs() {
-    local created=0 owner current mode
-    if [[ -e "$REMOTE_DEV_AUTH_DATA_DIR" && ! -d "$REMOTE_DEV_AUTH_DATA_DIR" ]]; then
-        fail "REMOTE_DEV_AUTH_DATA_DIR exists but is not a directory."
+ensure_data_dir() {
+    local name="$1" dir="$2" created=0 owner current mode
+    if [[ -e "$dir" && ! -d "$dir" ]]; then
+        fail "$name exists but is not a directory."
     fi
-    if [[ ! -d "$REMOTE_DEV_AUTH_DATA_DIR" ]]; then
-        mkdir -p "$REMOTE_DEV_AUTH_DATA_DIR" || fail "Could not create REMOTE_DEV_AUTH_DATA_DIR."
+    if [[ ! -d "$dir" ]]; then
+        mkdir -p "$dir" || fail "Could not create $name."
         created=1
     fi
-    owner="$(file_owner "$REMOTE_DEV_AUTH_DATA_DIR")"
+    owner="$(file_owner "$dir")"
     current="$(id -u)"
     if [[ -n "$owner" && "$owner" != "$current" ]]; then
-        fail "REMOTE_DEV_AUTH_DATA_DIR is owned by UID $owner, not the current user ($current). Choose a dedicated directory you own."
+        fail "$name is owned by UID $owner, not the current user ($current). Choose a dedicated directory you own."
     fi
     if ((created)); then
-        chmod 700 "$REMOTE_DEV_AUTH_DATA_DIR" || fail "Could not set mode 700 on REMOTE_DEV_AUTH_DATA_DIR."
+        chmod 700 "$dir" || fail "Could not set mode 700 on $name."
     else
         # Never re-mode a directory this run did not create. A reused path may
         # hold other data, and silently tightening /tmp or a shared directory is
         # exactly the failure this guard exists to prevent.
-        mode="$(stat -c '%a' "$REMOTE_DEV_AUTH_DATA_DIR" 2>/dev/null || stat -f '%Lp' "$REMOTE_DEV_AUTH_DATA_DIR" 2>/dev/null || true)"
+        mode="$(stat -c '%a' "$dir" 2>/dev/null || stat -f '%Lp' "$dir" 2>/dev/null || true)"
         if [[ -n "$mode" && "$mode" != "700" ]]; then
-            fail "REMOTE_DEV_AUTH_DATA_DIR ($REMOTE_DEV_AUTH_DATA_DIR) already exists with mode $mode. Use a dedicated directory with mode 700 (chmod 700 it yourself if it is yours)."
+            fail "$name ($dir) already exists with mode $mode. Use a dedicated directory with mode 700 (chmod 700 it yourself if it is yours)."
         fi
     fi
+}
+
+ensure_dirs() {
+    ensure_data_dir REMOTE_DEV_AUTH_DATA_DIR "$REMOTE_DEV_AUTH_DATA_DIR"
+    ensure_data_dir REMOTE_DEV_SPEECH_DATA_DIR "$REMOTE_DEV_SPEECH_DATA_DIR"
     mkdir -p "$PROJECT_DIR/.opencode-state" "$PROJECT_DIR/.opencode-state/state"
 }
 
@@ -355,6 +377,7 @@ allow_incomplete_env() {
     export REMOTE_DEV_TUNNEL_TOKEN="${REMOTE_DEV_TUNNEL_TOKEN:-unconfigured}"
     export REMOTE_DEV_USERNAME="${REMOTE_DEV_USERNAME:-unconfigured}"
     export REMOTE_DEV_AUTH_API_TOKEN="${REMOTE_DEV_AUTH_API_TOKEN:-unconfigured}"
+    export REMOTE_DEV_SPEECH_API_TOKEN="${REMOTE_DEV_SPEECH_API_TOKEN:-unconfigured}"
     export REMOTE_DEV_AUTH_CLIENT_ID="${REMOTE_DEV_AUTH_CLIENT_ID:-remote-dev}"
 }
 
@@ -382,12 +405,28 @@ cmd_init() {
     require_no_args "$@"
     init_env_file_from_example "$ENV_EXAMPLE" "$ENV_FILE"
     ensure_env_secret "$ENV_FILE" REMOTE_DEV_AUTH_API_TOKEN
+    ensure_env_secret "$ENV_FILE" REMOTE_DEV_SPEECH_API_TOKEN
     validate_auth_data_dir
+    validate_speech_data_dir
     ensure_dirs
     ensure_gitignore
     success "Remote dev environment initialized."
     info "Edit $ENV_FILE and set REMOTE_DEV_DOMAIN, REMOTE_DEV_TUNNEL_TOKEN, REMOTE_DEV_USERNAME, and REMOTE_DEV_PASSWORD."
     info "Then run: ./remote-dev.sh up"
+}
+
+# The speech management token is seed-only. Generate it on first `up` for
+# stacks created before speech existed; a shell export remains the explicit
+# per-command override.
+ensure_speech_token() {
+    if [[ -n "${REMOTE_DEV_SPEECH_API_TOKEN:-}" ]]; then
+        return 0
+    fi
+    ensure_env_secret "$ENV_FILE" REMOTE_DEV_SPEECH_API_TOKEN
+    REMOTE_DEV_SPEECH_API_TOKEN="$(env_value "$ENV_FILE" REMOTE_DEV_SPEECH_API_TOKEN || true)"
+    [[ -n "$REMOTE_DEV_SPEECH_API_TOKEN" ]] ||
+        fail "REMOTE_DEV_SPEECH_API_TOKEN is missing from $ENV_FILE."
+    export REMOTE_DEV_SPEECH_API_TOKEN
 }
 
 cmd_up() {
@@ -397,19 +436,21 @@ cmd_up() {
     validate_required
     derive_project_name
     validate_auth_data_dir
+    validate_speech_data_dir
     require_docker
     require_compose
     ensure_base_image
+    ensure_speech_token
     ensure_dirs
     warn_uid_mismatch
     persist_project_name
 
-    info "Building auth and remote-dev images..."
-    compose build auth remote-dev
+    info "Building auth, speech, and remote-dev images..."
+    compose build auth speech remote-dev
 
-    info "Starting auth..."
-    if ! compose up -d --wait --wait-timeout 120 auth; then
-        fail "Auth did not become healthy. Inspect with ./remote-dev.sh status and ./remote-dev.sh logs auth."
+    info "Starting auth and speech..."
+    if ! compose up -d --wait --wait-timeout 180 auth speech; then
+        fail "Auth or speech did not become healthy. Inspect with ./remote-dev.sh status and ./remote-dev.sh logs auth|speech."
     fi
 
     info "Seeding the single remote-dev account..."

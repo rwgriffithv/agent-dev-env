@@ -171,6 +171,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/session/reset", s.resetSession)
 	mux.HandleFunc("GET /api/session/status", s.sessionStatus)
 	mux.HandleFunc("GET /api/voice/stream", s.voiceStream)
+	mux.HandleFunc("POST /api/speech/capability", s.speechCapability)
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/") {
 			http.NotFound(w, r)

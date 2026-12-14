@@ -228,7 +228,7 @@ type selectTabRequest struct {
 }
 
 func (s *Server) listTabs(w http.ResponseWriter, r *http.Request) {
-	if err := s.authorizeSession(w, r); err != nil {
+	if _, err := s.authorizeSession(w, r); err != nil {
 		return
 	}
 	windows, err := s.Terminal.ListWindows(r.Context())
@@ -378,7 +378,7 @@ type skillsResponse struct {
 // server owns the safe-ID filter; IDs outside the portable kebab grammar are
 // ignored rather than repaired.
 func (s *Server) listSkills(w http.ResponseWriter, r *http.Request) {
-	if err := s.authorizeSession(w, r); err != nil {
+	if _, err := s.authorizeSession(w, r); err != nil {
 		return
 	}
 	if s.Skills == nil {
@@ -480,16 +480,23 @@ func (s *Server) sessionStatus(w http.ResponseWriter, r *http.Request) {
 // state-changing JSON endpoints. It writes the error response and returns the
 // error so the caller can stop.
 func (s *Server) authorizeAPI(w http.ResponseWriter, r *http.Request) error {
+	_, err := s.authorizeAPISession(w, r)
+	return err
+}
+
+// authorizeAPISession is authorizeAPI plus the resolved session for handlers
+// that must act on the browser's auth credential without exposing it.
+func (s *Server) authorizeAPISession(w http.ResponseWriter, r *http.Request) (*identity.Session, error) {
 	// CSRF.Verify may fall back to a form value when the header is absent, so
 	// bound the body before it can parse. Login and logout cap separately.
 	r.Body = http.MaxBytesReader(w, r.Body, maxCSRFBodyBytes)
 	if err := s.allowOrigin(r); err != nil {
 		http.Error(w, "forbidden", http.StatusForbidden)
-		return err
+		return nil, err
 	}
 	if err := (s.CSRF).Verify(r); err != nil {
 		http.Error(w, "forbidden", http.StatusForbidden)
-		return err
+		return nil, err
 	}
 	return s.authorizeSession(w, r)
 }
@@ -497,26 +504,26 @@ func (s *Server) authorizeAPI(w http.ResponseWriter, r *http.Request) error {
 // authorizeSession applies the session check shared by read-only and
 // state-changing JSON endpoints. It writes the JSON error and returns the
 // error so the caller can stop.
-func (s *Server) authorizeSession(w http.ResponseWriter, r *http.Request) error {
-	_, outcome, err := s.resolveSession(w, r, 10*time.Second)
+func (s *Server) authorizeSession(w http.ResponseWriter, r *http.Request) (*identity.Session, error) {
+	session, outcome, err := s.resolveSession(w, r, 10*time.Second)
 	switch outcome {
 	case sessionOK:
-		return nil
+		return session, nil
 	case sessionUnauthenticated:
 		s.writeJSON(w, http.StatusUnauthorized, apiResult{Error: "unauthenticated"})
 		// Return a non-nil sentinel rather than relying on resolveSession's
 		// error: the caller treats nil as authorized, and this invariant must
 		// not depend on another function's internals.
-		return errors.New("api authorization: unauthenticated")
+		return nil, errors.New("api authorization: unauthenticated")
 	case sessionWrongAccount:
 		s.writeJSON(w, http.StatusForbidden, apiResult{Error: "forbidden"})
-		return errors.New("api authorization: wrong account")
+		return nil, errors.New("api authorization: wrong account")
 	default:
 		s.Logger.Error("api authorization failed", "err", err)
 		s.writeJSON(w, http.StatusServiceUnavailable, apiResult{Error: "unavailable"})
 		if err == nil {
 			err = errors.New("api authorization: session unavailable")
 		}
-		return err
+		return nil, err
 	}
 }

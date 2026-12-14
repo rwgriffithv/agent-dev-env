@@ -38,6 +38,24 @@ http://{$REMOTE_DEV_DOMAIN} {
 		respond "not found" 404
 	}
 
+	# Speech management and readiness are backend-only.
+	handle /speech/api* {
+		respond "not found" 404
+	}
+	handle /speech/healthz {
+		respond "not found" 404
+	}
+
+	# Public speech client assets, recognition WebSocket, and streaming
+	# synthesis. Streaming must not be buffered.
+	handle /speech/* {
+		reverse_proxy speech:{$REMOTE_DEV_SPEECH_PORT:8083} {
+			flush_interval -1
+			header_up -X-Client-IP
+			header_up -X-Forwarded-For
+		}
+	}
+
 	handle {
 		reverse_proxy remote-dev:{$REMOTE_DEV_APP_PORT:8080} {
 			# The app is the edge-facing tier. It reads Cloudflare's
@@ -71,5 +89,7 @@ http://{$REMOTE_DEV_DOMAIN} {
 		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; media-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 	}
 
-	encode gzip
+	# Compression (skip speech streaming and already-framed client assets).
+	@compressible not path /speech/*
+	encode @compressible gzip
 }
