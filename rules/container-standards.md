@@ -111,6 +111,11 @@ Keep every Dockerfile in the repository in one shape so diffs stay reviewable:
 
 - Publish only ports that must be reachable from outside. Prefer private or tunnel-based ingress over host port mappings.
 - Never route administrative or management APIs through the public proxy; reach them over an internal network.
+- For deployments built on `web-deploy-env`, classify services and routes
+  against its
+  [service exposure model](../../web-deploy-env/docs/service-exposure.md) and
+  link to it from consuming docs; do not restate the public/private taxonomy
+  here.
 - Pin externally pulled images to explicit versions; never rely on `latest` for a deployed service. Locally built base images may use `:latest` as an exception, since the same host builds and consumes them.
 
 ---

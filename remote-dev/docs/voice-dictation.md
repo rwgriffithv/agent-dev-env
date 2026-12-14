@@ -4,9 +4,11 @@ This note is the maintainer-facing design record for how a finalized
 speech-recognition segment becomes terminal or Buffer input. The component
 [README](../README.md) owns the user-facing behavior, examples, and
 troubleshooting. [Skill-name normalization internals](skill-name-normalization.md)
-owns the OpenCode pane gate and skill catalog. This document owns the segment
-pipeline, action contract, buffer lifetimes, spacing, cap, and failure
-semantics.
+owns the OpenCode pane gate and skill catalog. The speech service's exposure
+classes and trade-offs are owned by the deployment's
+[Service Exposure Model](../../../web-deploy-env/docs/service-exposure.md).
+This document owns the segment pipeline, action contract, buffer lifetimes,
+spacing, cap, and failure semantics.
 
 ## Pipeline
 

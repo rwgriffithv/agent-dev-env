@@ -91,6 +91,11 @@ classified explicitly, treat it as edge-facing. The media service, for
 example, serves both public reads and internal API calls and therefore
 never trusts `X-Client-IP`.
 
+For deployments built on `web-deploy-env`, the route classes and credential
+model are owned by its
+[service exposure model](../../web-deploy-env/docs/service-exposure.md). Link
+to that model rather than restating its taxonomy.
+
 Document which topology each service uses and which header its buckets
 key on. If an app tier does not forward the client IP, state plainly that
 its users share the app container's bucket.

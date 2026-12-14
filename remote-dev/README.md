@@ -292,6 +292,15 @@ configured keyword profile exists and is enabled. Drift in speech-owned fields,
 a missing or disabled profile, or an unavailable speech service fails the seed
 closed before the stack starts.
 
+**Exposure:** remote-dev is an **app/BFF**. Its terminal, login, and
+capability-minting endpoints are edge-facing through Caddy; auth and speech
+management APIs remain backend-only. The shared speech data plane and client
+assets follow the deployment's
+[Service Exposure Model](../../web-deploy-env/docs/service-exposure.md): the
+browser connects directly to `/speech/recognition` and `/speech/synthesis`
+with short-lived capabilities minted by `POST /api/speech/capability`. The BFF
+does not proxy audio, and the browser never receives a management token.
+
 Image layering:
 
 ```text
@@ -729,11 +738,15 @@ contract, and buffer lifetimes.
   and stored in the auth data directory. A shell compromise is therefore
   equivalent to compromise of the remote-dev auth and speech services and the
   tunnel.
-- The speech service is backend-only. Caddy proxies the public client-asset,
-  recognition, and synthesis routes and hides `/speech/api*` and
-  `/speech/healthz`. The browser holds only short-lived `speech_stt`,
-  `speech_kws`, and `speech_tts` capability tokens minted by the app BFF; it
-  never receives an auth session token or either management token.
+- Speech exposure follows the deployment's
+  [Service Exposure Model](../../web-deploy-env/docs/service-exposure.md): the
+  speech management API and `/speech/healthz` are backend-only, while
+  recognition and synthesis are edge-public and capability-gated and the
+  versioned client assets are edge-public and anonymous. Caddy proxies those
+  public routes and hides `/speech/api*` and `/speech/healthz`. The browser
+  holds only short-lived `speech_stt`, `speech_kws`, and `speech_tts`
+  capability tokens minted by the app BFF; it never receives an auth session
+  token or either management token.
 - `CF-Connecting-IP` is read only from a private peer (Caddy), validated as an
   IP literal, and asserted as `X-Client-IP` toward auth. Caddy strips
   client-supplied `X-Client-IP` and `X-Forwarded-For`; the app never reads
