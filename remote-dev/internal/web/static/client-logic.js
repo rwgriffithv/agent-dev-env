@@ -955,71 +955,6 @@
     return outcome;
   }
 
-  // utteranceTimeout is a stall budget, not a duration estimate. It is re-armed
-  // on speech boundaries; this value only bounds a stuck engine.
-  function utteranceTimeout(text, perChar, min, max) {
-    var timeout = String(text || '').length * perChar;
-    if (timeout < min) {
-      timeout = min;
-    }
-    if (timeout > max) {
-      timeout = max;
-    }
-    return timeout;
-  }
-
-  // speechResumeOffset maps a boundary event back to a character offset in the
-  // utterance so an interrupted utterance can be replayed from the next word.
-  // charIndex/charLength are relative to `text`; both are engine-dependent.
-  function speechResumeOffset(text, charIndex, charLength) {
-    var value = String(text == null ? '' : text);
-    var length = value.length;
-    var offset = Number(charIndex);
-    if (!isFinite(offset) || offset < 0) {
-      return 0;
-    }
-    var spoken = Number(charLength);
-    if (isFinite(spoken) && spoken > 0) {
-      offset += spoken;
-    }
-    if (offset > length) {
-      offset = length;
-    }
-    return offset;
-  }
-
-  // isSpeechInterruption reports engine stops that are safe to replay. Chrome
-  // reports cancellations as interrupted/canceled and collapses most other
-  // failures into synthesis-failed.
-  function isSpeechInterruption(error) {
-    return error === 'interrupted' || error === 'canceled' ||
-      error === 'audio-busy' || error === 'synthesis-failed';
-  }
-
-  // chooseVoice selects an on-device voice for the page language and never
-  // falls back to a remote one. Chrome's remote voices stop mid-utterance
-  // after roughly 15 s, and the privacy policy is local synthesis only; a null
-  // result means TTS is unavailable while dictation can continue.
-  function chooseVoice(voices, lang) {
-    if (!Array.isArray(voices) || voices.length === 0) {
-      return null;
-    }
-    var wanted = String(lang || '').toLowerCase();
-    var base = wanted.split('-')[0];
-    for (var index = 0; index < voices.length; index += 1) {
-      var voice = voices[index];
-      if (!voice || !voice.localService) {
-        continue;
-      }
-      var language = String(voice.lang || '').toLowerCase();
-      var matches = !base || !language || language.indexOf(base) === 0;
-      if (matches) {
-        return voice;
-      }
-    }
-    return null;
-  }
-
   RemoteDev.logic = {
     bufferLength: bufferLength,
     snapCursor: snapCursor,
@@ -1037,10 +972,6 @@
     shellScrollLines: shellScrollLines,
     wheelPixels: wheelPixels,
     reduceWheel: reduceWheel,
-    closeOutcome: closeOutcome,
-    utteranceTimeout: utteranceTimeout,
-    speechResumeOffset: speechResumeOffset,
-    isSpeechInterruption: isSpeechInterruption,
-    chooseVoice: chooseVoice
+    closeOutcome: closeOutcome
   };
 })();
