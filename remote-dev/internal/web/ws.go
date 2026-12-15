@@ -21,7 +21,10 @@ const (
 	wsControlLimit = 4 * 1024
 	wsOutputQueue  = 256
 	wsWriteTimeout = 10 * time.Second
-	wsPingInterval = 30 * time.Second
+	// wsPingInterval stays well below the shortest idle timeout on the path.
+	// Cloudflare WARP proxy mode closes connections after roughly 10 seconds
+	// without traffic, so a 30-second ping leaves an idle terminal dead.
+	wsPingInterval = 5 * time.Second
 	// terminalWriteTimeout bounds one client frame written to the PTY. A shell
 	// that stops reading input can otherwise pin the handler and its tmux
 	// client indefinitely.

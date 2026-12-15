@@ -362,9 +362,9 @@
   // navigating there on every transport drop turns a flaky network into a
   // page-reload loop.
   var MAX_HANDSHAKE_RETRIES = 3;
-  // The server pings every 30 s. Two missed pings plus slack means the socket
-  // is dead even if the browser never delivered a close event (a common result
-  // of backgrounding a mobile tab).
+  // The server pings every 5 s. A 75 s silence means the socket is dead even
+  // if the browser never delivered a close event (a common result of
+  // backgrounding a mobile tab).
   var STALE_AFTER_MS = 75000;
   var WATCHDOG_INTERVAL_MS = 15000;
   var lastInbound = 0;

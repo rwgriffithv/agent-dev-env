@@ -17,7 +17,10 @@ import (
 )
 
 const (
-	voiceHeartbeatInterval = 15 * time.Second
+	// voiceHeartbeatInterval keeps the SSE stream active through proxies with
+	// short idle timers. Cloudflare WARP proxy mode closes an idle connection
+	// after roughly 10 seconds, so the old 15-second heartbeat was too slow.
+	voiceHeartbeatInterval = 5 * time.Second
 	voiceRefreshInterval   = 2 * time.Second
 	voiceBackoffMin        = 1 * time.Second
 	voiceBackoffMax        = 10 * time.Second

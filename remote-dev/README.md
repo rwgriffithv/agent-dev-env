@@ -354,9 +354,11 @@ toolset, and the remote-dev image build verifies the same tools are present.
   button instead of a dead end.
 - Idle timeout (default 30 minutes without client activity) closes the socket,
   not tmux.
-- The server pings every 30 seconds to survive Cloudflare idle behavior. The
-  browser treats two missed pings as a dead socket and reconnects, including on
-  tab resume.
+- The server pings every 5 seconds to stay below short proxy idle timers.
+  Cloudflare WARP proxy mode closes an idle connection after roughly 10 seconds;
+  a 30-second ping left an idle terminal in a reconnect loop. The browser
+  reconnects when the socket has been silent for 75 seconds, including on tab
+  resume.
 - Every 5 minutes the server rechecks `GET /sessions/current`. If the auth
   identity no longer matches the configured account, the socket closes with
   code `4004`. If auth rejects the session (expired or revoked), it closes with
@@ -388,8 +390,8 @@ toolset, and the remote-dev image build verifies the same tools are present.
   - Server to client: `ready` and `pane` (`alternate`, `mouse`, and `opencode`
     booleans; `opencode` is true only when the active pane is confirmed to be
     the OpenCode TUI), `pong`, `error` (`code` and `message`), `exit` (`code`),
-    and `ping` every 30 seconds. Any inbound frame counts as liveness; two
-    missed pings mark the socket dead.
+    and `ping` every 5 seconds. Any inbound frame counts as liveness; the
+    client's 75-second watchdog marks the socket dead.
 - `/healthz` checks `tmux` and the workspace; it does not depend on auth. The
   container healthcheck also requires the HTTP listener to answer that route on
   `127.0.0.1:<port>`, so a wedged server is reported unhealthy.
@@ -1059,6 +1061,7 @@ In **Chrome on Android** (not only desktop emulation), verify:
 | Dictation is unavailable but reading works | Check the microphone permission, the `speech_stt`/`speech_interrupt` capability response, and the configured interrupt profile. A `POST /api/speech/capability` `503` means the BFF could not mint; check auth and `./remote-dev.sh logs remote-dev`. A profile that is missing or disabled fails the seed, not the browser. |
 | Reading replies fails or stops after a few words | Check `POST /api/speech/capability` includes `tts`, then `./remote-dev.sh logs speech` and the browser Network panel for `/speech/synthesis`. Load with `?voice-debug=1` (or `localStorage.setItem('rd-voice-debug','1')`) for error codes and lengths; text is never logged. A malformed/truncated synthesis stream fails closed and clears the remaining sentences. |
 | Interruption does not work, or TTS interrupts itself | With speakers, AEC must be available; otherwise the app disables interruption with an `aec_unavailable` notice and dictation is half-duplex. Confirm the capability profile is `interrupt` and the microphone still reports `echoCancellation: true`. A headset isolates output and is the expected fallback. |
+| Terminal or voice reconnects every ~10 seconds, but the stack is healthy | A client-side Cloudflare WARP proxy can close idle connections after roughly 10 seconds. Check for `Cf-Warp-Tag-Id` in the Caddy request headers and run `warp-cli status` on the client. Exclude this hostname from WARP, switch WARP out of proxy mode, or use a client without WARP. The server now sends terminal and SSE heartbeats every 5 seconds so idle connections survive short proxy timers; rebuild and reload to pick up the change. |
 | Voice stops when the phone screen locks or Chrome is backgrounded | This is intentional: the page stops capture and playback while hidden and starts a fresh capability/session when visible. If it does not resume on return, reload once so the current content-hashed voice asset loads. Chrome may refuse the microphone without a user gesture. |
 | A spoken `period` or `comma` is sent literally, or a word is replaced | Spoken punctuation is English-only and matches only the final word or phrase of a finalized segment. Check the recognition language; `a period of time` is intentionally unchanged. A sentence-final `period` is the known false positive: edit the buffer or say `full stop` when the word is literal. |
 | A spoken skill name is not hyphenated | Normalization runs only while the active pane is the OpenCode TUI (foreground command `opencode`, alternate screen), uses the exact IDs registered for the workspace, and needs the skill-catalog request to have succeeded. The catalog depends on the TUI's local OpenCode service, just like TTS, so confirm OpenCode is running and its service is discoverable. Launch `opencode` directly (a wrapper that reports `node`/`bun` is not detected), wait one 3-second pane poll after launch, and launch at the workspace root; a TUI started in a subdirectory may register a different skill set. Unknown names, plural `skills`, and `skill's`/`skill-set` are unchanged by design. After a failed tab action, re-select the tab or reconnect to re-arm normalization. |
