@@ -152,10 +152,10 @@ services:
       retries: 3
       start_period: 10s
 
-  # Self-hosted speech (STT/KWS/TTS). Backend-only: Caddy proxies the public
+  # Self-hosted speech (STT/interrupt/TTS). Backend-only: Caddy proxies the public
   # recognition, synthesis, and client-asset routes, and the seed reads the
   # management contract. Models are baked into the image, so the service never
-  # downloads at runtime. The volume holds configuration and keyword profiles
+  # downloads at runtime. The volume holds configuration and phrase profiles
   # only; no audio, transcripts, or TTS output is persisted.
   speech:
     build:
@@ -243,9 +243,9 @@ services:
       - REMOTE_DEV_IDLE_TIMEOUT_MINUTES=${REMOTE_DEV_IDLE_TIMEOUT_MINUTES:-30}
       - AUTH_URL=http://auth:${REMOTE_DEV_AUTH_PORT:-8082}
       # The app only needs the URL to know speech is configured and the
-      # allowlisted KWS profile to mint. The management token is seed-only.
+      # allowlisted phrase profile to mint. The management token is seed-only.
       - REMOTE_DEV_SPEECH_URL=${REMOTE_DEV_SPEECH_URL:-http://speech:8083}
-      - REMOTE_DEV_SPEECH_KWS_PROFILE=${REMOTE_DEV_SPEECH_KWS_PROFILE:-interrupt}
+      - REMOTE_DEV_SPEECH_INTERRUPT_PROFILE=${REMOTE_DEV_SPEECH_INTERRUPT_PROFILE:-interrupt}
       - TERM=xterm-256color
       - LANG=C.UTF-8
       - LOG_LEVEL=${REMOTE_DEV_LOG_LEVEL:-info}
@@ -301,7 +301,7 @@ services:
       - REMOTE_DEV_SPEECH_URL=${REMOTE_DEV_SPEECH_URL:-http://speech:8083}
       # Non-fatal here for down/status/logs; `up` generates or requires it.
       - REMOTE_DEV_SPEECH_API_TOKEN=${REMOTE_DEV_SPEECH_API_TOKEN:-}
-      - REMOTE_DEV_SPEECH_KWS_PROFILE=${REMOTE_DEV_SPEECH_KWS_PROFILE:-interrupt}
+      - REMOTE_DEV_SPEECH_INTERRUPT_PROFILE=${REMOTE_DEV_SPEECH_INTERRUPT_PROFILE:-interrupt}
       - LOG_LEVEL=${REMOTE_DEV_LOG_LEVEL:-info}
     networks:
       - backend

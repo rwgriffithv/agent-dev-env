@@ -133,12 +133,12 @@
     window.RemoteDev.sendDictation(text, navigator.language || 'en-US');
   }
 
-  function onKeyword() {
+  function onPhrase() {
     // The shared client stops playback and returns recognition to STT before
     // invoking this callback. Drop the remaining sentences so the reply does
     // not resume from the queue.
     clearSpeechQueue();
-    debugLog('keyword interrupt');
+    debugLog('phrase interrupt');
     if (typeof window.RemoteDev.showTerminalStatus === 'function') {
       window.RemoteDev.showTerminalStatus('Reading stopped.');
     }
@@ -152,14 +152,14 @@
     if (typeof body.dataset.csrf === 'string' && body.dataset.csrf) {
       headers['X-CSRF-Token'] = body.dataset.csrf;
     }
-    // The BFF owns the allowlisted keyword profile. Leaving kws.profile empty
+    // The BFF owns the allowlisted phrase profile. Leaving interrupt.profile empty
     // accepts the profile minted into the capability; a configured mismatch
-    // disables KWS with a notice in the shared client.
+    // disables interruption with a notice in the shared client.
     controller = speechClient.createSpeechController({
       capabilityUrl: '/api/speech/capability',
       capabilityHeaders: headers,
       stt: { enabled: true, onFinal: onFinal },
-      kws: { duringTts: true, onKeyword: onKeyword },
+      interrupt: { duringTts: true, onPhrase: onPhrase },
       tts: { enabled: true, interrupt: true },
       onNotice: showNotice
     });
@@ -349,7 +349,7 @@
       starting = false;
       status = result;
       debugLog('started speech=' + !!result.speech + ' stt=' + !!result.stt +
-        ' kws=' + !!result.kws + ' tts=' + !!result.tts + ' aec=' + !!result.aec);
+        ' interrupt=' + !!result.interrupt + ' tts=' + !!result.tts + ' aec=' + !!result.aec);
       if (!result.speech || (!result.stt && !result.tts)) {
         var reason = note;
         disableVoice();

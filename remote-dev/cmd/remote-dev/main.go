@@ -145,13 +145,13 @@ func runSeed() {
 		os.Exit(1)
 	}
 	if err := identity.SeedReconcile(seedCtx, client, identity.SeedConfig{
-		Username:         cfg.Username,
-		Password:         cfg.Password,
-		Name:             cfg.SeedName,
-		ClientID:         cfg.ClientID,
-		SpeechURL:        cfg.SpeechURL,
-		SpeechAPIToken:   cfg.SpeechAPIToken,
-		SpeechKWSProfile: cfg.SpeechKWSProfile,
+		Username:               cfg.Username,
+		Password:               cfg.Password,
+		Name:                   cfg.SeedName,
+		ClientID:               cfg.ClientID,
+		SpeechURL:              cfg.SpeechURL,
+		SpeechAPIToken:         cfg.SpeechAPIToken,
+		SpeechInterruptProfile: cfg.SpeechInterruptProfile,
 	}, logger); err != nil {
 		logger.Error("seed failed", "err", err)
 		os.Exit(1)

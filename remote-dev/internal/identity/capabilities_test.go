@@ -14,7 +14,7 @@ type fakeSpeech struct {
 	mu             sync.Mutex
 	token          string
 	contract       SpeechContract
-	profiles       map[string]SpeechProfile
+	profiles       map[string]SpeechPhraseProfile
 	contractStatus int
 	profileStatus  int
 }
@@ -31,9 +31,9 @@ func testSpeechContract() SpeechContract {
 				MaxMintsPerMinute: 120,
 			},
 			{
-				Name: "speech_kws", Description: "Stream KWS.", Audience: "speech",
+				Name: "speech_interrupt", Description: "Stream confirmed interrupt phrases.", Audience: "speech",
 				DefaultTTLSeconds: 600, MaxTTLSeconds: 3600,
-				ClaimSchema:       json.RawMessage(`{"required":["kws_profile","max_session_seconds"],"properties":{"kws_profile":{"type":"string"},"max_session_seconds":{"type":"integer","minimum":60,"maximum":3600}}}`),
+				ClaimSchema:       json.RawMessage(`{"required":["phrase_profile","max_session_seconds"],"properties":{"phrase_profile":{"type":"string"},"max_session_seconds":{"type":"integer","minimum":60,"maximum":3600}}}`),
 				MaxMintsPerMinute: 120,
 			},
 			{
@@ -51,7 +51,7 @@ func newFakeSpeechServer(t *testing.T) (*fakeSpeech, *httptest.Server) {
 	fake := &fakeSpeech{
 		token:    "speech-token",
 		contract: testSpeechContract(),
-		profiles: map[string]SpeechProfile{"interrupt": {ID: "interrupt", Enabled: true}},
+		profiles: map[string]SpeechPhraseProfile{"interrupt": {ID: "interrupt", Enabled: true}},
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /speech/api/v1/capability-contract", func(w http.ResponseWriter, r *http.Request) {
@@ -69,7 +69,7 @@ func newFakeSpeechServer(t *testing.T) (*fakeSpeech, *httptest.Server) {
 		}
 		writeJSON(w, http.StatusOK, contract)
 	})
-	mux.HandleFunc("GET /speech/api/v1/keyword-profiles/{id}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /speech/api/v1/phrase-profiles/{id}", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+fake.token {
 			writeError(w, http.StatusUnauthorized, "unauthorized")
 			return
@@ -95,13 +95,13 @@ func newFakeSpeechServer(t *testing.T) (*fakeSpeech, *httptest.Server) {
 
 func speechSeedConfig(authURL, speechURL string) SeedConfig {
 	return SeedConfig{
-		Username:         "dev@example.com",
-		Password:         "a-long-unique-password",
-		Name:             "Remote Dev",
-		ClientID:         "remote-dev",
-		SpeechURL:        speechURL,
-		SpeechAPIToken:   "speech-token",
-		SpeechKWSProfile: "interrupt",
+		Username:               "dev@example.com",
+		Password:               "a-long-unique-password",
+		Name:                   "Remote Dev",
+		ClientID:               "remote-dev",
+		SpeechURL:              speechURL,
+		SpeechAPIToken:         "speech-token",
+		SpeechInterruptProfile: "interrupt",
 	}
 }
 
@@ -232,10 +232,10 @@ func TestSeedRecoversFromMinterUpdateFailure(t *testing.T) {
 	}
 }
 
-func TestSeedFailsWhenSpeechProfileIsMissingOrDisabled(t *testing.T) {
+func TestSeedFailsWhenSpeechPhraseProfileIsMissingOrDisabled(t *testing.T) {
 	for name, mutate := range map[string]func(*fakeSpeech){
 		"missing":  func(f *fakeSpeech) { delete(f.profiles, "interrupt") },
-		"disabled": func(f *fakeSpeech) { f.profiles["interrupt"] = SpeechProfile{ID: "interrupt", Enabled: false} },
+		"disabled": func(f *fakeSpeech) { f.profiles["interrupt"] = SpeechPhraseProfile{ID: "interrupt", Enabled: false} },
 	} {
 		t.Run(name, func(t *testing.T) {
 			fakeSpeech, speechServer := newFakeSpeechServer(t)

@@ -41,8 +41,8 @@ func TestLoadServeDefaults(t *testing.T) {
 	if cfg.SpeechURL != DefaultSpeechURL {
 		t.Errorf("SpeechURL = %q, want %q", cfg.SpeechURL, DefaultSpeechURL)
 	}
-	if cfg.SpeechKWSProfile != DefaultSpeechKWSProfile {
-		t.Errorf("SpeechKWSProfile = %q, want %q", cfg.SpeechKWSProfile, DefaultSpeechKWSProfile)
+	if cfg.SpeechInterruptProfile != DefaultSpeechInterruptProfile {
+		t.Errorf("SpeechInterruptProfile = %q, want %q", cfg.SpeechInterruptProfile, DefaultSpeechInterruptProfile)
 	}
 }
 
@@ -62,7 +62,7 @@ func TestLoadServeRejectsBadInput(t *testing.T) {
 		{"short username", func(m map[string]string) { m["REMOTE_DEV_USERNAME"] = "ab" }},
 		{"bad auth url", func(m map[string]string) { m["AUTH_URL"] = "auth:8082" }},
 		{"bad speech url", func(m map[string]string) { m["REMOTE_DEV_SPEECH_URL"] = "speech:8083" }},
-		{"bad kws profile", func(m map[string]string) { m["REMOTE_DEV_SPEECH_KWS_PROFILE"] = "Bad Profile" }},
+		{"bad interrupt profile", func(m map[string]string) { m["REMOTE_DEV_SPEECH_INTERRUPT_PROFILE"] = "Bad Profile" }},
 		{"bad client id", func(m map[string]string) { m["REMOTE_DEV_AUTH_CLIENT_ID"] = "bad client" }},
 		{"bad port", func(m map[string]string) { m["REMOTE_DEV_PORT"] = "70000" }},
 		{"bad idle", func(m map[string]string) { m["REMOTE_DEV_IDLE_TIMEOUT_MINUTES"] = "0" }},
@@ -132,8 +132,8 @@ func TestLoadSeed(t *testing.T) {
 	if cfg.SpeechAPIToken != "speech-token" {
 		t.Errorf("SpeechAPIToken not loaded")
 	}
-	if cfg.SpeechURL != DefaultSpeechURL || cfg.SpeechKWSProfile != DefaultSpeechKWSProfile {
-		t.Errorf("speech defaults = %q/%q", cfg.SpeechURL, cfg.SpeechKWSProfile)
+	if cfg.SpeechURL != DefaultSpeechURL || cfg.SpeechInterruptProfile != DefaultSpeechInterruptProfile {
+		t.Errorf("speech defaults = %q/%q", cfg.SpeechURL, cfg.SpeechInterruptProfile)
 	}
 	if cfg.ClientID != DefaultClientID {
 		t.Errorf("ClientID = %q, want %q", cfg.ClientID, DefaultClientID)

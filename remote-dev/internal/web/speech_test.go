@@ -92,7 +92,7 @@ func newSpeechTestServer(t *testing.T) (*Server, *httptest.Server, *fakeSpeechAu
 	t.Cleanup(authServer.Close)
 	server, _, httpServer := newTestServerInstance(t, authServer.URL, 0, nil)
 	server.Config.SpeechURL = "http://speech:8083"
-	server.Config.SpeechKWSProfile = "interrupt"
+	server.Config.SpeechInterruptProfile = "interrupt"
 	return server, httpServer, auth
 }
 
@@ -134,17 +134,17 @@ func TestSpeechCapabilityMintsConfiguredPurposes(t *testing.T) {
 	if err := json.NewDecoder(response.Body).Decode(&payload); err != nil {
 		t.Fatalf("decode response: %v", err)
 	}
-	if len(payload.Modes) != 2 || payload.Modes[0] != "stt" || payload.Modes[1] != "kws" {
-		t.Fatalf("modes = %v, want [stt kws]", payload.Modes)
+	if len(payload.Modes) != 2 || payload.Modes[0] != "stt" || payload.Modes[1] != "interrupt" {
+		t.Fatalf("modes = %v, want [stt interrupt]", payload.Modes)
 	}
 	if payload.STT == nil || payload.STT.Token != "token-speech_stt" ||
 		payload.STT.MaxSessionSeconds != 600 || payload.STT.ExpiresAt <= 0 {
 		t.Fatalf("stt = %#v", payload.STT)
 	}
-	if payload.KWS == nil || payload.KWS.Token != "token-speech_kws" ||
-		payload.KWS.KeywordProfile != "interrupt" || payload.KWS.MaxSessionSeconds != 600 ||
-		payload.KWS.ExpiresAt <= 0 {
-		t.Fatalf("kws = %#v", payload.KWS)
+	if payload.Interrupt == nil || payload.Interrupt.Token != "token-speech_interrupt" ||
+		payload.Interrupt.PhraseProfile != "interrupt" || payload.Interrupt.MaxSessionSeconds != 600 ||
+		payload.Interrupt.ExpiresAt <= 0 {
+		t.Fatalf("interrupt = %#v", payload.Interrupt)
 	}
 	if payload.TTS == nil || payload.TTS.Token != "token-speech_tts" ||
 		payload.TTS.MaxChars != 1000 || payload.TTS.MaxRequests != 100 || payload.TTS.ExpiresAt <= 0 {
@@ -168,8 +168,8 @@ func TestSpeechCapabilityMintsConfiguredPurposes(t *testing.T) {
 	if got := byPurpose["speech_stt"].Claims["max_session_seconds"]; got != float64(600) {
 		t.Fatalf("stt claims = %#v", byPurpose["speech_stt"].Claims)
 	}
-	if got := byPurpose["speech_kws"].Claims["kws_profile"]; got != "interrupt" {
-		t.Fatalf("kws claims = %#v", byPurpose["speech_kws"].Claims)
+	if got := byPurpose["speech_interrupt"].Claims["phrase_profile"]; got != "interrupt" {
+		t.Fatalf("interrupt claims = %#v", byPurpose["speech_interrupt"].Claims)
 	}
 	if got := byPurpose["speech_tts"].Claims["max_chars"]; got != float64(1000) {
 		t.Fatalf("tts claims = %#v", byPurpose["speech_tts"].Claims)
@@ -179,9 +179,9 @@ func TestSpeechCapabilityMintsConfiguredPurposes(t *testing.T) {
 	}
 }
 
-func TestSpeechCapabilityOmitsKWSWithoutProfile(t *testing.T) {
+func TestSpeechCapabilityOmitsInterruptWithoutProfile(t *testing.T) {
 	server, httpServer, auth := newSpeechTestServer(t)
-	server.Config.SpeechKWSProfile = ""
+	server.Config.SpeechInterruptProfile = ""
 	access, csrf, csrfToken := tabCredentials(t, httpServer.URL)
 
 	response := postSpeechCapability(t, httpServer.URL, access, csrf, csrfToken)
@@ -197,15 +197,15 @@ func TestSpeechCapabilityOmitsKWSWithoutProfile(t *testing.T) {
 	if payload.STT == nil || payload.TTS == nil {
 		t.Fatalf("payload = %#v", payload)
 	}
-	if payload.KWS != nil {
-		t.Fatalf("kws = %#v, want nil", payload.KWS)
+	if payload.Interrupt != nil {
+		t.Fatalf("interrupt = %#v, want nil", payload.Interrupt)
 	}
 	if len(payload.Modes) != 1 || payload.Modes[0] != "stt" {
 		t.Fatalf("modes = %v, want [stt]", payload.Modes)
 	}
 	for _, request := range auth.recorded() {
-		if request.Purpose == "speech_kws" {
-			t.Fatal("kws was minted without a configured profile")
+		if request.Purpose == "speech_interrupt" {
+			t.Fatal("interrupt was minted without a configured profile")
 		}
 	}
 }
@@ -224,7 +224,7 @@ func TestSpeechCapabilityDisabledWithoutSpeechURL(t *testing.T) {
 	if err := json.NewDecoder(response.Body).Decode(&payload); err != nil {
 		t.Fatalf("decode response: %v", err)
 	}
-	if payload.Modes == nil || len(payload.Modes) != 0 || payload.STT != nil || payload.KWS != nil || payload.TTS != nil {
+	if payload.Modes == nil || len(payload.Modes) != 0 || payload.STT != nil || payload.Interrupt != nil || payload.TTS != nil {
 		t.Fatalf("payload = %#v", payload)
 	}
 	if requests := auth.recorded(); len(requests) != 0 {

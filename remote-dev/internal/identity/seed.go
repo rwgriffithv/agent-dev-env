@@ -18,10 +18,10 @@ type SeedConfig struct {
 
 	// Speech is configured when the deployment includes speech-server. The
 	// seed registers the speech-owned capability purposes and verifies the
-	// configured KWS profile; it never leaves the purposes to runtime drift.
-	SpeechURL        string
-	SpeechAPIToken   string
-	SpeechKWSProfile string
+	// configured interrupt phrase profile; it never leaves the purposes to runtime drift.
+	SpeechURL              string
+	SpeechAPIToken         string
+	SpeechInterruptProfile string
 }
 
 func clientDrift(existing ClientRecord, name, audience string) []string {
@@ -215,19 +215,19 @@ func seedSpeechCapabilities(
 		return fmt.Errorf("read speech capability contract: %w", err)
 	}
 
-	profileID := strings.TrimSpace(cfg.SpeechKWSProfile)
+	profileID := strings.TrimSpace(cfg.SpeechInterruptProfile)
 	if profileID == "" {
 		profileID = "interrupt"
 	}
-	profile, err := speech.keywordProfile(ctx, profileID)
+	profile, err := speech.phraseProfile(ctx, profileID)
 	if err != nil {
-		return fmt.Errorf("verify speech keyword profile: %w", err)
+		return fmt.Errorf("verify speech phrase profile: %w", err)
 	}
 	if profile == nil {
-		return fmt.Errorf("speech keyword profile %q does not exist; create it before seeding remote-dev", profileID)
+		return fmt.Errorf("speech phrase profile %q does not exist; create it before seeding remote-dev", profileID)
 	}
 	if !profile.Enabled {
-		return fmt.Errorf("speech keyword profile %q is disabled; enable it before seeding remote-dev", profileID)
+		return fmt.Errorf("speech phrase profile %q is disabled; enable it before seeding remote-dev", profileID)
 	}
 
 	created, updated := 0, 0

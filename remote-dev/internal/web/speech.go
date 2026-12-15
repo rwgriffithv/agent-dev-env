@@ -11,9 +11,9 @@ import (
 )
 
 const (
-	speechPurposeSTT = "speech_stt"
-	speechPurposeKWS = "speech_kws"
-	speechPurposeTTS = "speech_tts"
+	speechPurposeSTT       = "speech_stt"
+	speechPurposeInterrupt = "speech_interrupt"
+	speechPurposeTTS       = "speech_tts"
 
 	// Bounded claims for every minted capability. The speech service clamps
 	// these against its live settings, so the BFF never needs to read them.
@@ -29,10 +29,10 @@ type speechSTTCapability struct {
 	MaxSessionSeconds int    `json:"maxSessionSeconds"`
 }
 
-type speechKWSCapability struct {
+type speechInterruptCapability struct {
 	Token             string `json:"token"`
 	ExpiresAt         int64  `json:"expiresAt"`
-	KeywordProfile    string `json:"keywordProfile"`
+	PhraseProfile     string `json:"phraseProfile"`
 	MaxSessionSeconds int    `json:"maxSessionSeconds"`
 }
 
@@ -44,10 +44,10 @@ type speechTTSCapability struct {
 }
 
 type speechCapabilityResponse struct {
-	STT   *speechSTTCapability `json:"stt,omitempty"`
-	KWS   *speechKWSCapability `json:"kws,omitempty"`
-	TTS   *speechTTSCapability `json:"tts,omitempty"`
-	Modes []string             `json:"modes"`
+	STT       *speechSTTCapability       `json:"stt,omitempty"`
+	Interrupt *speechInterruptCapability `json:"interrupt,omitempty"`
+	TTS       *speechTTSCapability       `json:"tts,omitempty"`
+	Modes     []string                   `json:"modes"`
 }
 
 type speechMintTask struct {
@@ -78,7 +78,7 @@ func (s *Server) speechCapability(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	profile := strings.TrimSpace(s.Config.SpeechKWSProfile)
+	profile := strings.TrimSpace(s.Config.SpeechInterruptProfile)
 	tasks := []speechMintTask{
 		{
 			purpose: speechPurposeSTT,
@@ -87,9 +87,9 @@ func (s *Server) speechCapability(w http.ResponseWriter, r *http.Request) {
 	}
 	if profile != "" {
 		tasks = append(tasks, speechMintTask{
-			purpose: speechPurposeKWS,
+			purpose: speechPurposeInterrupt,
 			claims: map[string]any{
-				"kws_profile":         profile,
+				"phrase_profile":      profile,
 				"max_session_seconds": speechMaxSessionSeconds,
 			},
 		})
@@ -139,14 +139,14 @@ func (s *Server) speechCapability(w http.ResponseWriter, r *http.Request) {
 		}
 		response.Modes = append(response.Modes, "stt")
 	}
-	if kws := mintedByPurpose[speechPurposeKWS]; kws != nil {
-		response.KWS = &speechKWSCapability{
-			Token:             kws.Token,
-			ExpiresAt:         kws.ExpiresAt,
-			KeywordProfile:    profile,
+	if interrupt := mintedByPurpose[speechPurposeInterrupt]; interrupt != nil {
+		response.Interrupt = &speechInterruptCapability{
+			Token:             interrupt.Token,
+			ExpiresAt:         interrupt.ExpiresAt,
+			PhraseProfile:     profile,
 			MaxSessionSeconds: speechMaxSessionSeconds,
 		}
-		response.Modes = append(response.Modes, "kws")
+		response.Modes = append(response.Modes, "interrupt")
 	}
 	if tts := mintedByPurpose[speechPurposeTTS]; tts != nil {
 		response.TTS = &speechTTSCapability{

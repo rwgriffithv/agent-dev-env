@@ -158,8 +158,8 @@ type SpeechContract struct {
 	Purposes []SpeechPurpose `json:"purposes"`
 }
 
-// SpeechProfile is the subset of a speech keyword profile the seed verifies.
-type SpeechProfile struct {
+// SpeechPhraseProfile is the subset of a speech phrase profile the seed verifies.
+type SpeechPhraseProfile struct {
 	ID      string `json:"id"`
 	Enabled bool   `json:"enabled"`
 }
@@ -220,9 +220,9 @@ func (s *speechService) contract(ctx context.Context) (*SpeechContract, error) {
 	return &contract, nil
 }
 
-func (s *speechService) keywordProfile(ctx context.Context, id string) (*SpeechProfile, error) {
-	var profile SpeechProfile
-	status, err := s.get(ctx, "/speech/api/v1/keyword-profiles/"+url.PathEscape(id), &profile)
+func (s *speechService) phraseProfile(ctx context.Context, id string) (*SpeechPhraseProfile, error) {
+	var profile SpeechPhraseProfile
+	status, err := s.get(ctx, "/speech/api/v1/phrase-profiles/"+url.PathEscape(id), &profile)
 	if err != nil {
 		return nil, err
 	}
@@ -230,10 +230,10 @@ func (s *speechService) keywordProfile(ctx context.Context, id string) (*SpeechP
 		return nil, nil
 	}
 	if status != http.StatusOK {
-		return nil, fmt.Errorf("speech keyword profile %q: HTTP %d", id, status)
+		return nil, fmt.Errorf("speech phrase profile %q: HTTP %d", id, status)
 	}
 	if profile.ID != id {
-		return nil, fmt.Errorf("speech keyword profile %q: response id %q", id, profile.ID)
+		return nil, fmt.Errorf("speech phrase profile %q: response id %q", id, profile.ID)
 	}
 	return &profile, nil
 }

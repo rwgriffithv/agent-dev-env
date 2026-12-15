@@ -13,18 +13,18 @@ import (
 )
 
 const (
-	DefaultAuthURL          = "http://auth:8082"
-	DefaultClientID         = "remote-dev"
-	DefaultPort             = 8080
-	DefaultWorkdir          = "/workspaces/project"
-	DefaultTmuxSession      = "remote-dev"
-	DefaultIdleMinutes      = 30
-	DefaultLogLevel         = "info"
-	DefaultSpeechURL        = "http://speech:8083"
-	DefaultSpeechKWSProfile = "interrupt"
-	maxIdleMinutes          = 1440
-	maxPasswordLength       = 1024
-	minPasswordLength       = 8
+	DefaultAuthURL                = "http://auth:8082"
+	DefaultClientID               = "remote-dev"
+	DefaultPort                   = 8080
+	DefaultWorkdir                = "/workspaces/project"
+	DefaultTmuxSession            = "remote-dev"
+	DefaultIdleMinutes            = 30
+	DefaultLogLevel               = "info"
+	DefaultSpeechURL              = "http://speech:8083"
+	DefaultSpeechInterruptProfile = "interrupt"
+	maxIdleMinutes                = 1440
+	maxPasswordLength             = 1024
+	minPasswordLength             = 8
 )
 
 // Getenv mirrors os.Getenv so tests can inject a map-backed function.
@@ -47,18 +47,18 @@ type Config struct {
 
 	// Speech is the self-hosted speech service. The speech management token
 	// is seed-only; the long-running server never reads it.
-	SpeechURL        string
-	SpeechAPIToken   string
-	SpeechKWSProfile string
+	SpeechURL              string
+	SpeechAPIToken         string
+	SpeechInterruptProfile string
 }
 
 var (
 	// The auth service accepts these username characters; mirror its rule so
 	// a typo is caught before the seed job creates an unusable account.
-	usernamePattern    = regexp.MustCompile(`^[A-Za-z0-9._@+-]{3,254}$`)
-	labelPattern       = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
-	sessionPattern     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
-	keywordProfileName = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
+	usernamePattern   = regexp.MustCompile(`^[A-Za-z0-9._@+-]{3,254}$`)
+	labelPattern      = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
+	sessionPattern    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
+	phraseProfileName = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
 )
 
 func stringEnv(getenv Getenv, name, fallback string) string {
@@ -165,10 +165,10 @@ func validateSpeechURL(raw string) error {
 	return nil
 }
 
-func speechKWSProfile(getenv Getenv) (string, error) {
-	value := strings.TrimSpace(stringEnv(getenv, "REMOTE_DEV_SPEECH_KWS_PROFILE", DefaultSpeechKWSProfile))
-	if !keywordProfileName.MatchString(value) {
-		return "", fmt.Errorf("REMOTE_DEV_SPEECH_KWS_PROFILE must match %s", keywordProfileName)
+func speechInterruptProfile(getenv Getenv) (string, error) {
+	value := strings.TrimSpace(stringEnv(getenv, "REMOTE_DEV_SPEECH_INTERRUPT_PROFILE", DefaultSpeechInterruptProfile))
+	if !phraseProfileName.MatchString(value) {
+		return "", fmt.Errorf("REMOTE_DEV_SPEECH_INTERRUPT_PROFILE must match %s", phraseProfileName)
 	}
 	return value, nil
 }
@@ -244,19 +244,19 @@ func common(getenv Getenv) (Config, error) {
 	if err := validateSpeechURL(speechURL); err != nil {
 		return Config{}, err
 	}
-	profile, err := speechKWSProfile(getenv)
+	profile, err := speechInterruptProfile(getenv)
 	if err != nil {
 		return Config{}, err
 	}
 	return Config{
-		AuthURL:          strings.TrimSuffix(authURL, "/"),
-		Port:             port,
-		Workdir:          workdir,
-		TmuxSession:      tmuxSession,
-		IdleTimeout:      time.Duration(idleMinutes) * time.Minute,
-		LogLevel:         logLevel,
-		SpeechURL:        strings.TrimSuffix(speechURL, "/"),
-		SpeechKWSProfile: profile,
+		AuthURL:                strings.TrimSuffix(authURL, "/"),
+		Port:                   port,
+		Workdir:                workdir,
+		TmuxSession:            tmuxSession,
+		IdleTimeout:            time.Duration(idleMinutes) * time.Minute,
+		LogLevel:               logLevel,
+		SpeechURL:              strings.TrimSuffix(speechURL, "/"),
+		SpeechInterruptProfile: profile,
 	}, nil
 }
 

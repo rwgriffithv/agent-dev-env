@@ -30,7 +30,7 @@ function defaultStatus(overrides = {}) {
   return {
     started: true,
     stt: true,
-    kws: true,
+    interrupt: true,
     tts: true,
     speech: true,
     mode: 'stt',
@@ -224,7 +224,7 @@ test('click creates the shared controller with CSRF and wires final dictation', 
   assert.equal(config.capabilityUrl, '/api/speech/capability');
   assert.equal(config.capabilityHeaders['X-CSRF-Token'], 'csrf-token');
   assert.equal(config.stt.enabled, true);
-  assert.equal(config.kws.duringTts, true);
+  assert.equal(config.interrupt.duringTts, true);
   assert.equal(config.tts.enabled, true);
   assert.equal(config.tts.interrupt, true);
   assert.equal(typeof config.onNotice, 'function');
@@ -248,7 +248,7 @@ test('unsupported Opus disables all speech with a notice and no stream', async (
       return Promise.resolve(defaultStatus({
         started: false,
         stt: false,
-        kws: false,
+        interrupt: false,
         tts: false,
         speech: false,
         mode: null,
@@ -314,7 +314,7 @@ test('streamed text frames speak sequentially through the controller', async () 
   assert.equal(harness.spoken.length, 2);
 });
 
-test('keyword interrupt drops the remaining spoken queue', async () => {
+test('phrase interrupt drops the remaining spoken queue', async () => {
   const harness = createHarness();
   harness.toggle.click();
   await flush();
@@ -336,7 +336,7 @@ test('keyword interrupt drops the remaining spoken queue', async () => {
 
   const controller = harness.controller;
   assert.deepEqual(harness.spoken, ['First sentence.']);
-  controller.config.kws.onKeyword({ profile: 'interrupt', id: 'stop' });
+  controller.config.interrupt.onPhrase({ profile: 'interrupt', id: 'stop', phrase: 'stop' });
   controller.speaks[0].deferred.reject({ code: 'interrupted' });
   await flush();
 
