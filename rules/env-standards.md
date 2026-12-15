@@ -26,12 +26,13 @@ missing value that fails loudly over a placeholder that silently works.
 
 | File | Created/seeded by | Template | Generated on creation | Written later |
 |---|---|---|---|---|
-| `.env` | `web-deploy-env/scripts/bootstrap.sh` | `templates/.env.example` | `MEDIA_API_TOKEN`, `AUTH_API_TOKEN` | `DEPLOYMENT_NAME` by `deploy.sh` |
+| `.env` | `web-deploy-env/scripts/bootstrap.sh` | `templates/.env.example` | `MEDIA_API_TOKEN`, `AUTH_API_TOKEN`, `SPEECH_API_TOKEN` | `DEPLOYMENT_NAME` by `deploy.sh` |
 | `.env.app` | `web-deploy-env/scripts/bootstrap.sh` | `templates/.env.app.example` | — | Parent app keys appended by the operator or the parent app bootstrap |
 | `.env.seed` | `web-deploy-env/scripts/bootstrap.sh` | `templates/.env.seed.example` | — | Parent seed-only keys appended by the operator or the parent app bootstrap |
 | `.env.media` | `web-deploy-env/scripts/bootstrap.sh` | `templates/.env.media.example` | — (no signing secret; media verifies auth-issued capabilities) | — |
-| `.env.auth` | `web-deploy-env/scripts/bootstrap.sh` | `templates/.env.auth.example` | `AUTH_API_TOKEN` | — |
-| `.env.remote-dev` | `agent-dev-env/scripts/remote-dev.sh init` | `agent-dev-env/remote-dev/.env.remote-dev.example` | `REMOTE_DEV_AUTH_API_TOKEN` | `REMOTE_DEV_PROJECT_NAME` by `up` |
+| `.env.auth` | `web-deploy-env/scripts/bootstrap.sh` | `templates/.env.auth.example` | — | — |
+| `.env.speech` | `web-deploy-env/scripts/bootstrap.sh` | `templates/.env.speech.example` | — (the management token lives in `.env`) | — |
+| `.env.remote-dev` | `agent-dev-env/scripts/remote-dev.sh init` | `agent-dev-env/remote-dev/.env.remote-dev.example` | `REMOTE_DEV_AUTH_API_TOKEN`, `REMOTE_DEV_SPEECH_API_TOKEN` | `REMOTE_DEV_PROJECT_NAME` by `up` |
 
 `.env.app` is intentionally co-owned: the toolkit seeds the generic runtime
 template and the parent app documents its own keys in its `.env.example`; the

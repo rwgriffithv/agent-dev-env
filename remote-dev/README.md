@@ -152,11 +152,11 @@ not a safe path segment, it falls back to `/workspaces/project`. Set
 `REMOTE_DEV_WORKSPACE_NAME` to override.
 
 `init` creates missing files from the example and generates missing auth and
-speech secrets in the file, like `web-deploy-env` bootstrap. `up` also
-generates a missing `REMOTE_DEV_SPEECH_API_TOKEN` for stacks created before
-the speech service existed. An exported `REMOTE_DEV_AUTH_*` or
-`REMOTE_DEV_SPEECH_*` value is only a per-command override; it is not copied
-into the file and later stack commands do not depend on it.
+speech secrets in the file, like the `web-deploy-env` bootstrap. `up` reads
+both management tokens from the file and fails if either is missing or if an
+exported value differs; it never generates a token or starts a stack that does
+not match the file. For a stack created before the speech service existed, run
+`init` once to add the missing speech token.
 
 The env file path is fixed at the parent root: `<parent>/.env.remote-dev`.
 Stack commands do not accept a path override, so `init`, `up`, `status`,

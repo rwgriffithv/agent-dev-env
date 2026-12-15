@@ -416,18 +416,20 @@ cmd_init() {
     info "Then run: ./remote-dev.sh up"
 }
 
-# The speech management token is seed-only. Generate it on first `up` for
-# stacks created before speech existed; a shell export remains the explicit
-# per-command override.
-ensure_speech_token() {
-    if [[ -n "${REMOTE_DEV_SPEECH_API_TOKEN:-}" ]]; then
-        return 0
+# Management tokens are durable service secrets: the running stack must keep
+# the value stored in $ENV_FILE. `init` is the only generator, matching
+# bootstrap.sh for media/auth/speech. A shell export is not persisted and must
+# not silently start a stack that later commands cannot reproduce.
+require_file_secret() {
+    local key="$1" file_value shell_value
+    file_value="$(env_value "$ENV_FILE" "$key" || true)"
+    [[ -n "$file_value" ]] ||
+        fail "$key is missing from $ENV_FILE. Run ./remote-dev.sh init to generate missing secrets."
+    shell_value="${!key:-}"
+    if [[ -n "$shell_value" && "$shell_value" != "$file_value" ]]; then
+        fail "$key is exported and differs from $ENV_FILE. Unset it or edit the file; the running stack must match the file."
     fi
-    ensure_env_secret "$ENV_FILE" REMOTE_DEV_SPEECH_API_TOKEN
-    REMOTE_DEV_SPEECH_API_TOKEN="$(env_value "$ENV_FILE" REMOTE_DEV_SPEECH_API_TOKEN || true)"
-    [[ -n "$REMOTE_DEV_SPEECH_API_TOKEN" ]] ||
-        fail "REMOTE_DEV_SPEECH_API_TOKEN is missing from $ENV_FILE."
-    export REMOTE_DEV_SPEECH_API_TOKEN
+    export "$key=$file_value"
 }
 
 cmd_up() {
@@ -440,8 +442,9 @@ cmd_up() {
     validate_speech_data_dir
     require_docker
     require_compose
+    require_file_secret REMOTE_DEV_AUTH_API_TOKEN
+    require_file_secret REMOTE_DEV_SPEECH_API_TOKEN
     ensure_base_image
-    ensure_speech_token
     ensure_dirs
     warn_uid_mismatch
     persist_project_name
