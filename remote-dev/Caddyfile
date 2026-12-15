@@ -68,11 +68,10 @@ http://{$REMOTE_DEV_DOMAIN} {
 		}
 	}
 
-	@static path /static/*
-	# Asset URLs carry a content hash (?v=...), so they can be cached
-	# indefinitely; a rebuild changes the URLs and busts browser and edge caches.
-	header @static Cache-Control "public, max-age=31536000, immutable"
-
+	# Static cache headers are owned by the app: it serves immutable only when
+	# the URL carries the current content version, and no-store on a failed
+	# asset. Caddy must not force a cache policy on 404s.
+	#
 	# HSTS is safe because Cloudflare serves the HTTPS response; Caddy only
 	# sees HTTP from the tunnel. No inline script is allowed.
 	#

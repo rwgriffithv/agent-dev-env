@@ -383,6 +383,9 @@
         return;
       }
       var reason = note;
+      if (!reason && error && typeof error.message === 'string') {
+        reason = error.message;
+      }
       disableVoice();
       if (interactive) {
         showNotice({ code: code || 'speech_unavailable', message: reason || 'Speech could not start.' });

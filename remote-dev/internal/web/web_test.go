@@ -600,6 +600,9 @@ func TestTerminalVoiceUi(t *testing.T) {
 	if textIndex == -1 || voiceIndex == -1 || textIndex > voiceIndex {
 		t.Fatal("voice-text.js must load before voice.js")
 	}
+	if !strings.Contains(page, "/speech/client/v1/speech-client.js?v="+assetVersion()) {
+		t.Fatal("shared speech client must load with the asset version")
+	}
 	clipboardIndex := strings.Index(page, "/static/clipboard.js")
 	appIndex := strings.Index(page, "/static/app.js")
 	mobileIndex := strings.Index(page, "/static/mobile.js")
@@ -662,6 +665,45 @@ func TestTerminalAssetsAreVersioned(t *testing.T) {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("terminal.html missing versioned asset %q", want)
 		}
+	}
+}
+
+func TestStaticAssetCacheControl(t *testing.T) {
+	server, _ := newTestServer(t)
+	for _, testCase := range []struct {
+		name string
+		path string
+		want string
+	}{
+		{"current version", "/static/app.js?v=" + assetVersion(), "public, max-age=31536000, immutable"},
+		{"no version", "/static/app.js", "public, no-cache"},
+		{"stale version", "/static/app.js?v=stale", "public, no-cache"},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			response, err := http.Get(server.URL + testCase.path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer response.Body.Close()
+			if response.StatusCode != http.StatusOK {
+				t.Fatalf("status = %d", response.StatusCode)
+			}
+			if got := response.Header.Get("Cache-Control"); got != testCase.want {
+				t.Fatalf("Cache-Control = %q, want %q", got, testCase.want)
+			}
+		})
+	}
+
+	response, err := http.Get(server.URL + "/static/missing.js?v=" + assetVersion())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusNotFound {
+		t.Fatalf("missing asset status = %d", response.StatusCode)
+	}
+	if got := response.Header.Get("Cache-Control"); got != "no-store" {
+		t.Fatalf("missing asset Cache-Control = %q, want no-store", got)
 	}
 }
 

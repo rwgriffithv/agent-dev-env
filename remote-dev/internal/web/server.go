@@ -177,7 +177,11 @@ func (s *Server) Handler() http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		s.static.ServeHTTP(w, r)
+		cacheControl := "public, no-cache"
+		if r.URL.Query().Get("v") == assetVersion() {
+			cacheControl = "public, max-age=31536000, immutable"
+		}
+		s.static.ServeHTTP(&staticCacheWriter{ResponseWriter: w, cacheControl: cacheControl}, r)
 	})))
 	return s.middleware(mux)
 }
@@ -245,6 +249,39 @@ func (r *statusRecorder) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 		return nil, nil, fmt.Errorf("hijacking not supported")
 	}
 	return hijacker.Hijack()
+}
+
+// staticCacheWriter applies the cache policy from the version query only to a
+// successful response. Missing or failed assets must never inherit immutable
+// caching, or a transient 404 could be pinned in browsers and at the edge.
+type staticCacheWriter struct {
+	http.ResponseWriter
+	cacheControl string
+	wroteHeader  bool
+}
+
+func (w *staticCacheWriter) WriteHeader(status int) {
+	if w.wroteHeader {
+		return
+	}
+	w.wroteHeader = true
+	if status >= http.StatusBadRequest {
+		w.Header().Set("Cache-Control", "no-store")
+	} else {
+		w.Header().Set("Cache-Control", w.cacheControl)
+	}
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w *staticCacheWriter) Write(data []byte) (int, error) {
+	if !w.wroteHeader {
+		w.WriteHeader(http.StatusOK)
+	}
+	return w.ResponseWriter.Write(data)
+}
+
+func (w *staticCacheWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
 }
 
 func setSecurityHeaders(w http.ResponseWriter) {

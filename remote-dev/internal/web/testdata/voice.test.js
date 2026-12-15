@@ -268,7 +268,27 @@ test('unsupported Opus disables all speech with a notice and no stream', async (
   assert.equal(harness.controller.stopCount, 1);
 });
 
-test('start failure keeps Voice off and reports a notice', async () => {
+test('start failure keeps Voice off and reports the client reason', async () => {
+  const harness = createHarness({
+    start() {
+      return Promise.reject({
+        code: 'capability_unavailable',
+        message: 'Speech capabilities could not be fetched.'
+      });
+    }
+  });
+
+  harness.toggle.click();
+  await flush();
+
+  assert.equal(harness.toggle.attrs['aria-pressed'], 'false');
+  assert.equal(harness.storage.get('rd-voice'), '0');
+  assert.ok(harness.statuses.some((entry) =>
+    entry.isError && entry.message === 'Speech capabilities could not be fetched.'));
+  assert.equal(harness.eventSources.length, 0);
+});
+
+test('start failure without a client reason reports the generic notice', async () => {
   const harness = createHarness({
     start() {
       return Promise.reject({ code: 'capability_unavailable' });
@@ -394,8 +414,8 @@ test('saved preference starts speech on load', async () => {
 test('no browser speech APIs remain in the voice path or template', () => {
   assert.doesNotMatch(voiceSource, /SpeechRecognition|speechSynthesis|SpeechSynthesisUtterance/);
   assert.doesNotMatch(templateSource, /SpeechRecognition|speechSynthesis/);
-  const clientIndex = templateSource.indexOf('/speech/client/v1/speech-client.js');
+  const clientIndex = templateSource.indexOf('/speech/client/v1/speech-client.js?v=');
   const voiceIndex = templateSource.indexOf('/static/voice.js');
-  assert.ok(clientIndex !== -1, 'template must load the shared speech client');
+  assert.ok(clientIndex !== -1, 'template must load the shared speech client with the asset version');
   assert.ok(voiceIndex > clientIndex, 'shared client must load before voice.js');
 });
