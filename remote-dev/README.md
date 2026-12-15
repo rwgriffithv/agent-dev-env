@@ -936,8 +936,9 @@ In **Chrome on desktop**, verify:
      management token. Confirm `/speech/client/v1/speech-client.js` and
      `capture-worklet.js` load with a JavaScript MIME type and immutable cache
      headers.
-   - During reading, say a configured phrase (`stop` or `cancel` by default). Playback
-     must stop, queued sentences must not resume, and dictation must return.
+   - During reading, say a configured phrase (`stop` or `cancel` by default).
+     Playback must stop, queued sentences must not resume, and dictation must
+     return.
    - With speakers, confirm the app's own TTS does not interrupt itself. If
      echo cancellation is unavailable, confirm the AEC notice, that reading
      continues, and that interruption is off (half-duplex dictation).

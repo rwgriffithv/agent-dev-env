@@ -161,10 +161,10 @@ spacing, boundary, cap composition, submit words, `return`, punctuation,
 normalization, and the absent removed symbols. `node --test
 internal/web/testdata/voice.test.js` covers controller construction, CSRF
 headers, raw-text handoff, Opus-unsupported disable, streamed sentence
-serialization, phrase interrupt queue clearing, takeover, visibility
+serialization, phrase-interrupt queue clearing, takeover, visibility
 background/foreground, and the absence of browser speech APIs.
 `web-deploy-env/speech-server/clientassets/speech-client.test.js` covers the
-Opus-only controller, capability validation, synthesis framing, phrase
-interrupt without text filtering, and start/stop lifecycle. Live AEC,
+Opus-only controller, capability validation, synthesis framing, phrase-interrupt
+without text filtering, and start/stop lifecycle. Live AEC,
 WebCodecs audio, the TUI composer, and browser behavior remain host-verified;
 the repository has no browser audio fixture.
