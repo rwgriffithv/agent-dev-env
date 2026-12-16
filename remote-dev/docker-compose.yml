@@ -297,7 +297,6 @@ services:
       # before the password is set. `validate_required` gates `up`, and
       # LoadSeed rejects an empty password with its own message.
       - REMOTE_DEV_PASSWORD=${REMOTE_DEV_PASSWORD:-}
-      - REMOTE_DEV_SEED_NAME=${REMOTE_DEV_SEED_NAME:-}
       - REMOTE_DEV_SPEECH_URL=${REMOTE_DEV_SPEECH_URL:-http://speech:8083}
       # Non-fatal here for down/status/logs; `up` generates or requires it.
       - REMOTE_DEV_SPEECH_API_TOKEN=${REMOTE_DEV_SPEECH_API_TOKEN:-}

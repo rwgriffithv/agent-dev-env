@@ -126,9 +126,6 @@ func TestLoadSeed(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadSeed: %v", err)
 	}
-	if cfg.SeedName != "dev@example.com" {
-		t.Errorf("SeedName = %q", cfg.SeedName)
-	}
 	if cfg.SpeechAPIToken != "speech-token" {
 		t.Errorf("SpeechAPIToken not loaded")
 	}

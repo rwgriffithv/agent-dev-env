@@ -147,7 +147,7 @@ func runSeed() {
 	if err := identity.SeedReconcile(seedCtx, client, identity.SeedConfig{
 		Username:               cfg.Username,
 		Password:               cfg.Password,
-		Name:                   cfg.SeedName,
+		Name:                   cfg.Username,
 		ClientID:               cfg.ClientID,
 		SpeechURL:              cfg.SpeechURL,
 		SpeechAPIToken:         cfg.SpeechAPIToken,

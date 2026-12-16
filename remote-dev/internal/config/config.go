@@ -35,7 +35,6 @@ type Config struct {
 	Domain       string
 	Username     string
 	Password     string
-	SeedName     string
 	AuthURL      string
 	AuthAPIToken string
 	ClientID     string
@@ -312,10 +311,6 @@ func LoadSeed(getenv Getenv) (Config, error) {
 	cfg.SpeechAPIToken = strings.TrimSpace(getenv("REMOTE_DEV_SPEECH_API_TOKEN"))
 	if cfg.SpeechAPIToken == "" {
 		return Config{}, fmt.Errorf("REMOTE_DEV_SPEECH_API_TOKEN is required for seeding")
-	}
-	cfg.SeedName = strings.TrimSpace(stringEnv(getenv, "REMOTE_DEV_SEED_NAME", cfg.Username))
-	if len(cfg.SeedName) > 128 {
-		return Config{}, fmt.Errorf("REMOTE_DEV_SEED_NAME must be at most 128 characters")
 	}
 	return cfg, nil
 }
