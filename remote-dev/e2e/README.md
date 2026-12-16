@@ -20,14 +20,20 @@ errors for the fixture only.
 
 Covered:
 
-- signed-out redirect, login, terminal shell, versioned assets, logout;
-- Clear-first keybar order and Buffer-mode clearing through the shared handler;
+- signed-out redirect, generic login page/title/content, login, terminal shell,
+  versioned assets, logout;
+- Clear-first keybar order, absent tmux key, Voice top-left header placement,
+  and Buffer-mode clearing through the shared handler;
+- mobile touch key-bar focus preservation, keyboard-key toggle, keyboard
+  activation refocus, paste prompt fallback, and key-bar startup/visibility
+  refit;
 - missing-CSRF and unauthenticated capability rejection;
 - successful capability shape, `Cache-Control: no-store`, absence of a
   `speech_phrases` capability, and absence of the management token or session
   credential.
 
-Not covered here: live audio, microphone/AEC, WSS transport, visual layout and
-responsiveness, pointer actionability under the fixture overlay, and the real
-tunnel. Those remain manual checks against the deployed stack. The Go
-`httptest` suite remains the authority for the forged/missing-Origin matrix.
+Not covered here: live audio, microphone/AEC, WSS transport, real-device
+Android soft-keyboard behavior and full visual layout, pointer actionability
+under the fixture overlay, and the real tunnel. Those remain manual checks
+against the deployed stack. The Go `httptest` suite remains the authority for
+the forged/missing-Origin matrix.

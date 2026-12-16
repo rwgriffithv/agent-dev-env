@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { signIn } from "./fixtures";
 
 test("login and terminal pages load their versioned assets", async ({ page }) => {
@@ -43,6 +43,8 @@ test("the keybar Clear button is first and clears Buffer mode", async ({ page })
   );
   expect(labels.indexOf("Ctrl")).toBeGreaterThan(0);
   expect(labels.indexOf("Alt")).toBeGreaterThan(0);
+  expect(labels).not.toContain("tmux");
+  await expect(page.locator('#keybar [data-key="tmux"]')).toHaveCount(0);
 
   await page.locator("#buffer-toggle").click();
   await expect(page.locator("#buffer-toggle")).toHaveAttribute("aria-pressed", "true");
@@ -63,4 +65,199 @@ test("the keybar Clear button is first and clears Buffer mode", async ({ page })
   await expect(page.locator("#buffer-view")).toHaveText("");
   await expect(page.locator("#buffer-count")).toHaveText("0/8000");
   await expect(page.locator("#buffer-toggle")).toHaveAttribute("aria-pressed", "true");
+});
+
+test("the Voice toggle lives in the top-left header cluster", async ({ page }) => {
+  await signIn(page);
+  await expect(page.locator(".topbar-start > #voice-toggle")).toHaveCount(1);
+  await expect(page.locator(".topbar-start > .brand + #voice-toggle")).toHaveCount(1);
+  await expect(page.locator(".topbar-actions #voice-toggle")).toHaveCount(0);
+});
+
+test.describe("mobile key bar", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  const measureLayout = (page: Page) =>
+    page.evaluate(() => {
+      const remote = (window as unknown as {
+        RemoteDev: { term: { rows: number; cols: number } };
+      }).RemoteDev;
+      const wrap = document.getElementById("terminal-wrap")!.getBoundingClientRect();
+      const bar = document.getElementById("keybar")!.getBoundingClientRect();
+      const screen = document.querySelector("#terminal .xterm-screen")!.getBoundingClientRect();
+      return {
+        rows: remote.term.rows,
+        cols: remote.term.cols,
+        wrapHeight: wrap.height,
+        barHeight: bar.height,
+        screenHeight: screen.height,
+      };
+    });
+
+  test("touch key-bar taps preserve focus and the keyboard key toggles it", async ({ page }) => {
+    await signIn(page);
+    await expect(page.locator("#keybar")).toBeVisible();
+    // Wait for the fixture's terminal-start failure so the initial connect
+    // handler's focus call has finished before measuring focus behavior.
+    await expect(page.locator("#overlay-text")).toContainText("terminal could not be started");
+    const textarea = page.locator(".xterm-helper-textarea");
+    await page.evaluate(() => {
+      const remote = (window as unknown as {
+        RemoteDev: {
+          term: { textarea: HTMLTextAreaElement };
+          sendKey: (payload: string) => void;
+          sentKeyPayloads?: string[];
+        };
+      }).RemoteDev;
+      remote.term.textarea.blur();
+      remote.sentKeyPayloads = [];
+      remote.sendKey = (payload: string) => {
+        remote.sentKeyPayloads?.push(payload);
+      };
+    });
+    await expect(textarea).not.toBeFocused();
+
+    await page.locator('#keybar [data-key="esc"]').tap();
+    await expect(textarea).not.toBeFocused();
+    expect(
+      await page.evaluate(
+        () =>
+          (window as unknown as { RemoteDev: { sentKeyPayloads?: string[] } }).RemoteDev
+            .sentKeyPayloads,
+      ),
+    ).toEqual(["\u001b"]);
+
+    await textarea.focus();
+    await expect(textarea).toBeFocused();
+    await page.locator('#keybar [data-key="tab"]').tap();
+    await expect(textarea).toBeFocused();
+    expect(
+      await page.evaluate(
+        () =>
+          (window as unknown as { RemoteDev: { sentKeyPayloads?: string[] } }).RemoteDev
+            .sentKeyPayloads,
+      ),
+    ).toEqual(["\u001b", "\t"]);
+
+    await page.locator('#keybar [data-action="keyboard"]').tap();
+    await expect(textarea).not.toBeFocused();
+    await page.locator('#keybar [data-action="keyboard"]').tap();
+    await expect(textarea).toBeFocused();
+  });
+
+  test("keyboard activation of a key-bar key refocuses the terminal", async ({ page }) => {
+    await signIn(page);
+    await expect(page.locator("#overlay-text")).toContainText("terminal could not be started");
+    const textarea = page.locator(".xterm-helper-textarea");
+    await page.evaluate(() => {
+      const remote = (window as unknown as {
+        RemoteDev: {
+          term: { textarea: HTMLTextAreaElement };
+          sendKey: (payload: string) => void;
+          sentKeyPayloads?: string[];
+        };
+      }).RemoteDev;
+      remote.term.textarea.blur();
+      remote.sentKeyPayloads = [];
+      remote.sendKey = (payload: string) => {
+        remote.sentKeyPayloads?.push(payload);
+      };
+    });
+    const esc = page.locator('#keybar [data-key="esc"]');
+    await esc.focus();
+    await expect(esc).toBeFocused();
+    await expect(textarea).not.toBeFocused();
+
+    await page.keyboard.press("Enter");
+    await expect(textarea).toBeFocused();
+    expect(
+      await page.evaluate(
+        () =>
+          (window as unknown as { RemoteDev: { sentKeyPayloads?: string[] } }).RemoteDev
+            .sentKeyPayloads,
+      ),
+    ).toEqual(["\u001b"]);
+  });
+
+  test("the paste prompt fallback focuses the terminal on touch", async ({ page }) => {
+    await signIn(page);
+    await expect(page.locator("#overlay-text")).toContainText("terminal could not be started");
+    const textarea = page.locator(".xterm-helper-textarea");
+    await page.evaluate(() => {
+      const remote = (window as unknown as {
+        RemoteDev: {
+          term: { textarea: HTMLTextAreaElement };
+          pasteText?: (text: string) => void;
+          pastedText?: string[];
+        };
+      }).RemoteDev;
+      remote.term.textarea.blur();
+      remote.pastedText = [];
+      remote.pasteText = (text: string) => {
+        remote.pastedText?.push(text);
+      };
+      Object.defineProperty(navigator, "clipboard", {
+        value: undefined,
+        configurable: true,
+      });
+      window.prompt = () => "pasted";
+    });
+    await expect(textarea).not.toBeFocused();
+
+    await page.locator('#keybar [data-action="paste"]').tap();
+    await expect(textarea).toBeFocused();
+    expect(
+      await page.evaluate(
+        () =>
+          (window as unknown as { RemoteDev: { pastedText?: string[] } }).RemoteDev
+            .pastedText,
+      ),
+    ).toEqual(["pasted"]);
+  });
+
+  test("a stored hidden key-bar preference refits on startup", async ({ page }) => {
+    await page.addInitScript(() => {
+      window.localStorage.setItem("rd-keybar", "hidden");
+    });
+    await signIn(page);
+    const toggle = page.getByRole("button", { name: "Toggle key bar" });
+    const keybar = page.locator("#keybar");
+    await expect(keybar).toBeHidden();
+    const hidden = await measureLayout(page);
+    expect(hidden.barHeight).toBe(0);
+    expect(hidden.screenHeight).toBeLessThanOrEqual(hidden.wrapHeight);
+
+    await toggle.tap();
+    await expect(keybar).toBeVisible();
+    const shown = await measureLayout(page);
+    expect(shown.rows).toBeLessThan(hidden.rows);
+    expect(shown.screenHeight).toBeLessThan(hidden.screenHeight);
+    expect(shown.screenHeight).toBeLessThanOrEqual(shown.wrapHeight);
+  });
+
+  test("toggling the key bar refits the terminal", async ({ page }) => {
+    await signIn(page);
+    const toggle = page.getByRole("button", { name: "Toggle key bar" });
+    const keybar = page.locator("#keybar");
+    await expect(keybar).toBeVisible();
+    const measure = () => measureLayout(page);
+
+    const shown = await measure();
+    expect(shown.barHeight).toBeGreaterThan(0);
+    expect(shown.screenHeight).toBeLessThanOrEqual(shown.wrapHeight);
+
+    await toggle.tap();
+    await expect(keybar).toBeHidden();
+    const hidden = await measure();
+    expect(hidden.barHeight).toBe(0);
+    expect(hidden.rows).toBeGreaterThan(shown.rows);
+    expect(hidden.screenHeight).toBeGreaterThan(shown.screenHeight);
+    expect(hidden.screenHeight).toBeLessThanOrEqual(hidden.wrapHeight);
+
+    await toggle.tap();
+    await expect(keybar).toBeVisible();
+    const restored = await measure();
+    expect(restored.rows).toBe(shown.rows);
+    expect(restored.screenHeight).toBe(shown.screenHeight);
+  });
 });

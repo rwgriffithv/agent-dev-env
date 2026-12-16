@@ -13,10 +13,15 @@
       data-csrf="{{.CSRF}}"
       data-session="{{.SessionName}}">
   <header class="topbar">
-    <div class="brand" aria-label="Remote Dev">
-      <span id="status-dot" class="status-dot" aria-hidden="true"></span>
-      <span class="brand-title">Remote Dev</span>
-      <span id="status-text" class="visually-hidden" role="status" aria-live="polite"></span>
+    <div class="topbar-start">
+      <div class="brand" aria-label="Remote Dev">
+        <span id="status-dot" class="status-dot" aria-hidden="true"></span>
+        <span class="brand-title">Remote Dev</span>
+        <span id="status-text" class="visually-hidden" role="status" aria-live="polite"></span>
+      </div>
+      <button id="voice-toggle" type="button" class="icon-button" hidden
+              aria-label="Voice" aria-pressed="false"
+              title="Dictate into the terminal and read OpenCode replies">Voice</button>
     </div>
     <div class="topbar-actions">
       <button id="tabs-toggle" type="button" class="icon-button"
@@ -28,9 +33,6 @@
               title="Collect typed and dictated text in a buffer">Buffer</button>
       <button id="copy-selection" type="button" class="icon-button desktop-only"
               aria-label="Copy selected text" hidden>Copy</button>
-      <button id="voice-toggle" type="button" class="icon-button" hidden
-              aria-label="Voice" aria-pressed="false"
-              title="Dictate into the terminal and read OpenCode replies">Voice</button>
       <button id="keybar-toggle" type="button" class="icon-button"
               aria-label="Toggle key bar" aria-pressed="true">Keys</button>
       <button id="reset-session" type="button" class="icon-button"
@@ -88,7 +90,6 @@
     <button type="button" class="key" data-action="alt" aria-pressed="false">Alt</button>
     <button type="button" class="key" data-key="ctrl-c">^C</button>
     <button type="button" class="key" data-key="ctrl-d">^D</button>
-    <button type="button" class="key" data-key="tmux">tmux</button>
     <button type="button" class="key" data-action="paste">Paste</button>
     <button type="button" class="key" data-action="copy">Copy</button>
     <button type="button" class="key" data-action="keyboard">⌨</button>

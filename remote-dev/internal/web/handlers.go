@@ -133,7 +133,7 @@ func (s *Server) loginSubmit(w http.ResponseWriter, r *http.Request) {
 			s.renderLoginError(w, r, http.StatusForbidden, "This account is not available.")
 		case errors.As(err, &apiErr) && apiErr.Code == "invalid_client":
 			s.Logger.Error("login rejected", "reason", "invalid_client", "client", ClientIP(r))
-			s.renderLoginError(w, r, http.StatusUnauthorized, "Sign-in is not configured for remote-dev.")
+			s.renderLoginError(w, r, http.StatusUnauthorized, "Sign-in is not configured.")
 		case errors.As(err, &apiErr) && apiErr.Status == http.StatusUnauthorized:
 			s.Logger.Warn("login rejected", "reason", "invalid_credentials", "client", ClientIP(r))
 			s.waitLoginFailure(r.Context(), started)

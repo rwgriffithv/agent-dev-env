@@ -1643,6 +1643,7 @@
 
   window.RemoteDev = window.RemoteDev || {};
   window.RemoteDev.term = term;
+  window.RemoteDev.refitTerminal = fitIfDimensionsChanged;
   window.RemoteDev.sendRaw = sendRaw;
   window.RemoteDev.sendInput = sendInput;
   window.RemoteDev.sendKey = sendKey;

@@ -4,8 +4,13 @@ import { signIn } from "./fixtures";
 test("signed-out root redirects to the login page", async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveURL(/\/login$/);
-  await expect(page.getByRole("heading", { name: "Remote Dev" })).toBeVisible();
+  await expect(page).toHaveTitle("Sign in");
   await expect(page.locator("#username")).toBeVisible();
+  await expect(page.locator("#password")).toBeVisible();
+  await expect(page.locator("h1")).toHaveCount(0);
+  await expect(page.locator("body")).not.toContainText(
+    /remote dev|remote-dev|workspace|terminal|shell/i,
+  );
 });
 
 test("login reaches the terminal shell and logout returns to login", async ({ page }) => {
@@ -21,8 +26,10 @@ test("login reaches the terminal shell and logout returns to login", async ({ pa
 
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page).toHaveURL(/\/login$/);
+  await expect(page).toHaveTitle("Sign in");
   await page.goto("/");
   await expect(page).toHaveURL(/\/login$/);
+  await expect(page).toHaveTitle("Sign in");
 });
 
 test("a wrong password stays on the login page", async ({ page }) => {

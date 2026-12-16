@@ -491,6 +491,7 @@ func TestLoginErrorMapping(t *testing.T) {
 		{"wrong-password", http.StatusUnauthorized, "Invalid username or password"},
 		{"rate-limit", http.StatusTooManyRequests, "Too many attempts"},
 		{"banned", http.StatusForbidden, "not available"},
+		{"unknown-client", http.StatusUnauthorized, "Sign-in is not configured."},
 	}
 	for _, testCase := range cases {
 		response := postLogin(t, server.URL, testCase.password)
@@ -501,6 +502,12 @@ func TestLoginErrorMapping(t *testing.T) {
 		}
 		if !strings.Contains(string(body), testCase.contains) {
 			t.Errorf("password %q: body does not contain %q", testCase.password, testCase.contains)
+		}
+		lower := strings.ToLower(string(body))
+		for _, forbidden := range []string{"remote dev", "remote-dev", "workspace"} {
+			if strings.Contains(lower, forbidden) {
+				t.Errorf("password %q: login error body reveals %q", testCase.password, forbidden)
+			}
 		}
 	}
 }
@@ -576,6 +583,40 @@ func TestLoginPageReferrerPolicy(t *testing.T) {
 	}
 }
 
+func TestLoginPageIsGeneric(t *testing.T) {
+	server, _ := newTestServer(t)
+	response, err := http.Get(server.URL + "/login")
+	if err != nil {
+		t.Fatalf("GET /login: %v", err)
+	}
+	body, err := io.ReadAll(response.Body)
+	_ = response.Body.Close()
+	if err != nil {
+		t.Fatalf("read login page: %v", err)
+	}
+	page := string(body)
+	if !strings.Contains(page, "<title>Sign in</title>") {
+		t.Fatal("login page must use a neutral Sign in document title")
+	}
+	if !strings.Contains(page, `aria-label="Sign in"`) {
+		t.Fatal("login card must have a generic accessible label")
+	}
+	if strings.Contains(strings.ToLower(page), "<h1") {
+		t.Fatal("login page must not render a visible heading/title")
+	}
+	lower := strings.ToLower(page)
+	for _, forbidden := range []string{"remote dev", "remote-dev", "workspace", "terminal", "shell"} {
+		if strings.Contains(lower, forbidden) {
+			t.Errorf("login page reveals %q", forbidden)
+		}
+	}
+	for _, field := range []string{`for="username"`, `for="password"`, `/static/app.css?v=`} {
+		if !strings.Contains(page, field) {
+			t.Errorf("login page is missing %s", field)
+		}
+	}
+}
+
 func TestTerminalVoiceUi(t *testing.T) {
 	templates, err := template.ParseFS(templateFS, "templates/*.html")
 	if err != nil {
@@ -594,6 +635,31 @@ func TestTerminalVoiceUi(t *testing.T) {
 	}
 	if !strings.Contains(page, `aria-label="Voice"`) {
 		t.Fatal("voice toggle has no accessible label")
+	}
+	topbarStart := strings.Index(page, `<div class="topbar-start">`)
+	brandIndex := strings.Index(page, `<div class="brand"`)
+	voiceToggleIndex := strings.Index(page, `id="voice-toggle"`)
+	actionsIndex := strings.Index(page, `<div class="topbar-actions">`)
+	if topbarStart == -1 || brandIndex == -1 || voiceToggleIndex == -1 || actionsIndex == -1 ||
+		topbarStart > brandIndex || brandIndex > voiceToggleIndex || voiceToggleIndex > actionsIndex {
+		t.Fatal("voice toggle must follow the brand/status group in the top-left cluster")
+	}
+	actionsEnd := strings.Index(page, "</header>")
+	if actionsEnd == -1 || actionsIndex > actionsEnd ||
+		strings.Contains(page[actionsIndex:actionsEnd], `id="voice-toggle"`) {
+		t.Fatal("voice toggle must not be inside the scrolling action row")
+	}
+	keybarStart := strings.Index(page, `<nav id="keybar"`)
+	if keybarStart == -1 {
+		t.Fatal("terminal.html is missing the key bar")
+	}
+	keybarEnd := strings.Index(page[keybarStart:], "</nav>")
+	if keybarEnd == -1 {
+		t.Fatal("terminal.html is missing the key bar closing tag")
+	}
+	keybar := page[keybarStart : keybarStart+keybarEnd]
+	if strings.Contains(keybar, `data-key="tmux"`) || strings.Contains(keybar, ">tmux<") {
+		t.Fatal("key bar must not contain a tmux button")
 	}
 	textIndex := strings.Index(page, "/static/voice-text.js")
 	voiceIndex := strings.Index(page, "/static/voice.js")

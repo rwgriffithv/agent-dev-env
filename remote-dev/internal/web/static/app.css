@@ -70,17 +70,6 @@ input {
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35);
 }
 
-.login-card h1 {
-  margin: 0 0 0.25rem;
-  font-size: 1.35rem;
-}
-
-.muted {
-  color: var(--muted);
-  font-size: 0.9rem;
-  margin: 0 0 1.25rem;
-}
-
 .login-form {
   display: grid;
   gap: 0.4rem;
@@ -148,6 +137,14 @@ button:focus-visible {
   background: var(--bg-elevated);
   border-bottom: 1px solid var(--border);
   flex: 0 0 auto;
+}
+
+.topbar-start {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex: 0 0 auto;
+  min-width: 0;
 }
 
 .brand {
@@ -571,6 +568,10 @@ button:focus-visible {
      the action buttons have room on a phone. */
   .brand-title {
     display: none;
+  }
+
+  .topbar-start {
+    gap: 0.3rem;
   }
 
   .topbar-actions {

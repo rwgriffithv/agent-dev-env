@@ -94,9 +94,13 @@ identity closes with `4004`, while a rejected session (expired or revoked)
 closes with `4003` and the browser reconnects; a reconnect resolves the same
 session cookie and `/login` takes over on `401`/`403`. There is no refresh token
 or refresh step. Cloudflare
-Access is not used: the perimeter is the tunnel plus the app login. Deep-link /
-single-use token login was considered and rejected because it adds a second
-bearer surface and does not remove the account password.
+Access is not used: the perimeter is the tunnel plus the app login. The
+anonymous `/login` surface is deliberately generic: it has no visible
+product/workspace title or label, uses a neutral document title, and names no
+product in its error copy; auth, session, CSRF, and timing behavior are
+unchanged. Deep-link / single-use token login was considered and rejected
+because it adds a second bearer surface and does not remove the account
+password.
 
 ### Exposure model
 
@@ -186,9 +190,13 @@ dropping frames, and each client input frame carries a 10 s PTY write deadline
 so a shell that stops reading closes that socket instead of pinning the handler.
 Touch long-press selection and copy are disabled because xterm's `contextmenu`
 path writes the selection into its hidden textarea, which Android can replay as
-input after a reconnect; desktop Copy and the keybar Copy remain. IME word
-replacement is a separate
-path: xterm.js 6.0.0 diffs its hidden textarea as append-only, so a Gboard
+input after a reconnect; desktop Copy and the keybar Copy remain. Touch
+key-bar taps suppress focus transfer and skip programmatic terminal focus,
+preserving the soft-keyboard state; the keyboard key is the explicit toggle,
+and the manual paste prompt fallback still focuses the terminal.
+Showing or hiding the bar refits xterm and sends the new dimensions to the PTY.
+The key bar has no tmux prefix button. IME word replacement is a separate path:
+xterm.js 6.0.0 diffs its hidden textarea as append-only, so a Gboard
 suggestion tap re-sends the whole line. `app.js` captures keyCode 229 edits on
 the terminal host and sends only the textarea delta; CJK composition stays with
 xterm. On screens up to 720 px the cursor does not blink and scrollback is 2000

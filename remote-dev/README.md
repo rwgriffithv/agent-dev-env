@@ -428,10 +428,15 @@ The terminal is vendored xterm.js 6.0.0 with `@xterm/addon-fit` 0.11.0 (MIT;
 license files are in the static directory). No CDN is used.
 
 Key bar: **Clear** first, then Esc, Tab, Shift+Tab, arrows, Home/End,
-PgUp/PgDn, Ctrl/Alt latches, Ctrl+C/D, tmux prefix, paste, copy (mouse only),
-and font size. Clear applies the `^A ^K` macro to the current input line in
-both shell and Buffer modes. On desktop the bar starts hidden; toggle it from
-the top bar.
+PgUp/PgDn, Ctrl/Alt latches, Ctrl+C/D, paste, copy (mouse only), and font size.
+Clear applies the `^A ^K` macro to the current input line in both shell and
+Buffer modes. On desktop the bar starts hidden; toggle it from the top bar.
+Tapping a key-bar button on touch preserves the terminal's focus and
+soft-keyboard state; the **⌨** key is the explicit focus/keyboard toggle, and
+the manual Paste prompt fallback still focuses the terminal after the prompt
+closes. Showing or hiding the bar refits the terminal and sends the new size to
+the PTY. The bar has no tmux prefix button; the tmux prefix remains available
+from the keyboard or the Ctrl latch.
 
 Touch scrolling: drag one finger vertically over the terminal. Inside the
 OpenCode TUI or any mouse-tracking app, the gesture is translated into wheel
@@ -504,16 +509,17 @@ readline-style:
 A visible caret marks the edit point, and the box is focusable, so keyboard and
 screen-reader users can edit it without focusing xterm's hidden textarea. On a
 touch device the box is a display surface: tapping it focuses the box, not the
-on-screen keyboard. Tap the **⌨** key or any key-bar key to return focus to the
-terminal before typing with the virtual keyboard.
+on-screen keyboard. Tap the **⌨** key to return focus to the terminal before
+typing with the virtual keyboard; other key-bar keys preserve the existing
+focus and keyboard state instead of opening or closing the keyboard.
 Pasting while Buffer is active inserts at the caret and converts CRLF/CR/LF to
 spaces; it never uses xterm's bracketed-paste path. The key bar's **Clear**
 button empties the buffer through the same `^A ^K` editing path (the caret
 moves to the start and the line is cut to the end kill buffer), leaves Buffer
 on, and works the same way in the shell by sending `^A ^K` to the PTY. The key
-bar's Esc, Tab, arrows, Home/End, `^C`, `^D`, and tmux keys remain explicit
-terminal actions and do not flush or send the buffer. If the socket is not open
-nothing is lost: the text stays and the mode stays on.
+bar's Esc, Tab, arrows, Home/End, `^C`, and `^D` keys remain explicit terminal
+actions and do not flush or send the buffer. If the socket is not open nothing
+is lost: the text stays and the mode stays on.
 
 The **→** button sends the whole box as one frame with no newline; Enter sends
 the text and the newline as separate frames, matching typed input, so a TUI
@@ -569,12 +575,14 @@ disabled until the browser proves the Opus support each enabled feature needs.
 - **OpenCode:** launch it by typing `opencode` in any tab. There is no
   dedicated OpenCode button, endpoint, or URL target; it is a normal shell
   command. The Tabs popup lists the resulting tmux window like any other.
-- **Dictation:** one **Voice** toggle in the header. While it is on, the shared
-  client streams Opus to the self-hosted `/speech/recognition` service and
-  transcribes continuously; no browser speech service receives audio. The
-  pinned ASR model emits uppercase text without sentence punctuation; the
-  remote-dev formatter lowercases a fully uppercase finalized segment and
-  leaves mixed-case output unchanged. Ordinary text never presses Enter: with
+- **Dictation:** one **Voice** toggle in the top-left header cluster,
+  immediately after the status/brand group and outside the scrolling action
+  row. While it is on, the shared client streams Opus to the self-hosted
+  `/speech/recognition` service and transcribes continuously; no browser
+  speech service receives audio. The pinned ASR model emits uppercase text
+  without sentence punctuation; the remote-dev formatter lowercases a fully
+  uppercase finalized segment and leaves mixed-case output unchanged. Ordinary
+  text never presses Enter: with
   Buffer off, each finalized utterance is sent immediately with a trailing
   space; with Buffer on, utterances append to the visible box with a separating
   space and are sent only when you press Enter or the arrow. A spoken `enter`,
@@ -884,11 +892,15 @@ manual Chrome checks on desktop and Android.
 The browser suite lives in `agent-dev-env/remote-dev/e2e/`. It builds a
 build-tagged Go fixture (`cmd/e2e-server`) that runs the real `web.Server` over
 TLS at `https://127.0.0.1:18080` with an in-memory auth service and a fake
-terminal. It covers signed-out redirects, login/logout, the terminal shell and
-versioned assets, CSRF and session rejection on the capability BFF, the
-successful capability shape with `Cache-Control: no-store`, the absence of any
-`speech_phrases` capability, the absence of any management token, the
-Clear-first keybar order, and Buffer-mode clearing through the shared handler.
+terminal. It covers signed-out redirects, the generic login page and
+login/logout, the terminal shell and versioned assets, CSRF and session
+rejection on the capability BFF, the successful capability shape with
+`Cache-Control: no-store`, the absence of any `speech_phrases` capability, the
+absence of any management token, the Clear-first keybar order, the absence of
+the tmux key, Voice placement in the top-left cluster, touch key-bar focus
+preservation, keyboard toggling and activation refocus, the paste prompt
+fallback, key-bar startup/toggle refit, and Buffer-mode clearing through the
+shared handler.
 
 ```bash
 cd agent-dev-env/remote-dev/e2e
@@ -970,8 +982,14 @@ tunnel, browser behavior, and the host-side guards. Supported browsers are
 
 In **Chrome on desktop**, verify:
 
-1. Sign in over the public URL and open the shell.
-2. Resize the window; the terminal refits and the page stays usable.
+1. Open the public URL signed out: `/login` has no visible heading/title or
+   workspace label, a neutral `Sign in` document title, and no product name or
+   access details. Sign in and open the shell.
+2. Resize the window; the terminal refits and the page stays usable. Toggle
+   **Keys** on and off; confirm the terminal fills the area with no blank gap
+   when hidden and no clipping when shown. Confirm the key bar has no tmux
+   button. Confirm **Voice** appears in the top-left cluster after the
+   status/brand group when the speech client loads.
 3. Paste into the shell and copy a selection with **Copy**; confirm the status
    message, that the selection survives the top-bar click, and that Shift-drag
    (Option-drag on macOS) selects inside OpenCode. Scroll a plain
@@ -981,11 +999,12 @@ In **Chrome on desktop**, verify:
    tab and terminal focus; test `Escape` and an outside click close it.
 5. Start `opencode` in a tab and confirm it runs normally.
 6. Toggle **Buffer**, type several lines, and verify the caret: `Ctrl-A`/`Ctrl-E`/`Ctrl-B`/`Ctrl-F`, Home/End, `Ctrl-K`/`Ctrl-U`/`Ctrl-W` cut, `Ctrl-Y` yanks, and Backspace/Delete edit at the caret. Tap **Clear** (the first key-bar button) and confirm the box empties, the counter returns to `0/8000`, Buffer stays on, and subsequent text still sends. Paste a multi-line block and confirm it inserts at the caret as spaces and does not execute. Send with the arrow and with Enter; each send clears the box, stays in Buffer mode, and reaches the shell once. In OpenCode, confirm Enter submits the composer rather than inserting a newline. A second empty Enter sends a bare newline. Type another line, toggle Buffer off, and confirm that text is sent once. In a plain shell, type a line and tap **Clear**; confirm `^A ^K` clears the line without executing it.
-7. Toggle **Voice**: grant microphone access, dictate into the shell and the
-   OpenCode composer, hear assistant prose sentence by sentence, confirm tool
-   and reasoning output is silent, and toggle off to stop. Confirm the browser
-   sent Opus to `/speech/recognition` and `/speech/synthesis`; no browser
-   speech service or on-device TTS voice is involved. Then:
+7. Toggle **Voice** from the top-left cluster: grant microphone access, dictate
+   into the shell and the OpenCode composer, hear assistant prose sentence by
+   sentence, confirm tool and reasoning output is silent, and toggle off to
+   stop. Confirm the browser sent Opus to `/speech/recognition` and
+   `/speech/synthesis`; no browser speech service or on-device TTS voice is
+   involved. Then:
    - In DevTools, confirm `POST /api/speech/capability` returns the configured
      `stt`/`interrupt`/`tts` blocks with `Cache-Control: no-store` and no auth or
      management token. Confirm `/speech/client/v1/speech-client.js` and
@@ -1035,13 +1054,23 @@ In **Chrome on desktop**, verify:
 
 In **Chrome on Android** (not only desktop emulation), verify:
 
-1. Sign in over the public URL and open the shell.
+1. Open the public URL signed out and confirm the login page has no visible
+   heading/title or product/workspace wording and a neutral document title.
+   Sign in and open the shell.
 2. Open **Tabs** with the keyboard hidden and shown; switch windows, create one
    with **+**, and confirm the popup scrolls sideways rather than wrapping and
    that the terminal accepts input afterward.
 3. Key bar: Clear is the first key; Ctrl/Alt are sticky and appear further
-   down the row; Esc, Tab, arrows, PgUp/PgDn, paste, and copy work. Tap Clear
-   in a shell and in Buffer mode and confirm each clears the current input line.
+   down the row; Esc, Tab, arrows, PgUp/PgDn, paste, and copy work; there is no
+   tmux button. Tap Clear in a shell and in Buffer mode and confirm each clears
+   the current input line. With the keyboard hidden, tap Esc, Tab, an arrow,
+   Clear, Ctrl/Alt, a font key, and Paste (when the clipboard API succeeds):
+   the keyboard stays hidden and the action takes effect. With the keyboard
+   shown, those taps keep it open; **⌨** toggles focus and the keyboard.
+   Confirm **Voice** is in the fixed top-left cluster after the status dot,
+   separated from the scrolling action buttons. Toggle **Keys** on and off and
+   confirm the terminal refits with no gap when hidden and no overlap when
+   shown.
 4. Rotate portrait/landscape with the keyboard open; the terminal refits and
    the page does not scroll away.
 5. Drag inside the TUI to scroll it; the page stays fixed. In a plain shell,

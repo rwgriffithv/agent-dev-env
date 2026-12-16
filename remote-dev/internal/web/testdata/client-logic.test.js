@@ -375,6 +375,31 @@ test('the clear button and voice action share one clear input path', () => {
   assert.ok(app.includes('window.RemoteDev.clearInput = clearInput;'));
 });
 
+test('the keybar omits tmux and Voice stays in the top-left cluster', () => {
+  const template = fs.readFileSync(path.join(__dirname, '..', 'templates', 'terminal.html'), 'utf8');
+  const app = fs.readFileSync(path.join(__dirname, '..', 'static', 'app.js'), 'utf8');
+  const mobile = fs.readFileSync(path.join(__dirname, '..', 'static', 'mobile.js'), 'utf8');
+  const keybarStart = template.indexOf('<nav id="keybar"');
+  const keybarEnd = template.indexOf('</nav>', keybarStart);
+  assert.ok(keybarStart !== -1 && keybarEnd > keybarStart, 'keybar not found');
+  const keybar = template.slice(keybarStart, keybarEnd);
+  assert.ok(!keybar.includes('data-key="tmux"'), 'keybar still has a tmux button');
+  assert.ok(!/>\s*tmux\s*</i.test(keybar), 'keybar still has a tmux label');
+  assert.ok(!mobile.includes("'tmux':"), 'mobile.js still maps a tmux key');
+  const topbarStart = template.indexOf('<div class="topbar-start">');
+  const brand = template.indexOf('<div class="brand"');
+  const voice = template.indexOf('id="voice-toggle"');
+  const actions = template.indexOf('<div class="topbar-actions">');
+  assert.ok(
+    topbarStart !== -1 && brand > topbarStart && voice > brand && voice < actions,
+    'Voice must follow the brand/status group in the top-left cluster before the action row'
+  );
+  const actionsHtml = template.slice(actions, template.indexOf('</header>', actions));
+  assert.ok(!actionsHtml.includes('id="voice-toggle"'), 'Voice is still in the action row');
+  assert.ok(app.includes('window.RemoteDev.refitTerminal = fitIfDimensionsChanged;'));
+  assert.ok(mobile.includes('RemoteDev.refitTerminal()'));
+});
+
 test('bufferEdit appends printable text and enforces the cap', () => {
   assert.deepEqual(shape(logic.bufferEdit({ text: '', cursor: 0, kill: '' }, 'hello', 8000)), {
     text: 'hello', cursor: 5, kill: '', action: 'none'

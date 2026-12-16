@@ -22,13 +22,13 @@
     'pgup': '\u001b[5~',
     'pgdn': '\u001b[6~',
     'ctrl-c': '\u0003',
-    'ctrl-d': '\u0004',
-    'tmux': '\u0002'
+    'ctrl-d': '\u0004'
   };
 
   var keybar = document.getElementById('keybar');
   var keybarToggle = document.getElementById('keybar-toggle');
   var terminalElement = document.getElementById('terminal');
+  var touchOnly = window.matchMedia('(hover: none), (pointer: coarse)').matches;
 
   // Storage is best-effort; a private mode or storage policy can throw.
   function readPreference(key) {
@@ -59,10 +59,34 @@
     }
   }
 
+  // Chrome reports pointerType on click events; keyboard activation sends a
+  // click with detail 0 and no pointerType. Fall back to the primary pointer
+  // media query only for pointer-less clicks that look like taps.
+  function isTouchPointer(event) {
+    if (!event) {
+      return false;
+    }
+    if (event.pointerType) {
+      return event.pointerType !== 'mouse';
+    }
+    if (event.type === 'click' && event.detail === 0) {
+      return false;
+    }
+    return touchOnly;
+  }
+
+  // Touch key-bar taps preserve the current terminal focus/keyboard state.
+  // Desktop and keyboard activation still return focus to the terminal.
+  function focusTerminalAfterPointer(touch) {
+    if (!touch) {
+      focusTerminal();
+    }
+  }
+
   // Clipboard is owned by clipboard.js, which loads before this module and
   // installs RemoteDev.copySelection. The keybar and the desktop controls
   // therefore use one implementation.
-  function copySelection() {
+  function copySelection(touch) {
     var term = RemoteDev.term;
     var selection = term && typeof term.getSelection === 'function' ? term.getSelection() : '';
     if (!selection) {
@@ -76,10 +100,10 @@
     }
     Promise.resolve(copy(selection)).then(function (ok) {
       showStatus(ok ? 'Copied selection.' : 'Copy failed — the clipboard is unavailable.', !ok);
-      focusTerminal();
+      focusTerminalAfterPointer(touch);
     }).catch(function () {
       showStatus('Copy failed — the clipboard is unavailable.', true);
-      focusTerminal();
+      focusTerminalAfterPointer(touch);
     });
   }
 
@@ -93,9 +117,9 @@
 
   // iOS Safari can require a user-gesture read. Prompt as the fallback so the
   // keybar Paste action never becomes a no-op.
-  function pasteText() {
+  function pasteText(touch) {
     if (typeof RemoteDev.pasteText !== 'function') {
-      focusTerminal();
+      focusTerminalAfterPointer(touch);
       return;
     }
     if (navigator.clipboard && typeof navigator.clipboard.readText === 'function') {
@@ -105,11 +129,13 @@
         } else {
           promptPaste();
         }
-      }).catch(promptPaste);
+      }).catch(function () {
+        promptPaste();
+      });
     } else {
       promptPaste();
     }
-    focusTerminal();
+    focusTerminalAfterPointer(touch);
   }
 
   function setKeybarVisible(visible) {
@@ -117,14 +143,23 @@
     if (keybarToggle) {
       keybarToggle.setAttribute('aria-pressed', visible ? 'true' : 'false');
     }
+    if (typeof RemoteDev.refitTerminal === 'function') {
+      RemoteDev.refitTerminal();
+    }
   }
 
   if (keybar) {
+    keybar.addEventListener('pointerdown', function (event) {
+      if (isTouchPointer(event)) {
+        event.preventDefault();
+      }
+    });
     keybar.addEventListener('click', function (event) {
       var button = event.target.closest('button');
       if (!button) {
         return;
       }
+      var touch = isTouchPointer(event);
       var action = button.dataset.action;
       if (action === 'clear') {
         if (typeof RemoteDev.setCtrl === 'function') {
@@ -136,7 +171,7 @@
         if (typeof RemoteDev.clearInput === 'function') {
           RemoteDev.clearInput();
         }
-        focusTerminal();
+        focusTerminalAfterPointer(touch);
         return;
       }
       if (action === 'ctrl') {
@@ -148,11 +183,11 @@
         return;
       }
       if (action === 'paste') {
-        pasteText();
+        pasteText(touch);
         return;
       }
       if (action === 'copy') {
-        copySelection();
+        copySelection(touch);
         return;
       }
       if (action === 'keyboard') {
@@ -176,7 +211,7 @@
         RemoteDev.setCtrl(false);
         RemoteDev.setAlt(false);
         RemoteDev.sendKey(keySequences[key]);
-        focusTerminal();
+        focusTerminalAfterPointer(touch);
       }
     });
   }
@@ -207,7 +242,6 @@
   // contextmenu path, which copies the selection into the hidden textarea;
   // Android can then re-commit that value as input. The Copy button has no
   // usable selection path on touch either, so keep both for mouse users only.
-  var touchOnly = window.matchMedia('(hover: none), (pointer: coarse)').matches;
   if (touchOnly) {
     var copyButton = document.querySelector('[data-action="copy"]');
     if (copyButton) {
