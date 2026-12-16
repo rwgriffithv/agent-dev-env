@@ -1,0 +1,13 @@
+{
+  "name": "remote-dev-e2e",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Browser E2E fixture for the remote-dev BFF",
+  "scripts": {
+    "test": "node scripts/run-e2e.mjs",
+    "e2e:install": "node scripts/ensure-playwright.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0"
+  }
+}

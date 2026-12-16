@@ -849,6 +849,28 @@ under `web-deploy-env/speech-server/clientassets/`. DOM layout, live WebCodecs
 audio, AEC, and the WebSocket transport have no automated browser fixture; they
 are covered by manual Chrome testing on desktop and Android.
 
+### Browser E2E
+
+The browser suite lives in `agent-dev-env/remote-dev/e2e/`. It builds a
+build-tagged Go fixture (`cmd/e2e-server`) that runs the real `web.Server` over
+TLS at `https://127.0.0.1:18080` with an in-memory auth service and a fake
+terminal. It covers signed-out redirects, login/logout, the terminal shell and
+versioned assets, CSRF and session rejection on the capability BFF, the
+successful capability shape with `Cache-Control: no-store`, and the absence of
+any management token.
+
+```bash
+cd agent-dev-env/remote-dev/e2e
+npm ci
+npm test                 # wrapper: build fixture, ensure Chromium, run Playwright
+```
+
+The wrapper keeps Chromium under `e2e/.cache/ms-playwright`, preflights port
+18080, and builds the fixture before Playwright's web-server timeout. CI runs
+the same `npm test` after installing Chromium and system dependencies. The
+fixture does not need Docker, tmux, OpenCode, real auth, or the speech service;
+DOM layout, live audio, AEC, and the real tunnel remain manual checks.
+
 ### Manual verification (operator)
 
 To validate the Compose model without starting anything — including immediately

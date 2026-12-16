@@ -9,3 +9,4 @@ backups/
 *.md
 .github/
 Dockerfile.dockerignore
+e2e/

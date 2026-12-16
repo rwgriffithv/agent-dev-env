@@ -70,3 +70,11 @@ jobs:
         run: node --test internal/web/testdata/*.test.js
       - name: Test
         run: go test -race ./...
+      - name: Browser E2E
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/remote-dev/e2e/.cache/ms-playwright
+        run: |
+          cd e2e
+          npm ci
+          npx playwright install --with-deps chromium
+          npm test
