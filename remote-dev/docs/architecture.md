@@ -1,0 +1,354 @@
+# Remote Dev Shell
+
+## Date
+
+2026-12-14
+
+## Context
+
+Developers need a usable shell from a phone or a browser without keeping a VS
+Code client open. The existing local devcontainer is tied to VS Code and cannot
+be reached remotely without exposing a Docker socket or adding an exec broker.
+The alternative considered and rejected was an internet-facing app with
+`/var/run/docker.sock`, label-based container discovery, and `docker exec`; a
+socket in the web tier is host-root-equivalent and makes the security story
+depend on broker correctness.
+
+The capability belongs to `agent-dev-env` (remote access to a development
+environment), not to application or deployment logic. `web-deploy-env` remains
+the source of the auth and speech services, Caddy, cloudflared, pinned
+versions, and the client-IP contract. The stack is deliberately opt-in: it is
+never created or started by `setup.sh`, `deploy.sh`, or `down.sh`.
+
+## Design Decisions
+
+### Dedicated devcontainer, local PTY
+
+A new `remote-dev` container is derived from the `agent-dev-env` image and is
+independent of the local VS Code container. The Go app runs in that same
+container as `developer`, spawns
+`tmux new-session -A -s <session> -c <workspace> -- bash -l`
+through a local PTY, and proxies bytes over WebSocket. The `-c` applies when the
+session is created; attaching to an existing session keeps its cwd. There is no
+Docker socket, no exec agent, no container discovery, and no target allowlist. A
+shell compromise is bounded by the container and its mounts. Disconnecting
+detaches tmux; the shell and any OpenCode TUI survive.
+
+### One shipped account, one seed job
+
+The stack runs its own auth container with its own SQLite database, key
+directory, and management token, plus the self-hosted speech container with its
+own configuration database and management token. A one-shot `seed` job
+registers the `remote-dev` first-party client, creates or reconciles the single
+configured account, and reconciles the speech capability purposes and
+`remote-dev` session minter before the long-running app is started or
+restarted. `up` is the only path that runs it: credential rotation is `down`,
+edit `.env.remote-dev`, `up`, so the app reads the new configuration in the
+same start or restart.
+
+The seed fetches the speech-owned capability contract, fails closed on
+speech-owned drift, registers the exposed purposes in auth with `remote-dev`
+as a session minter (including `speech_phrases` when the speech service exposes
+it), and verifies the configured interrupt phrase profile exists and is
+enabled. The speech management token is seed-only; the long-running app
+receives only the speech URL and interrupt phrase profile. `up` starts auth and
+speech and waits for health before running the seed; a failed seed leaves any
+previously running stack serving.
+
+The seed is lifecycle reconciliation, not a security boundary: a shell that can
+read the management tokens in `.env.remote-dev` can call the same API directly.
+The seed exists to keep the persistent account, rename, and rotation state
+consistent.
+
+A changed username renames that account in place (keeping its `sub`, and any
+downstream role assignments keyed by it) rather than creating a second one, and
+revokes its sessions first so an existing browser cookie cannot continue under
+the new name. A changed
+password invalidates outstanding sessions. If the configured name is absent and
+several non-deleted accounts exist, seed refuses rather than guessing, and
+extra accounts alongside the configured one are warned about but left untouched
+(they cannot sign in because the app accepts only the configured username).
+Seed fails on a
+deliberate ban or soft-delete instead of laundering it, and resets the password
+only when the value changes. The long-running app receives the domain,
+username, auth client ID, auth URL, speech URL, interrupt phrase profile,
+terminal settings, and log level as environment variables, but never the
+password, auth or speech management tokens, signing key, or tunnel token in its
+process environment. The mounted env file is still readable by the app process.
+Compose owns the exact environment list.
+
+### Password authentication, no edge IdP
+
+The browser authenticates with username + password. The app sets one
+`__Host-rd_session` cookie (`Secure`, `HttpOnly`, `SameSite=Lax`), enforces a
+double-submit CSRF token and Origin checks, and compares the auth identity to
+the configured account case-insensitively. The Origin check accepts the
+configured `https://<domain>` and, because Chromium serializes
+form-navigation POSTs as `Origin: null`, that literal value only when
+`Sec-Fetch-Site: same-origin` is present (browser-set, page script cannot forge
+it); a missing or foreign Origin is rejected. `Referrer-Policy` is
+`same-origin` rather than `no-referrer` so the browser sends a real Origin;
+both keep the URL off cross-origin requests. Live
+WebSockets recheck `GET /sessions/current` every five minutes: a wrong-account
+identity closes with `4004`, while a rejected session (expired or revoked)
+closes with `4003` and the browser reconnects; a reconnect resolves the same
+session cookie and `/login` takes over on `401`/`403`. There is no refresh token
+or refresh step. Cloudflare
+Access is not used: the perimeter is the tunnel plus the app login. Deep-link /
+single-use token login was considered and rejected because it adds a second
+bearer surface and does not remove the account password.
+
+### Exposure model
+
+remote-dev is an **app/BFF**: its terminal, login, and capability-minting
+endpoints are edge-facing through Caddy, while the auth and speech management
+APIs remain backend-only. The browser connects directly to the shared speech
+data plane (`/speech/recognition`, `/speech/synthesis`) with short-lived
+capabilities minted by `POST /api/speech/capability`; the BFF does not proxy
+audio, and the browser never receives a management token. The shared
+services' classes, rationale, and trade-offs are owned by the deployment's
+[Service Exposure Model](../../../web-deploy-env/docs/service-exposure.md); this
+record owns remote-dev's classification and usage.
+
+### Live root and explicit trust
+
+The live parent root is mounted read-write so uncommitted work is shared
+immediately. That means the remote shell can read `.env*`, `data/`, and
+deployment config, including this stack's own secrets. This is the accepted
+trust model: the account is equivalent to a trusted local shell, not a
+sandboxed multi-tenant user. `.env.remote-dev` lives at the parent root for
+consistency with the other env files. The remote-dev auth database defaults to
+`agent-dev-env/data/auth`, a project-local, gitignored root deconflicted from
+the primary app's `./data`; the script allows project-local paths only under
+`agent-dev-env/data/<subdir>` and still accepts a dedicated absolute path
+outside the project. The speech configuration database defaults to
+`agent-dev-env/data/speech` and holds configuration only — no audio,
+transcripts, or TTS output. The live-root shell can read both databases, but
+that is accepted: the remote-dev container shares the internal `backend`
+network with auth and speech, and `.env.remote-dev` already contains both
+management tokens while the auth data directory contains the generated signing
+keys, so a shell compromise can manage accounts or speech configuration through
+the APIs or forge tokens without reading the DB files. The placement is
+backup/reset hygiene, not a shell-compromise boundary. Primary `data/auth` is
+separate and untouched. The app process shares the shell's UID and mount, so
+the seed-job split keeps secrets out of its process environment, not out of its
+filesystem.
+
+The previous default, `$HOME/.local/share/agent-dev-env/remote-dev/auth`, is
+retired and is not read. Delete the old directory deliberately after any
+needed backup, and update or remove an explicit `REMOTE_DEV_AUTH_DATA_DIR` that
+still points there. No migration or old-data detection is added; the next `up`
+starts from the new path.
+
+### Shared session data, per-container runtime state
+
+The OpenCode data directory (`~/.local/share/opencode`, bind-mounted from the
+workspace `.opencode-state`) is shared with the local VS Code container. Sessions
+live in the SQLite database there, so a session started in either container is
+listed and can be continued in the other; resume needs no export or import.
+Both containers must expose the project at the same path
+(`/workspaces/<project-directory-name>`), which the remote workspace name
+derives from the project directory. The local devcontainer verifies both XDG
+mounts in `configure.sh`; never delete `.opencode-state` as cleanup, because it
+is the host's session database.
+
+The runtime state directory (`~/.local/state/opencode`) is not shared: it
+contains the managed-service registration (`service.json`), locks, and PTY
+files. Two containers sharing it each observe the other's registration, decide
+their own server was replaced, and restart it in a loop. The remote container
+therefore keeps runtime state on its ephemeral home; only the data directory
+persists.
+
+### Hardening without a read-only root
+
+`remote-dev` runs as non-root `developer` with `cap_drop: ALL`,
+`no-new-privileges`, `init: true`, no privileged mode, no host namespaces, no
+devices, and no host ports. The filesystem is writable on purpose: it is a
+development environment (`apt`, `npm install -g`, toolchain caches, shell
+history, Playwright). A read-only rootfs would break the core purpose. The
+critical control is the missing Docker socket. The app binary and entrypoint
+are root-owned `0755`.
+
+### Mobile first; voice as progressive enhancement
+
+The terminal is xterm.js with a sticky mobile key bar, `visualViewport`
+resizing, safe-area insets, touch scrolling, and reconnect with backoff. A
+client watchdog reconnects after two missed server pings (including on tab
+resume), and a failed upgrade probes `GET /api/session/status` before any
+`/login` navigation, so a transport drop cannot become a page-reload loop.
+Wheel/touch scrolling in a plain shell goes through a server-owned tmux
+copy-mode path (older output, not bash history); typing cancels only the copy
+mode that scroll gesture created, while a mode entered manually with the tmux
+prefix is user-owned and is left for the user to exit. TUI and mouse-tracking
+apps keep xterm's native wheel. Shell view adds an 8 px bottom clearance on
+coarse pointers for Gboard. Output applies backpressure to the PTY instead of
+dropping frames, and each client input frame carries a 10 s PTY write deadline
+so a shell that stops reading closes that socket instead of pinning the handler.
+Touch long-press selection and copy are disabled because xterm's `contextmenu`
+path writes the selection into its hidden textarea, which Android can replay as
+input after a reconnect; desktop Copy and the keybar Copy remain. IME word
+replacement is a separate
+path: xterm.js 6.0.0 diffs its hidden textarea as append-only, so a Gboard
+suggestion tap re-sends the whole line. `app.js` captures keyCode 229 edits on
+the terminal host and sends only the textarea delta; CJK composition stays with
+xterm. On screens up to 720 px the cursor does not blink and scrollback is 2000
+lines, because OpenCode redraws the full alternate screen on each keystroke.
+Printable typed/dictated text goes through the same input path; typing is
+coalesced for 100 ms, and control keys, paste, and key-bar actions flush first
+so interactive programs and autocomplete still work. A `Buffer` toggle switches
+to a client-side editor over the terminal: typed and dictated text collects
+there without auto-submitting, Enter sends it with a newline, and the arrow sends
+it without one. Buffer is a hard input boundary: control keys, navigation, and
+paste handled by the editor never send the buffer to the PTY; key-bar terminal
+keys remain explicit raw actions; only Enter, the arrow, turning the toggle off,
+or a standalone spoken `enter`/`send`/`submit` transmits the buffer. The editor
+tracks a caret and supports readline-style movement, kill/yank, and
+paste-at-caret. A **Clear** key-bar button is the first key and applies the
+shared `^A ^K` macro to the current input line in both shell and Buffer modes;
+a standalone spoken `clear` segment invokes the same clear operation, and the
+`Ctrl`/`Alt` latches sit further down the bar. Both sends keep Buffer on; only
+the toggle turns it off. The
+[component README](../README.md) owns the buffer,
+cap, editing, dictation, clear command, and spoken-punctuation details,
+including the English-only command table. The toggle is a client preference,
+not a server feature flag.
+
+A `Tabs` toggle lists the fixed session's tmux windows from `GET /api/tabs`.
+The list is server-backed and read-only: when the session is not running it
+returns an empty list, and `POST /api/tabs/new` creates the session with one
+shell window. Selection and creation use stable tmux window IDs validated
+server-side; the browser never supplies a command or session name. OpenCode is
+launched as a normal command in any tab; there is no dedicated button,
+endpoint, or terminal target. The
+[component README](../README.md) owns the
+interaction details.
+
+Mobile responsiveness remains client-bound (DOM rendering, redraw volume, IME
+work, viewport churn, RTT), not server-bound. Real-device testing showed the
+current DOM renderer and compact render budget are sufficient for normal
+terminal output, so WebGL and a resize-handling rewrite are intentionally not
+adopted; the one pathological exception is the animated usage-limit upsell,
+handled as described below. The tab switcher and voice controls are always
+part of the frontend; there is no backend feature flag or deployment variant
+that removes them. Voice is feature-detected and loads the shared Opus client
+from the speech service at `/speech/client/v1/speech-client.js`; the speech
+image owns that source and consumers do not vendor or re-bundle it. The page
+mints short-lived capabilities from `POST /api/speech/capability` with the
+session cookie, same-origin `Origin`, and CSRF; the BFF calls auth with the
+browser's own session token, mints `speech_stt`, `speech_interrupt`, and
+`speech_tts` (never `speech_phrases`), ignores capability request bodies, and
+returns only capabilities with `Cache-Control: no-store`. The voice UI does not
+configure phrase detection. The browser never receives an auth session token or
+either management token. Recognition streams Opus to `/speech/recognition` and
+the read-aloud path streams framed Opus from `/speech/synthesis`; there is no
+`SpeechRecognition` or `speechSynthesis` fallback. The remote-dev formatter
+lowercases a fully uppercase finalized segment because the pinned ASR model
+has no case information; mixed-case hypotheses pass through unchanged. If
+required WebCodecs Opus support is missing, the affected feature is disabled
+with a notice, and all speech is disabled when neither capture nor playback
+remains usable.
+
+TTS subscribes to the TUI's existing managed OpenCode service and relays only
+main assistant text for the current root session. The relay keeps the viewed
+root across upstream reconnects, resumes it from the SSE `Last-Event-ID` after
+a browser reconnect, and keeps one stream for the server (this deployment has
+one account; a new stream replaces the old one). A superseded page pauses voice
+instead of reconnecting; taking the terminal back resumes it, so voice follows
+the same one-active-client model as the terminal. This is a design tenet, not a
+limitation: one user, one shell, one voice stream, with no read-only viewers,
+multiple sockets, or listen-only voice. Database/state writes, tool calls,
+reasoning, subagent output, and shell output are never included. The component
+README owns the endpoint, discovery, session-filtering, and privacy details.
+The client switches recognition to interrupt mode while reading; with echo cancellation
+available, a configured phrase stops playback and aborts synthesis, then
+recognition returns to STT. When AEC is unavailable or reports false,
+interruption is disabled with a notice and dictation becomes half-duplex.
+Echo cancellation is the only echo defense; a genuine `stop` or `cancel`
+interrupts even when the reply contains that word.
+This is the read-only ceiling: it does not start a second `opencode serve`,
+proxy chat, or write OpenCode state. A full structured API bridge is not
+planned; the TUI remains the agent surface, and a write bridge would need its
+own decision. The remote Compose service disables OpenCode interface
+animations because the usage-limit upsell animates a full-screen frame at
+30 fps, which the mobile DOM renderer cannot repaint continuously; the dialog
+and text still render.
+
+## Blueprint
+
+Paths in the table are relative to the `agent-dev-env` repository root unless
+noted.
+
+| Path | Role |
+|---|---|
+| [`remote-dev/`](../) | Go app, image, Compose stack, Caddyfile, env template, component README. |
+| [`scripts/remote-dev.sh`](../../scripts/remote-dev.sh) | Host-only `init`/`up`/`down`/`logs`/`status`/`validate`/`shell` command set. |
+| [`scripts/bootstrap.sh`](../../scripts/bootstrap.sh) | Links `remote-dev.sh` into the parent root; does not create the env file or start the stack. |
+| `remote-dev/docker-compose.yml` | `tunnel`, `caddy`, `auth`, `speech`, `remote-dev`, one-shot `seed`; three networks (`frontend`, `workspace`, internal `backend`). |
+| `remote-dev/Caddyfile` | Site, WebSocket proxy, headers, `CF-Connecting-IP` preserved (app asserts `X-Client-IP` to auth), `/auth/*` 404, `/speech/*` proxy with `/speech/api*` and `/speech/healthz` hidden, streaming flush, speech compression exclusion. |
+| `remote-dev/internal/` | `config`, `identity` (auth client, cookies, CSRF, seed and speech contract reconciliation), `terminal` (PTY/tmux), `opencode` (read-only service discovery/events), `web` (routes, WS, assets, speech capability BFF). |
+| [`web-deploy-env/speech-server/`](../../../web-deploy-env/speech-server/) | Sibling submodule: self-hosted speech service; owns `/speech/client/v1/` browser assets, recognition, synthesis, and management contract. |
+| `.devcontainer/base/Dockerfile` | Adds `tmux` to the base image. |
+| [`remote-dev/README.md`](../README.md) | Source of truth for usage, security, mobile, voice, speech deployment/env, and troubleshooting. |
+
+The Compose project name is `<directory>-remote-dev-<domain-slug>-<hash8>`,
+derived by `web-deploy-env/scripts/lib/deployment-name.sh`. `up` derives it every
+run and writes it to the env file for the other commands and direct Compose use,
+matching `deploy.sh`; run `down` before changing the domain or directory name
+because the new name does not tear down the previous project. The script
+passes `-p`, `-f`, and `--project-directory`, and passes `--env-file` when the
+file exists. The file is never
+named `docker-compose.override.yml` and never placed at the parent root, so
+Compose cannot auto-merge it into the primary stack.
+
+`remote-dev.sh` owns the speech env defaults (`REMOTE_DEV_SPEECH_PORT`,
+`REMOTE_DEV_SPEECH_URL`, `REMOTE_DEV_SPEECH_INTERRUPT_PROFILE`,
+`REMOTE_DEV_SPEECH_DATA_DIR`), creates the speech data directory, and generates
+a missing `REMOTE_DEV_SPEECH_API_TOKEN` on `init`. `up` requires the persisted
+token and fails if it is missing or differs from an exported value. The speech
+service is attached only to the internal `backend` network with a 2 GB / 2 CPU
+profile, read-only root, and a 90-second health start period for model
+warm-up; there are no host ports.
+
+`REMOTE_DEV_TUNNEL_PROTOCOL` selects the cloudflared transport. The default and
+accepted values are owned by `.env.remote-dev.example` and the component
+README. The default favors reliability on lossy or mobile/NAT paths over QUIC
+throughput, because a wedged long-lived QUIC connection makes the public URL
+intermittently unreachable while every container still reports healthy.
+
+## Compliance
+
+- `go-standards.md`: stdlib-first, explicit error wrapping, context
+  propagation, constructor injection, `cmd/` entrypoint, table-driven tests,
+  `go test -race`. The embedded remote-dev browser assets use the §6
+  browser-terminal exception; the shared speech client is a service-owned
+  plain-JS asset with pure helpers tested under Node. Both are verified by Node
+  tests under `go test`.
+- `container-standards.md`: non-root runtime, root only for build copies,
+  `cap_drop: ALL`, `no-new-privileges`, no socket, no host ports, healthchecks,
+  logging rotation, documented third-party image exceptions (Caddy, cloudflared).
+  The speech container is on the internal backend network, read-only, 2 GB /
+  2 CPU, and serves the shared client assets from the Go binary.
+- `env-standards.md`: one `REMOTE_DEV_*` env file, mode 600, generated secrets,
+  `:-` Compose defaults, template committed and real file ignored. It is never
+  passed as a service `env_file`, but the live-root mount still makes it
+  readable by the shell. The speech management token is seed-only; the app
+  receives only the speech URL and interrupt phrase profile.
+- `client-ip-standards.md`: Caddy strips client-supplied `X-Client-IP` and
+  `X-Forwarded-For` and preserves `CF-Connecting-IP` from the trusted edge. The
+  app reads that header only from a private peer, validates it, and asserts
+  `X-Client-IP` toward auth. `X-Forwarded-For` is never read.
+- `scripting-standards.md`: `set -euo pipefail`, idempotent `init`, shared
+  `web-deploy-env` libs, host-only guard, narrow path guards, ShellCheck.
+- `documentation-standards.md`: component README is the usage source of truth;
+  this record links rather than duplicates; no real domains, tokens,
+  passwords, host paths, or logs.
+- `database-standards.md` / `seeding-standards.md` /
+  `migration-standards.md`: the reused auth service owns and self-initializes
+  its SQLite database; the one-shot seed is idempotent, env-driven, and
+  fail-closed; no new schema or migration in the app lifecycle. Auth data is
+  project-local under `agent-dev-env/data`, deconflicted from the primary app's
+  `./data`.
+- `agent-artifacts.md`: implementation plan stays in ignored `docs/tmp/`; no
+  scratch files are committed.
+- `git-workflow.md`: parent, submodule, and docs changes are separate commit
+  scopes.

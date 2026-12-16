@@ -336,6 +336,8 @@ Go toolchain, and the agent image adds `gofmt`, `gopls`, `staticcheck`,
 Debian `/etc/profile` resets `PATH`. `configure.sh` prints the detected Go
 toolset, and the remote-dev image build verifies the same tools are present.
 
+The design record and rationale are in [Architecture](docs/architecture.md).
+
 ---
 
 ## Terminal behavior
@@ -1137,7 +1139,7 @@ In **Chrome on Android** (not only desktop emulation), verify:
 | `internal/terminal/` | Fixed tmux session and tab controls, local PTY, resize, session reset. |
 | `internal/opencode/` | Loopback OpenCode client: TTS event relay and the exact skill catalog. |
 | `internal/web/` | Routes, WebSocket bridge, speech capability BFF, templates, voice assets, vendored xterm.js. |
-| `docs/` | Component design records: [voice dictation internals](docs/voice-dictation.md) and [skill-name normalization internals](docs/skill-name-normalization.md). |
+| `docs/` | Component design records: [architecture](docs/architecture.md), [voice dictation internals](docs/voice-dictation.md), and [skill-name normalization internals](docs/skill-name-normalization.md). |
 | `../../web-deploy-env/speech-server/clientassets/` | Shared Opus browser client and AudioWorklet, owned and served by the speech service. |
 | `Dockerfile` | Build stage + derived runtime stage. |
 | `entrypoint.sh` | Workspace configuration for `serve`, then exec. |
