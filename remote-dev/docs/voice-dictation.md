@@ -30,14 +30,19 @@ same ordered pipeline:
    uppercase vocabulary with no case information; mixed-case output from a
    future model passes through unchanged. The speech service itself preserves
    the engine's casing.
-3. **Strip a trailing submit command** (`stripSubmitCommand`): the last word
+3. **Recognize a standalone clear command** (`isClearCommand`): if the whole
+   sanitized/case-normalized segment is `clear`, case-insensitive, optionally
+   followed by engine punctuation (`.,!?;:`), return `{action:"clear"}`
+   immediately in both Buffer modes. This precedes submit stripping so
+   `clear send` remains ordinary submit text for the word `clear`.
+4. **Strip a trailing submit command** (`stripSubmitCommand`): the last word
    must be `enter`, `send`, or `submit`, case-insensitive, optionally followed
    by engine punctuation (`.,!?;:`). The command and its punctuation are
    removed; the remainder is trimmed. `return` is never a command.
-4. **Format**: spoken punctuation (`punctuateTranscript`) at the end of the
+5. **Format**: spoken punctuation (`punctuateTranscript`) at the end of the
    segment, then, only while the OpenCode pane gate is armed, skill-name
    normalization (`normalizeSkillNames`).
-5. **Decide the effect** from the Buffer toggle, the current visible text, and
+6. **Decide the effect** from the Buffer toggle, the current visible text, and
    the cap.
 
 Pauses between segments are not word separators and carry no state. There is no
@@ -50,16 +55,22 @@ PTY line model, no prompt parser, and no cross-segment join state.
 | Action | Fields | Meaning |
 |---|---|---|
 | `none` | — | Drop the segment (empty after sanitization/formatting). |
+| `clear` | — | Clear the current input line through the shared `^A ^K` action. |
 | `emit` | `text` | Buffer off, ordinary text: send to the PTY without Enter. |
 | `buffer` | `data` | Buffer on, ordinary text: append to the visible box. |
 | `submit` | `target: "pty" \| "buffer"`, `text` | Send `text` to the target, then one Enter. |
 | `limit` | `submit?: true` | Buffer-on append/submit would overflow; change nothing. |
 
-`app.js` maps `emit` and `submit`+`pty` to `sendPtyData` (the batching half of
-the old `sendInput`), which cannot re-enter the Buffer branch. `buffer` and
-`submit`+`buffer` move the caret to the end of the visible text and call
-`handleFullBufferInput`. The target is part of the result so the effect does
-not re-derive the mode.
+`app.js` maps `clear` to `clearInput()`, the same function the key bar
+**Clear** button calls. `clearInput()` sends the `^A ^K` macro through
+`sendInput`: with Buffer on it feeds `bufferEdit`, which moves to the start and
+cuts the whole line to the kill buffer, emptying the visible box; with Buffer
+off `sendPtyData` flushes pending printable input and sends both control bytes
+to the PTY. `app.js` maps `emit` and `submit`+`pty` to `sendPtyData` (the
+batching half of the old `sendInput`), which cannot re-enter the Buffer branch.
+`buffer` and `submit`+`buffer` move the caret to the end of the visible text
+and call `handleFullBufferInput`. The target is part of the result so the
+effect does not re-derive the mode.
 
 ## Spacing rule
 
@@ -90,6 +101,7 @@ Buffer on and Buffer off are independent surfaces:
 | Event | Visible Buffer (on) | Off-mode staging |
 |---|---|---|
 | Ordinary segment | Appended at the end; caret moves to the end. | Emitted immediately; nothing retained. |
+| Standalone `clear` | Box emptied, caret 0, Buffer stays on; kill buffer holds the cleared text. | `^A ^K` sent to the PTY after pending input is flushed. |
 | Submit segment | Remaining text appended, then the whole box and one Enter. | That segment's text and one Enter. |
 | Manual Enter / arrow / toggle off | Sends the box (toggle off clears it on success). | Not applicable. |
 | Voice off | Kept and still visible. | Nothing to keep. |
@@ -138,6 +150,12 @@ The guarantee is best-effort, matching the existing transport:
   state. Buffer-on is recommended for mixed typing and dictation.
 - The command word is matched at the end of one segment only; `enter enter`
   strips the final word and sends `enter` plus Enter.
+- A standalone `clear` segment is a command in both modes, so a prose segment
+  that is exactly the word `clear` clears the input line instead of typing it.
+  Multi-word phrases such as `clear the screen`, `please clear`, and
+  `clear send` are not clear commands.
+- In a non-shell TUI, `clear` still sends the raw `^A ^K` macro; the TUI's own
+  `^A`/`^K` bindings apply, and Buffer mode clears locally regardless.
 
 ## Removed helpers
 
@@ -157,8 +175,9 @@ a single `needsBoundarySpace` test, not a joiner.
 | Node coverage | `internal/web/testdata/client-logic.test.js`, `internal/web/testdata/voice.test.js`, `web-deploy-env/speech-server/clientassets/speech-client.test.js` |
 
 `node --test internal/web/testdata/client-logic.test.js` covers routing,
-spacing, boundary, cap composition, submit words, `return`, punctuation,
-normalization, and the absent removed symbols. `node --test
+spacing, boundary, cap composition, clear commands, the `^A ^K` buffer macro,
+keybar/voice clear wiring, submit words, `return`, punctuation, normalization,
+and the absent removed symbols. `node --test
 internal/web/testdata/voice.test.js` covers controller construction, CSRF
 headers, raw-text handoff, Opus-unsupported disable, streamed sentence
 serialization, phrase-interrupt queue clearing, takeover, visibility

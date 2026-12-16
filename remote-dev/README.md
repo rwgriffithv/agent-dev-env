@@ -425,9 +425,11 @@ bar, `visualViewport` resizing, touch scrolling, and reconnect with backoff.
 The terminal is vendored xterm.js 6.0.0 with `@xterm/addon-fit` 0.11.0 (MIT;
 license files are in the static directory). No CDN is used.
 
-Key bar: Ctrl/Alt latches, Esc, Tab, Shift+Tab, arrows, Ctrl+C/D, tmux prefix,
-paste, copy (mouse only), and font size. On desktop the bar starts hidden;
-toggle it from the top bar.
+Key bar: **Clear** first, then Esc, Tab, Shift+Tab, arrows, Home/End,
+PgUp/PgDn, Ctrl/Alt latches, Ctrl+C/D, tmux prefix, paste, copy (mouse only),
+and font size. Clear applies the `^A ^K` macro to the current input line in
+both shell and Buffer modes. On desktop the bar starts hidden; toggle it from
+the top bar.
 
 Touch scrolling: drag one finger vertically over the terminal. Inside the
 OpenCode TUI or any mouse-tracking app, the gesture is translated into wheel
@@ -503,10 +505,13 @@ touch device the box is a display surface: tapping it focuses the box, not the
 on-screen keyboard. Tap the **⌨** key or any key-bar key to return focus to the
 terminal before typing with the virtual keyboard.
 Pasting while Buffer is active inserts at the caret and converts CRLF/CR/LF to
-spaces; it never uses xterm's bracketed-paste path. The key bar's Esc, Tab,
-arrows, Home/End, `^C`, `^D`, and tmux keys remain explicit terminal actions and
-do not flush or send the buffer. If the socket is not open nothing is lost: the
-text stays and the mode stays on.
+spaces; it never uses xterm's bracketed-paste path. The key bar's **Clear**
+button empties the buffer through the same `^A ^K` editing path (the caret
+moves to the start and the line is cut to the end kill buffer), leaves Buffer
+on, and works the same way in the shell by sending `^A ^K` to the PTY. The key
+bar's Esc, Tab, arrows, Home/End, `^C`, `^D`, and tmux keys remain explicit
+terminal actions and do not flush or send the buffer. If the socket is not open
+nothing is lost: the text stays and the mode stays on.
 
 The **→** button sends the whole box as one frame with no newline; Enter sends
 the text and the newline as separate frames, matching typed input, so a TUI
@@ -573,7 +578,10 @@ disabled until the browser proves the Opus support each enabled feature needs.
   space and are sent only when you press Enter or the arrow. A spoken `enter`,
   `send`, or `submit` at the end of a finalized segment submits the preceding
   text (Buffer off) or the whole box (Buffer on) with exactly one Enter; see
-  [Spoken punctuation](#spoken-punctuation-dictation).
+  [Spoken punctuation](#spoken-punctuation-dictation). A finalized segment
+  that is just `clear` clears the current input line with the same shared
+  `^A ^K` action as the key bar Clear button; see
+  [Spoken clear command](#spoken-clear-command-dictation).
   While the active pane is the OpenCode TUI, known skill names followed by
   `skill` are rewritten to their exact registered hyphenated IDs (see
   [Spoken skill names](#spoken-skill-names-dictation)).
@@ -673,6 +681,20 @@ box.
 A sentence that legitimately ends with one of these words is a known false
 positive: `I studied the period` becomes `I studied the.`. The buffer is
 editable, and `full stop` is unambiguous when the word itself is intended.
+
+### Spoken clear command (dictation)
+
+A finalized segment whose entire content is `clear` (case-insensitive, with
+optional trailing engine punctuation) clears the current input line using the
+same shared `^A ^K` action as the key bar **Clear** button. With Buffer on it
+empties the visible buffer through the buffer editor and leaves Buffer on; with
+Buffer off it sends `^A ^K` to the PTY so readline clears the current shell
+line. The command must be the whole segment: `clear the screen`,
+`please clear`, `clearance`, and `clear send` (which submits the text `clear`)
+do not trigger it. Spoken punctuation such as `clear period` inserts `clear.`
+as ordinary text. In a non-shell TUI the macro is still sent literally; use the
+application's own clear or close controls if it interprets `^A`/`^K`
+differently.
 
 ### Spoken skill names (dictation)
 
@@ -851,9 +873,9 @@ instead of failing. The same suite covers the dictated skill-name normalizer;
 `go test ./...` covers the catalog route, the OpenCode skill client, the
 capability BFF, the pane command parser, and the `opencode` publisher flag.
 The shared Opus controller and AudioWorklet have their own `node --test` suite
-under `web-deploy-env/speech-server/clientassets/`. DOM layout, live WebCodecs
-audio, AEC, and the WebSocket transport have no automated browser fixture; they
-are covered by manual Chrome testing on desktop and Android.
+under `web-deploy-env/speech-server/clientassets/`. Visual layout and
+responsiveness, live WebCodecs audio, AEC, and the WebSocket transport remain
+manual Chrome checks on desktop and Android.
 
 ### Browser E2E
 
@@ -863,7 +885,8 @@ TLS at `https://127.0.0.1:18080` with an in-memory auth service and a fake
 terminal. It covers signed-out redirects, login/logout, the terminal shell and
 versioned assets, CSRF and session rejection on the capability BFF, the
 successful capability shape with `Cache-Control: no-store`, the absence of any
-`speech_phrases` capability, and the absence of any management token.
+`speech_phrases` capability, the absence of any management token, the
+Clear-first keybar order, and Buffer-mode clearing through the shared handler.
 
 ```bash
 cd agent-dev-env/remote-dev/e2e
@@ -955,7 +978,7 @@ In **Chrome on desktop**, verify:
 4. Open **Tabs**, switch windows, create one with **+**, and confirm the active
    tab and terminal focus; test `Escape` and an outside click close it.
 5. Start `opencode` in a tab and confirm it runs normally.
-6. Toggle **Buffer**, type several lines, and verify the caret: `Ctrl-A`/`Ctrl-E`/`Ctrl-B`/`Ctrl-F`, Home/End, `Ctrl-K`/`Ctrl-U`/`Ctrl-W` cut, `Ctrl-Y` yanks, and Backspace/Delete edit at the caret. Paste a multi-line block and confirm it inserts at the caret as spaces and does not execute. Send with the arrow and with Enter; each send clears the box, stays in Buffer mode, and reaches the shell once. In OpenCode, confirm Enter submits the composer rather than inserting a newline. A second empty Enter sends a bare newline. Type another line, toggle Buffer off, and confirm that text is sent once.
+6. Toggle **Buffer**, type several lines, and verify the caret: `Ctrl-A`/`Ctrl-E`/`Ctrl-B`/`Ctrl-F`, Home/End, `Ctrl-K`/`Ctrl-U`/`Ctrl-W` cut, `Ctrl-Y` yanks, and Backspace/Delete edit at the caret. Tap **Clear** (the first key-bar button) and confirm the box empties, the counter returns to `0/8000`, Buffer stays on, and subsequent text still sends. Paste a multi-line block and confirm it inserts at the caret as spaces and does not execute. Send with the arrow and with Enter; each send clears the box, stays in Buffer mode, and reaches the shell once. In OpenCode, confirm Enter submits the composer rather than inserting a newline. A second empty Enter sends a bare newline. Type another line, toggle Buffer off, and confirm that text is sent once. In a plain shell, type a line and tap **Clear**; confirm `^A ^K` clears the line without executing it.
 7. Toggle **Voice**: grant microphone access, dictate into the shell and the
    OpenCode composer, hear assistant prose sentence by sentence, confirm tool
    and reasoning output is silent, and toggle off to stop. Confirm the browser
@@ -986,9 +1009,12 @@ In **Chrome on desktop**, verify:
    Dictate `list files enter` in both modes and confirm the command word is
    removed and exactly one Enter is sent; with Buffer off the text is sent
    immediately, and with Buffer on it is appended and the whole box is sent.
-   Confirm `return` is ordinary text. Also dictate a segment that does not fit
-   the Buffer cap and confirm the whole segment is refused with the box
-   unchanged; a bare `enter` still sends the box.
+   Confirm `return` is ordinary text. Say a dedicated `clear` segment in both
+   modes and confirm the same clearing behavior as the **Clear** button; say
+   `clear the screen`, `please clear`, and `clear send` and confirm they do
+   not clear (the last submits the text `clear`). Also dictate a segment that
+   does not fit the Buffer cap and confirm the whole segment is refused with
+   the box unchanged; a bare `enter` still sends the box.
 9. With Voice on and `opencode` active at the workspace root, dictate
    `design change skill` with Buffer off; confirm the composer receives
    `design-change skill ` and no Enter. Repeat with Buffer on (not submitted),
@@ -1011,8 +1037,9 @@ In **Chrome on Android** (not only desktop emulation), verify:
 2. Open **Tabs** with the keyboard hidden and shown; switch windows, create one
    with **+**, and confirm the popup scrolls sideways rather than wrapping and
    that the terminal accepts input afterward.
-3. Key bar: Ctrl/Alt are sticky; Esc, Tab, arrows, PgUp/PgDn, paste, and copy
-   work.
+3. Key bar: Clear is the first key; Ctrl/Alt are sticky and appear further
+   down the row; Esc, Tab, arrows, PgUp/PgDn, paste, and copy work. Tap Clear
+   in a shell and in Buffer mode and confirm each clears the current input line.
 4. Rotate portrait/landscape with the keyboard open; the terminal refits and
    the page does not scroll away.
 5. Drag inside the TUI to scroll it; the page stays fixed. In a plain shell,
@@ -1043,7 +1070,8 @@ In **Chrome on Android** (not only desktop emulation), verify:
    unchanged, the next segment is separated correctly, and Buffer stays on.
    Repeat with Buffer off and confirm ordinary segments get one trailing space
    and no Enter. Dictate `list files send` and confirm the text is submitted
-   once with one Enter.
+   once with one Enter. Say a standalone `clear` segment in both modes and
+   confirm it clears the buffer or shell line respectively.
 10. With `opencode` active, dictate `design change skill` with Buffer on and
     off; confirm `design-change skill` and that the same phrase in a shell tab
     is unchanged.

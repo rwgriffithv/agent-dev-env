@@ -102,9 +102,10 @@ test('dictationAction ignores current and maxChars when Buffer is off', () => {
 
 test('the removed dictation helpers and actions are gone', () => {
   assert.equal(logic.dictationJoiner, undefined);
-  const allowed = new Set(['none', 'emit', 'buffer', 'submit', 'limit']);
+  const allowed = new Set(['none', 'clear', 'emit', 'buffer', 'submit', 'limit']);
   const cases = [
     ['', '', false, 8000],
+    ['clear', 'Hello.', true, 8000],
     ['hello', '', false, 8000],
     ['hello', 'Hello.', true, 8000],
     ['list files enter', 'Hello.', true, 8000],
@@ -338,9 +339,40 @@ test('sendDictation dispatches every dictation action', () => {
   const end = app.indexOf('function updateFullBufferUi', start);
   assert.ok(start !== -1 && end > start, 'sendDictation not found in app.js');
   const body = app.slice(start, end);
-  for (const action of ['emit', 'buffer', 'submit', 'limit']) {
+  for (const action of ['clear', 'emit', 'buffer', 'submit', 'limit']) {
     assert.match(body, new RegExp("case '" + action + "':"), action + ' is not handled');
   }
+});
+
+test('the clear macro empties the buffer from any caret position', () => {
+  assert.deepEqual(shape(logic.bufferEdit(
+    { text: 'hello world', cursor: 5, kill: 'old' }, '\u0001\u000b', 8000
+  )), {
+    text: '', cursor: 0, kill: 'hello world', action: 'none'
+  });
+  assert.deepEqual(shape(logic.bufferEdit(
+    { text: '', cursor: 0, kill: 'old' }, '\u0001\u000b', 8000
+  )), {
+    text: '', cursor: 0, kill: 'old', action: 'none'
+  });
+});
+
+test('the clear button and voice action share one clear input path', () => {
+  const template = fs.readFileSync(path.join(__dirname, '..', 'templates', 'terminal.html'), 'utf8');
+  const app = fs.readFileSync(path.join(__dirname, '..', 'static', 'app.js'), 'utf8');
+  const mobile = fs.readFileSync(path.join(__dirname, '..', 'static', 'mobile.js'), 'utf8');
+  const keybar = template.slice(template.indexOf('<nav id="keybar"'));
+  const firstButton = /<button[^>]*>/.exec(keybar);
+  assert.ok(firstButton, 'keybar has no buttons');
+  assert.match(firstButton[0], /data-action="clear"/);
+  assert.ok(keybar.indexOf('data-action="clear"') < keybar.indexOf('data-action="ctrl"'));
+  assert.ok(keybar.indexOf('data-action="clear"') < keybar.indexOf('data-action="alt"'));
+  assert.ok(mobile.includes("if (action === 'clear')"));
+  assert.ok(mobile.includes('RemoteDev.clearInput();'));
+  assert.ok(app.includes("var CLEAR_LINE_MACRO = '\\u0001\\u000b';"));
+  assert.ok(app.includes('function clearInput() {\n    sendInput(CLEAR_LINE_MACRO);\n  }'));
+  assert.ok(app.includes("case 'clear':\n        clearInput();"));
+  assert.ok(app.includes('window.RemoteDev.clearInput = clearInput;'));
 });
 
 test('bufferEdit appends printable text and enforces the cap', () => {
@@ -606,6 +638,45 @@ test('closeOutcome probes only after repeated handshake failures', () => {
   const normal = logic.closeOutcome(1000, 0, 3);
   assert.equal(normal.attempt, 1);
   assert.equal(normal.schedule, true);
+});
+
+test('dictationAction clears only on a standalone clear segment', () => {
+  for (const transcript of ['clear', 'CLEAR', 'Clear', ' clear ', 'clear.', 'CLEAR!']) {
+    for (const fullBuffer of [false, true]) {
+      assert.deepEqual(
+        shape(logic.dictationAction(transcript, 'draft text', fullBuffer, 8, 'en-US')),
+        { action: 'clear' },
+        transcript + ' fullBuffer=' + fullBuffer
+      );
+    }
+  }
+  for (const transcript of [
+    'clear the screen',
+    'please clear',
+    'clearance',
+    'clear clear',
+    'clear period'
+  ]) {
+    assert.notEqual(
+      logic.dictationAction(transcript, '', false, 8000, 'en-US').action,
+      'clear',
+      transcript
+    );
+  }
+  assert.deepEqual(shape(logic.dictationAction('clear enter', '', false, 8000, 'en-US')), {
+    action: 'submit',
+    target: 'pty',
+    text: 'clear'
+  });
+  assert.deepEqual(shape(logic.dictationAction('clear send', 'draft', true, 8000, 'en-US')), {
+    action: 'submit',
+    target: 'buffer',
+    text: ' clear'
+  });
+  assert.deepEqual(shape(logic.dictationAction('clear period', '', false, 8000, 'en-US')), {
+    action: 'emit',
+    text: 'clear. '
+  });
 });
 
 test('dictationAction treats enter/send/submit as trailing submit commands', () => {

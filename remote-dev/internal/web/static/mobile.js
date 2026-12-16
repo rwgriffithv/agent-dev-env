@@ -126,6 +126,19 @@
         return;
       }
       var action = button.dataset.action;
+      if (action === 'clear') {
+        if (typeof RemoteDev.setCtrl === 'function') {
+          RemoteDev.setCtrl(false);
+        }
+        if (typeof RemoteDev.setAlt === 'function') {
+          RemoteDev.setAlt(false);
+        }
+        if (typeof RemoteDev.clearInput === 'function') {
+          RemoteDev.clearInput();
+        }
+        focusTerminal();
+        return;
+      }
       if (action === 'ctrl') {
         RemoteDev.setCtrl(button.getAttribute('aria-pressed') !== 'true');
         return;

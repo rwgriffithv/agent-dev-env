@@ -703,6 +703,10 @@
   // plus the Enter path's one byte, well under wsReadLimit (64 KiB). The cap
   // is low enough to leave headroom for the mobile DOM render as well.
   var FULL_BUFFER_MAX_CHARS = 8000;
+  // The Clear key and standalone spoken "clear" share the readline ^A ^K
+  // macro. In Buffer mode sendInput feeds it to bufferEdit, which clears the
+  // box; in shell mode it flushes pending text and sends both control bytes.
+  var CLEAR_LINE_MACRO = '\u0001\u000b';
   var fullBuffer = readPreference('rd-full-buffer') === '1';
   var inputBuffer = '';
   var inputTimer = null;
@@ -951,6 +955,10 @@
     sendPtyData(data);
   }
 
+  function clearInput() {
+    sendInput(CLEAR_LINE_MACRO);
+  }
+
   // Dictation entry point. clientLogic.dictationAction owns sanitization,
   // punctuation, routing, and the spacing decision; this function only performs
   // effects. Voice appends at the end of the visible buffer; typed input keeps
@@ -960,6 +968,9 @@
       transcript, bufferText, fullBuffer, FULL_BUFFER_MAX_CHARS, lang,
       { opencode: paneOpenCode && paneAlternate, skills: dictationSkills });
     switch (decision.action) {
+      case 'clear':
+        clearInput();
+        return;
       case 'emit':
         // Off mode: each finalized segment is sent immediately without Enter.
         sendPtyData(decision.text);
@@ -1635,6 +1646,7 @@
   window.RemoteDev.sendRaw = sendRaw;
   window.RemoteDev.sendInput = sendInput;
   window.RemoteDev.sendKey = sendKey;
+  window.RemoteDev.clearInput = clearInput;
   window.RemoteDev.pasteText = pasteRemote;
   window.RemoteDev.sendDictation = sendDictation;
   window.RemoteDev.refreshDictationSkills = requestDictationSkills;

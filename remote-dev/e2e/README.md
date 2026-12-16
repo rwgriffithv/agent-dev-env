@@ -21,11 +21,13 @@ errors for the fixture only.
 Covered:
 
 - signed-out redirect, login, terminal shell, versioned assets, logout;
+- Clear-first keybar order and Buffer-mode clearing through the shared handler;
 - missing-CSRF and unauthenticated capability rejection;
 - successful capability shape, `Cache-Control: no-store`, absence of a
   `speech_phrases` capability, and absence of the management token or session
   credential.
 
-Not covered here: live audio, microphone/AEC, WSS transport, DOM layout, and the
-real tunnel. Those remain manual checks against the deployed stack. The Go
+Not covered here: live audio, microphone/AEC, WSS transport, visual layout and
+responsiveness, pointer actionability under the fixture overlay, and the real
+tunnel. Those remain manual checks against the deployed stack. The Go
 `httptest` suite remains the authority for the forged/missing-Origin matrix.

@@ -221,6 +221,7 @@
   // keeps Buffer/PTY routing pure and testable; app.js owns the effects.
   // Returns:
   //   none   drop the segment (empty)
+  //   clear  clear the current input line in either PTY or Buffer mode
   //   emit   send text to the PTY without Enter (Buffer off, ordinary text)
   //   buffer append data to the visible box without submitting (Buffer on)
   //   submit send text to target and press Enter once
@@ -231,6 +232,15 @@
   // punctuation) is removed; an empty remainder means a bare Enter. "return"
   // is ordinary text.
   var SUBMIT_COMMAND = /(?:^|\s)(?:enter|send|submit)[.,!?;:]*\s*$/i;
+
+  // A clear command is recognized only when the whole finalized segment is the
+  // single word "clear", ignoring case and optional engine punctuation. This
+  // runs before submit stripping so "clear send" stays ordinary submit text.
+  var CLEAR_COMMAND = /^clear[.,!?;:]*$/i;
+
+  function isClearCommand(text) {
+    return CLEAR_COMMAND.test(String(text == null ? '' : text).trim());
+  }
 
   function stripSubmitCommand(clean) {
     var match = SUBMIT_COMMAND.exec(clean);
@@ -336,6 +346,9 @@
     var sanitized = normalizeTranscriptCase(sanitizeTranscript(transcript));
     if (!sanitized) {
       return { action: 'none' };
+    }
+    if (isClearCommand(sanitized)) {
+      return { action: 'clear' };
     }
     // Strip the command before punctuation conversion so "period send" still
     // becomes "period" → "." and then submits.
