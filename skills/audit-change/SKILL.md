@@ -29,6 +29,16 @@ maintenance of an area. Do not use to design a fix that needs a structural decis
 ### Phase 2: Static and Coherence Audit
 - Run the project's configured lint, type-check, security, and test commands; discover them
   from project rules, README, and CI. npm and Go command lists are examples, not defaults.
+- **E2E gate:** after lint, type-check, and unit tests, discover the project's E2E command
+  from project rules, README, package manifests, and CI. Prefer the command CI runs over an
+  interactive or UI variant; run every applicable suite (for example parent and submodule)
+  with a bounded, non-interactive timeout. Record each command verbatim, including its
+  working directory. Run them when present, using the project's documented setup. Do not
+  substitute a custom one-off command. npm and Playwright examples are illustrative, not
+  mandatory; Go and other project types are first-class.
+- **E2E failure handling:** a failing or unrun E2E suite is a finding. If the environment
+  cannot run it (for example, no browser and no install path), the audit records the exact
+  failure and asks the operator whether to waive it; it does not silently skip.
 - **Plan adherence:** every plan item implemented, no scope creep, docs and tests updated.
 - **Code coherence:** one implementation per concept; consistent validation, errors, and
   return shapes; respected boundaries; no dead or unreachable paths.
@@ -61,7 +71,8 @@ maintenance of an area. Do not use to design a fix that needs a structural decis
 
 ### Phase 5: Report and Host Verification
 - Write `docs/tmp/YYYY-MM-DD-audit-report.md` with scope, plan reference, rules, commands,
-  loop count, findings with severity and disposition, host result, and next steps.
+  loop count, findings with severity and disposition, an `E2E` row with command, result, and
+  waiver reason, host result, and next steps.
 - **Host gate:** the change is not complete while a required host check is `Failed`. Record
   `Passed`, `Failed`, or `Waived` with a reason.
 - Present the report and residual Nits to the operator.
@@ -72,5 +83,6 @@ maintenance of an area. Do not use to design a fix that needs a structural decis
 - High, Medium, and Low findings are resolved or explicitly accepted; the final fresh audit
   leaves only a few Nits.
 - Architectural findings are handed to `design-change`.
+- E2E is `Passed` or explicitly `Waived` with a reason; a required `Failed` blocks completion.
 - Host verification is `Passed` or explicitly `Waived`.
 - No unrelated fixes are mixed into the audit.
