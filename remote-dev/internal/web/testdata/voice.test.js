@@ -225,6 +225,7 @@ test('click creates the shared controller with CSRF and wires final dictation', 
   assert.equal(config.capabilityHeaders['X-CSRF-Token'], 'csrf-token');
   assert.equal(config.stt.enabled, true);
   assert.equal(config.interrupt.duringTts, true);
+  assert.equal(config.phrases, undefined);
   assert.equal(config.tts.enabled, true);
   assert.equal(config.tts.interrupt, true);
   assert.equal(typeof config.onNotice, 'function');

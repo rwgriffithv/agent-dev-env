@@ -10,6 +10,7 @@ interface CapabilityBody {
     maxSessionSeconds: number;
   };
   tts?: { token: string; expiresAt: number; maxChars: number; maxRequests: number };
+  phrases?: unknown;
   modes: string[];
 }
 
@@ -72,6 +73,7 @@ test("the BFF returns only short-lived speech capabilities with no-store", async
   expect(result.cache).toBe("no-store");
   const body: CapabilityBody = result.body;
   expect(body.modes).toEqual(["stt", "interrupt"]);
+  expect(body.phrases).toBeUndefined();
   expect(body.stt).toMatchObject({ token: "capability-speech_stt", maxSessionSeconds: 600 });
   expect(body.interrupt).toMatchObject({
     token: "capability-speech_interrupt",

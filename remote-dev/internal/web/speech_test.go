@@ -179,6 +179,47 @@ func TestSpeechCapabilityMintsConfiguredPurposes(t *testing.T) {
 	}
 }
 
+func TestSpeechCapabilityIgnoresPhrasesRequestAndMintsNoPhrases(t *testing.T) {
+	_, httpServer, auth := newSpeechTestServer(t)
+	access, csrf, csrfToken := tabCredentials(t, httpServer.URL)
+
+	request, _ := http.NewRequest(http.MethodPost, httpServer.URL+"/api/speech/capability",
+		strings.NewReader(`{"phrasesProfile":"commands"}`))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Origin", "https://rdev.example.com")
+	request.Header.Set("X-CSRF-Token", csrfToken)
+	request.AddCookie(access)
+	request.AddCookie(csrf)
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatalf("POST /api/speech/capability: %v", err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	if response.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(response.Body)
+		t.Fatalf("status = %d, want 200: %s", response.StatusCode, body)
+	}
+	var raw map[string]json.RawMessage
+	if err := json.NewDecoder(response.Body).Decode(&raw); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if _, ok := raw["phrases"]; ok {
+		t.Fatal("remote-dev capability response must not include phrases")
+	}
+	var payload speechCapabilityResponse
+	if err := json.Unmarshal(raw["modes"], &payload.Modes); err != nil {
+		t.Fatalf("decode modes: %v", err)
+	}
+	if len(payload.Modes) != 2 || payload.Modes[0] != "stt" || payload.Modes[1] != "interrupt" {
+		t.Fatalf("modes = %v, want [stt interrupt]", payload.Modes)
+	}
+	for _, request := range auth.recorded() {
+		if request.Purpose == "speech_phrases" {
+			t.Fatal("remote-dev must not mint speech_phrases")
+		}
+	}
+}
+
 func TestSpeechCapabilityOmitsInterruptWithoutProfile(t *testing.T) {
 	server, httpServer, auth := newSpeechTestServer(t)
 	server.Config.SpeechInterruptProfile = ""

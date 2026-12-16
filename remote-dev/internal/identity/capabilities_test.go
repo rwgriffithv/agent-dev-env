@@ -37,6 +37,12 @@ func testSpeechContract() SpeechContract {
 				MaxMintsPerMinute: 120,
 			},
 			{
+				Name: "speech_phrases", Description: "Stream STT with detection-only phrase matches.", Audience: "speech",
+				DefaultTTLSeconds: 600, MaxTTLSeconds: 3600,
+				ClaimSchema:       json.RawMessage(`{"required":["phrase_profile","max_session_seconds"],"properties":{"phrase_profile":{"type":"string"},"max_session_seconds":{"type":"integer","minimum":60,"maximum":3600}}}`),
+				MaxMintsPerMinute: 120,
+			},
+			{
 				Name: "speech_tts", Description: "Synthesize speech.", Audience: "speech",
 				DefaultTTLSeconds: 600, MaxTTLSeconds: 3600,
 				ClaimSchema:       json.RawMessage(`{"required":["max_chars","max_requests"],"properties":{"max_chars":{"type":"integer","minimum":1,"maximum":4000},"max_requests":{"type":"integer","minimum":1,"maximum":1000}}}`),
@@ -134,11 +140,14 @@ func TestSeedRegistersSpeechPurposesAndIsIdempotent(t *testing.T) {
 	}
 	fakeAuth.mu.Lock()
 	defer fakeAuth.mu.Unlock()
-	if len(fakeAuth.purposes) != 3 {
-		t.Fatalf("purposes = %d, want 3", len(fakeAuth.purposes))
+	if len(fakeAuth.purposes) != 4 {
+		t.Fatalf("purposes = %d, want 4", len(fakeAuth.purposes))
 	}
-	if fakeAuth.purposeCalls != 3 {
-		t.Fatalf("purpose writes = %d, want 3 (second run must be a no-op)", fakeAuth.purposeCalls)
+	if fakeAuth.purposeCalls != 4 {
+		t.Fatalf("purpose writes = %d, want 4 (second run must be a no-op)", fakeAuth.purposeCalls)
+	}
+	if fakeAuth.purposes["speech_phrases"] == nil {
+		t.Fatal("seed did not register speech_phrases")
 	}
 	for name, purpose := range fakeAuth.purposes {
 		if len(purpose.ServiceMinters) != 0 {
