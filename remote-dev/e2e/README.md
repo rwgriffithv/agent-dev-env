@@ -22,8 +22,9 @@ Covered:
 
 - signed-out redirect, login, terminal shell, versioned assets, logout;
 - missing-CSRF and unauthenticated capability rejection;
-- successful capability shape, `Cache-Control: no-store`, and absence of the
-  management token or session credential.
+- successful capability shape, `Cache-Control: no-store`, absence of a
+  `speech_phrases` capability, and absence of the management token or session
+  credential.
 
 Not covered here: live audio, microphone/AEC, WSS transport, DOM layout, and the
 real tunnel. Those remain manual checks against the deployed stack. The Go
