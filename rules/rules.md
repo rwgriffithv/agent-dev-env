@@ -96,6 +96,7 @@ The shared rules directory contains:
 | `client-ip-standards.md` | Real client IP behind proxies/tunnels: private-peer trust, CF-Connecting-IP at the edge (never X-Forwarded-For), X-Client-IP only for backend-only services, validation |
 | `config-standards.md` | Configuration layering and format selection: env vs. Compose vs. code defaults vs. database settings vs. structured files; secrets, precedence, first-boot seeds, contract checks |
 | `container-standards.md` | Container images and Compose: users, layers, privileges, filesystem, network exposure, Dockerfile vs. Compose responsibilities, healthchecks, dev-only agent state |
+| `css-standards.md` | Stylesheet ownership and scoping: component internals vs. parent slot hooks, semantic naming and state attributes, selector specificity, tokens, layout/media, lifecycle cleanup |
 | `database-standards.md` | Schema design, naming, migrations, queries, SQLite pragmas, service initialization, backups |
 | `documentation-standards.md` | Documentation scope and accuracy: single source of truth, submodule ownership, consistency with implementation, Quick Start first |
 | `env-standards.md` | Environment files: ownership split, naming, required/optional/generated/first-boot values, empty-is-unset, secrets, initialization |
