@@ -594,20 +594,34 @@ disabled until the browser proves the Opus support each enabled feature needs.
   [Spoken clear command](#spoken-clear-command-dictation).
   While the active pane is the OpenCode TUI, known skill names followed by
   `skill` are rewritten to their exact registered hyphenated IDs (see
-  [Spoken skill names](#spoken-skill-names-dictation)).
+  [Spoken skill names](#spoken-skill-names-dictation)). While that pane shows
+  an OpenCode form prompt and Buffer is off, dictated text dismisses the form
+  with one `Escape` (the tool receives its dismissal) and, after the matching
+  close event, sends the transcript through the normal composer path; while a
+  permission prompt is open, dictation is held with a status notice and never
+  approves or rejects automatically. Prompt state comes from structured
+  OpenCode events, works whenever Voice has STT or TTS, and is skipped in
+  Buffer mode.
   Hidden tabs stop capture and resume when the page is visible. A microphone
   or capture failure disables dictation with a notice while reading can remain
   available.
 - **TTS:** the same toggle reads new assistant text for the current root
   OpenCode session, sentence by sentence, as it streams. The app subscribes
   read-only to the TUI's local OpenCode event API and relays only
-  `session.text.delta` and `session.text.ended` events through authenticated
-  `GET /api/voice/stream`; `session.viewed` selects the root session and is not
-  spoken. Shell stdout/stderr, tool calls, reasoning, and subagent sessions are
-  never spoken. Each sentence is sent to the self-hosted `/speech/synthesis`
-  service and decoded from the framed Opus stream; playback starts before the
-  whole reply is synthesized. TTS needs the TUI's OpenCode service; if it is
-  not running the toggle still dictates and the title shows that it is waiting.
+  `session.text.delta` and `session.text.ended` assistant text events plus
+  structured `form.*` and `permission.*` prompt open/close events through
+  authenticated `GET /api/voice/stream`; `session.viewed` selects the root
+  session and is not spoken. Prompt open events are read once as form title,
+  field titles/descriptions, options (including the custom free-text option),
+  or permission action/resources/message/choices; close events clear state and
+  are not spoken. Form answers, permission replies, shell stdout/stderr, tool
+  calls, reasoning, and subagent sessions are never spoken. Prompt state uses
+  live events only, so a prompt opened before the voice stream connects or
+  across a reconnect is not tracked. Each sentence is sent to the self-hosted
+  `/speech/synthesis` service and decoded from the framed Opus stream; playback
+  starts before the whole reply is synthesized. TTS needs the TUI's OpenCode
+  service; if it is not running the toggle still dictates and the title shows
+  that it is waiting.
   The shared client switches recognition to interrupt mode while reading. With echo
   cancellation available, a configured phrase stops playback and aborts
   synthesis, then recognition returns to STT. When AEC is unavailable or
@@ -1047,7 +1061,19 @@ In **Chrome on desktop**, verify:
    active, and confirm dictation still works with no normalization; then unblock
    and reload, confirm normalization works, block the refresh without reloading,
    and confirm the last successful catalog is still used.
-10. With Voice on, open a second tab and take over the terminal. Confirm the
+10. With Voice on and OpenCode active at the workspace root, trigger a TUI form
+    prompt and a permission prompt. Confirm TTS reads the form title, field
+    descriptions, options, and custom free-text option once, after assistant
+    text, and reads the permission action, resources, and choices. With Buffer
+    off, dictate while the form is open and confirm it dismisses and the
+    transcript appears in the composer; submit it with keys or a spoken
+    `enter`/`send`/`submit`. While the permission prompt is open, dictate and
+    confirm no keys or text are sent and a status notice explains to choose
+    with keys; approve or reject with keys and confirm dictation resumes. With
+    Buffer on, confirm prompt dictation stays in the Buffer. Switch the viewed
+    root session and confirm stale prompt routing clears; a prompt opened
+    before Voice/stream connects is not tracked by design.
+11. With Voice on, open a second tab and take over the terminal. Confirm the
     first tab shows the takeover overlay, pauses voice, and does not reconnect
     its voice stream; click **Take over** in the first tab and confirm voice
     resumes without a reconnect loop.
@@ -1153,6 +1179,8 @@ In **Chrome on Android** (not only desktop emulation), verify:
 | A spoken `period` or `comma` is sent literally, or a word is replaced | Spoken punctuation is English-only and matches only the final word or phrase of a finalized segment. Check the recognition language; `a period of time` is intentionally unchanged. A sentence-final `period` is the known false positive: edit the buffer or say `full stop` when the word is literal. |
 | A spoken skill name is not hyphenated | Normalization runs only while the active pane is the OpenCode TUI (foreground command `opencode`, alternate screen), uses the exact IDs registered for the workspace, and needs the skill-catalog request to have succeeded. The catalog depends on the TUI's local OpenCode service, just like TTS, so confirm OpenCode is running and its service is discoverable. Launch `opencode` directly (a wrapper that reports `node`/`bun` is not detected), wait one 3-second pane poll after launch, and launch at the workspace root; a TUI started in a subdirectory may register a different skill set. Unknown names, plural `skills`, and `skill's`/`skill-set` are unchanged by design. After a failed tab action, re-select the tab or reconnect to re-arm normalization. |
 | Skill normalization still uses an old catalog after adding a skill | The catalog refreshes when OpenCode becomes active and when the page becomes visible; a failed refresh keeps the last successful list. Reload the page or switch away and back to the OpenCode pane to force a refresh. |
+| Dictation does not behave as expected while an OpenCode prompt is open | Prompt routing uses live OpenCode prompt events and applies only while Buffer is off and the active pane is the OpenCode TUI. A form dismisses with `Escape` and sends the transcript to the composer after the close event; a permission prompt holds dictation with a status notice so `Enter` or `Escape` cannot approve or reject it automatically. A prompt opened before Voice or the event stream connected is not tracked by design; dismiss or answer it with keys, or switch the viewed session and retry. |
+| Voice ignores OpenCode prompt speech or routing after a rebuild | An already-open page can reconnect its terminal and voice streams without reloading its scripts. Reload the page once so the content-hashed client-logic, app, and voice assets load, then retry with Voice on. |
 | Buffer stops accepting text | The counter is at `8000/8000` and the status says the buffer is full. Press Enter or the arrow to send and clear it, or Backspace to free room. A dictated segment that does not fit is refused as a whole; for a submit segment the status says the submit was not applied. The box is unchanged, so re-dictate after clearing. |
 | A dictated sentence submits unexpectedly | `enter`, `send`, and `submit` are trailing submit commands in both Buffer modes; a sentence ending in one of those words submits. Rephrase it, or use the Buffer to review before sending. |
 

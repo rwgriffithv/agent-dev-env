@@ -344,6 +344,20 @@ test('sendDictation dispatches every dictation action', () => {
   }
 });
 
+test('sendDictation routes OpenCode prompts before normal dictation', () => {
+  const app = fs.readFileSync(path.join(__dirname, '..', 'static', 'app.js'), 'utf8');
+  const start = app.indexOf('function sendDictation');
+  const end = app.indexOf('function updateFullBufferUi', start);
+  assert.ok(start !== -1 && end > start, 'sendDictation not found in app.js');
+  const body = app.slice(start, end);
+  assert.match(body, /clientLogic\.promptRoute\(/);
+  assert.ok(body.includes("promptPlan === 'hold-permission'"));
+  assert.ok(body.includes("promptPlan === 'dismiss-form'"));
+  assert.ok(body.includes(String.raw`sendPtyData('\u001b')`));
+  assert.ok(app.includes('window.RemoteDev.applyVoicePrompt = applyVoicePrompt;'));
+  assert.ok(app.includes('window.RemoteDev.clearVoicePrompt = clearVoicePrompt;'));
+});
+
 test('the clear macro empties the buffer from any caret position', () => {
   assert.deepEqual(shape(logic.bufferEdit(
     { text: 'hello world', cursor: 5, kill: 'old' }, '\u0001\u000b', 8000
@@ -927,4 +941,101 @@ test('dictationAction composes normalization with punctuation and submit command
   assert.deepEqual(shape(logic.dictationAction('review council skill', '', true, 8000, 'en-US', context)), {
     action: 'buffer', data: 'review-council skill '
   });
+});
+
+test('promptSpeechText renders form title, fields, descriptions, options, and custom free text', () => {
+  const speech = logic.promptSpeechText({
+    action: 'open',
+    kind: 'form',
+    id: 'frm_1',
+    sessionID: 'ses_1',
+    title: 'Questions',
+    fields: [{
+      key: 'q0',
+      title: 'Which features?',
+      description: 'Select all that apply.',
+      type: 'multiselect',
+      custom: true,
+      options: [
+        { label: 'Alpha', description: 'First' },
+        { label: 'Beta' }
+      ]
+    }]
+  });
+  assert.equal(speech,
+    'Questions. Which features? Select all that apply. Multiple choices are allowed. ' +
+    'Option 1: Alpha. First. Option 2: Beta. You can type your own answer.');
+});
+
+test('promptSpeechText renders permission action, resources, message, and choices', () => {
+  const base = {
+    action: 'open',
+    kind: 'permission',
+    id: 'per_1',
+    sessionID: 'ses_1',
+    actionName: 'bash',
+    resources: ['git status', 'pwd'],
+    message: 'Allow running commands?'
+  };
+  assert.equal(logic.promptSpeechText({ ...base, alwaysAllow: true }),
+    'Permission requested: bash. Resources: git status, pwd. ' +
+    'Allow running commands? Options: Allow once, Always allow, or Reject.');
+  assert.equal(logic.promptSpeechText({ ...base, resources: ['git status'], message: '' }),
+    'Permission requested: bash. Resource: git status. Options: Allow once, or Reject.');
+});
+
+test('promptSpeechText ignores close/malformed frames and sanitizes or bounds content', () => {
+  assert.equal(logic.promptSpeechText(null), '');
+  assert.equal(logic.promptSpeechText({ action: 'closed', kind: 'form', id: 'frm_1', sessionID: 's' }), '');
+  assert.equal(logic.promptSpeechText({ action: 'open', kind: 'form', id: '', sessionID: 's' }), '');
+  assert.equal(logic.promptSpeechText({ action: 'open', kind: 'other', id: 'x', sessionID: 's' }), '');
+  assert.equal(logic.promptSpeechText({ action: 'open', kind: 'form', id: 'f', sessionID: 's', title: '\u001b[31m' }), 'OpenCode question.');
+
+  const escaped = logic.promptSpeechText({
+    action: 'open',
+    kind: 'form',
+    id: 'f',
+    sessionID: 's',
+    title: '\u001b[31mRed\u001b[0m\u0007',
+    fields: [{ title: 'Pick', options: [{ label: '\u001b]0;title\u0007Alpha' }] }]
+  });
+  assert.equal(escaped, 'Red. Pick. Option 1: Alpha.');
+  assert.doesNotMatch(escaped, /[\u0000-\u001f\u007f-\u009f]/);
+
+  const fields = [];
+  for (let index = 1; index <= 20; index += 1) {
+    fields.push({ title: 'Field ' + index });
+  }
+  const options = [];
+  for (let index = 1; index <= 30; index += 1) {
+    options.push({ label: 'Choice' + index });
+  }
+  fields[0].options = options;
+  fields[0].title = 'x'.repeat(800);
+  const bounded = logic.promptSpeechText({
+    action: 'open', kind: 'form', id: 'f', sessionID: 's', title: 'Many', fields
+  });
+  assert.ok(bounded.length <= 4000);
+  assert.ok(!bounded.includes('Field 17'), 'field cap exceeded');
+  assert.ok(bounded.includes('Option 24: Choice24'), 'last allowed option missing');
+  assert.ok(!bounded.includes('Option 25'), 'option cap exceeded');
+  assert.ok(!bounded.includes('x'.repeat(501)), 'field text cap exceeded');
+});
+
+test('promptRoute classifies prompt dictation only for the active OpenCode pane outside Buffer', () => {
+  const form = { action: 'open', kind: 'form', id: 'frm_1', sessionID: 's' };
+  const permission = { action: 'open', kind: 'permission', id: 'per_1', sessionID: 's' };
+  const openCode = { opencode: true, buffer: false };
+  assert.equal(logic.promptRoute(form, openCode), 'dismiss-form');
+  assert.equal(logic.promptRoute(permission, openCode), 'hold-permission');
+  assert.equal(logic.promptRoute(form, { opencode: false, buffer: false }), 'pass');
+  assert.equal(logic.promptRoute(permission, { opencode: false, buffer: false }), 'pass');
+  assert.equal(logic.promptRoute(form, { opencode: true, buffer: true }), 'pass');
+  assert.equal(logic.promptRoute(permission, { opencode: true, buffer: true }), 'pass');
+  assert.equal(logic.promptRoute({ ...form, action: 'closed' }, openCode), 'pass');
+  assert.equal(logic.promptRoute({ ...form, kind: 'other' }, openCode), 'pass');
+  assert.equal(logic.promptRoute({ ...form, id: '' }, openCode), 'pass');
+  assert.equal(logic.promptRoute({ ...form, sessionID: '' }, openCode), 'pass');
+  assert.equal(logic.promptRoute(null, openCode), 'pass');
+  assert.equal(logic.promptRoute(form, null), 'pass');
 });

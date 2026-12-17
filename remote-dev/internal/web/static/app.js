@@ -65,6 +65,10 @@
   // Exact skill IDs for dictation, scoped to the page session and refreshed
   // from the authenticated same-origin endpoint.
   var dictationSkills = [];
+  var openCodePrompts = [];
+  var promptDismiss = null;
+  var MAX_OPEN_CODE_PROMPTS = 8;
+  var PROMPT_DISMISS_TIMEOUT_MS = 2000;
   var skillRefreshInFlight = false;
   var skillRefreshRetryTimer = 0;
   var skillRefreshRetryUsed = false;
@@ -921,27 +925,28 @@
   // Send data to the PTY. Voice calls this directly for Buffer-off dictation so
   // the emit/submit path cannot re-enter the Buffer branch when the mode has
   // changed. A key must follow the server-side copy-mode cancel, so pending
-  // scroll is dropped before any input frame.
+  // scroll is dropped before any input frame. Returns false only when a raw
+  // action could not be sent on the open socket.
   function sendPtyData(data) {
     cancelPendingScroll();
     if (!data) {
-      return;
+      return true;
     }
     // Anything with a control byte (including \r, \t, \u007f, and escape
     // sequences) is an action, not text. Keep ordering by flushing first.
     if (/[\x00-\x1f\x7f]/.test(data)) {
       flushInput();
-      sendRaw(data);
-      return;
+      return sendRaw(data);
     }
     inputBuffer += data;
     if (inputBuffer.length >= BATCH_MAX_CHARS) {
       flushInput();
-      return;
+      return true;
     }
     if (!inputTimer) {
       inputTimer = window.setTimeout(flushInput, BATCH_WINDOW_MS);
     }
+    return true;
   }
 
   function sendInput(data) {
@@ -959,11 +964,116 @@
     sendInput(CLEAR_LINE_MACRO);
   }
 
+  function activeOpenCodePrompt() {
+    return openCodePrompts.length > 0 ? openCodePrompts[openCodePrompts.length - 1] : null;
+  }
+
+  function removeOpenCodePrompt(kind, id) {
+    for (var index = openCodePrompts.length - 1; index >= 0; index -= 1) {
+      if (openCodePrompts[index].kind === kind && openCodePrompts[index].id === id) {
+        openCodePrompts.splice(index, 1);
+      }
+    }
+  }
+
+  // voice.js forwards structured OpenCode prompt open/close frames. The map is
+  // bounded and ordered by open time; the newest active prompt owns dictation.
+  function applyVoicePrompt(frame) {
+    if (!frame || typeof frame !== 'object') {
+      return;
+    }
+    if (frame.kind !== 'form' && frame.kind !== 'permission') {
+      return;
+    }
+    if (typeof frame.id !== 'string' || !frame.id ||
+      typeof frame.sessionID !== 'string' || !frame.sessionID) {
+      return;
+    }
+    if (frame.action === 'open') {
+      removeOpenCodePrompt(frame.kind, frame.id);
+      if (openCodePrompts.length >= MAX_OPEN_CODE_PROMPTS) {
+        openCodePrompts.shift();
+      }
+      openCodePrompts.push(frame);
+      return;
+    }
+    if (frame.action !== 'closed') {
+      return;
+    }
+    removeOpenCodePrompt(frame.kind, frame.id);
+    if (!promptDismiss || promptDismiss.kind !== frame.kind || promptDismiss.id !== frame.id) {
+      return;
+    }
+    var pending = promptDismiss;
+    promptDismiss = null;
+    if (pending.timer) {
+      window.clearTimeout(pending.timer);
+    }
+    for (var index = 0; index < pending.segments.length; index += 1) {
+      sendDictation(pending.segments[index].transcript, pending.segments[index].lang);
+    }
+  }
+
+  function clearVoicePrompt() {
+    openCodePrompts = [];
+    if (!promptDismiss) {
+      return;
+    }
+    var pending = promptDismiss;
+    promptDismiss = null;
+    if (pending.timer) {
+      window.clearTimeout(pending.timer);
+    }
+    if (pending.segments.length > 0) {
+      showTerminalStatus('OpenCode prompt state cleared — held dictation was not sent.', true);
+    }
+  }
+
+  function startPromptDismiss(prompt) {
+    promptDismiss = {
+      kind: prompt.kind,
+      id: prompt.id,
+      segments: [],
+      timer: 0
+    };
+    promptDismiss.timer = window.setTimeout(function () {
+      if (!promptDismiss) {
+        return;
+      }
+      promptDismiss = null;
+      showTerminalStatus('The OpenCode prompt did not close — dictated text was not sent.', true);
+    }, PROMPT_DISMISS_TIMEOUT_MS);
+  }
+
   // Dictation entry point. clientLogic.dictationAction owns sanitization,
   // punctuation, routing, and the spacing decision; this function only performs
-  // effects. Voice appends at the end of the visible buffer; typed input keeps
-  // using the caret.
+  // effects. Prompt routing dismisses a form once and waits for its close event
+  // before delivering the held transcript through the normal composer path;
+  // permission prompts hold dictation without sending keys.
   function sendDictation(transcript, lang) {
+    var activePrompt = activeOpenCodePrompt();
+    var promptPlan = clientLogic.promptRoute(activePrompt, {
+      opencode: paneOpenCode && paneAlternate,
+      buffer: fullBuffer
+    });
+    if (promptPlan === 'hold-permission') {
+      showTerminalStatus('OpenCode permission prompt is open — choose with keys.', true);
+      return;
+    }
+    if (promptPlan === 'dismiss-form') {
+      if (!promptDismiss) {
+        if (!sendPtyData('\u001b')) {
+          showTerminalStatus('Could not dismiss the OpenCode prompt.', true);
+          return;
+        }
+        startPromptDismiss(activePrompt);
+      }
+      if (promptDismiss && promptDismiss.kind === activePrompt.kind &&
+        promptDismiss.id === activePrompt.id && promptDismiss.segments.length < 8) {
+        promptDismiss.segments.push({ transcript: transcript, lang: lang });
+      }
+      return;
+    }
     var decision = clientLogic.dictationAction(
       transcript, bufferText, fullBuffer, FULL_BUFFER_MAX_CHARS, lang,
       { opencode: paneOpenCode && paneAlternate, skills: dictationSkills });
@@ -1650,6 +1760,8 @@
   window.RemoteDev.clearInput = clearInput;
   window.RemoteDev.pasteText = pasteRemote;
   window.RemoteDev.sendDictation = sendDictation;
+  window.RemoteDev.applyVoicePrompt = applyVoicePrompt;
+  window.RemoteDev.clearVoicePrompt = clearVoicePrompt;
   window.RemoteDev.refreshDictationSkills = requestDictationSkills;
   window.RemoteDev.scrollLines = queueScroll;
   window.RemoteDev.scrollMode = scrollMode;

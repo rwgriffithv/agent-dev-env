@@ -262,8 +262,8 @@ func TestVoiceStreamRelaysOnlyRootSessionText(t *testing.T) {
 	source.mu.Lock()
 	types := append([]string(nil), source.gotTypes...)
 	source.mu.Unlock()
-	if strings.Join(types, ",") != "session.text.delta,session.text.ended,session.viewed" {
-		t.Errorf("subscribed types = %v", types)
+	if strings.Join(types, ",") != strings.Join(voiceEventTypes, ",") {
+		t.Errorf("subscribed types = %v, want %v", types, voiceEventTypes)
 	}
 }
 
@@ -554,6 +554,151 @@ func TestVoiceStreamClosesWhenSessionRevoked(t *testing.T) {
 	}
 }
 
+func TestVoiceStreamRelaysCurrentRootPrompts(t *testing.T) {
+	source := &fakeVoiceSource{
+		sessionsForCall: func(int) ([]opencode.Session, error) {
+			return []opencode.Session{{ID: "ses_root"}}, nil
+		},
+		events: make(chan opencode.Event, 16),
+	}
+	source.events <- formCreated("ses_child", "frm_child", "Child form", "Which child?", nil, false)
+	source.events <- formCreated("ses_root", "frm_1", "Questions", "Which approach?", []opencode.FormOption{{Label: "Option A", Description: "First way"}}, true)
+	source.events <- opencode.Event{Type: "form.replied", Data: json.RawMessage(`{"id":"frm_1","sessionID":"ses_root","answer":{"q0":"secret answer"}}`)}
+	source.events <- permissionAsked("ses_root", "per_1", "bash", []string{"git status"}, []string{"command"}, "Allow?")
+	source.events <- permissionReplied("ses_root", "per_1", "once")
+
+	server := newVoiceTestServer(t, source)
+	response, cancel := openVoiceStream(t, server.URL, true)
+	defer cancel()
+	defer func() { _ = response.Body.Close() }()
+
+	reader := bufio.NewReader(response.Body)
+	if event, _ := readVoiceEvent(t, reader); event != "status" {
+		t.Fatalf("first event = %q, want status", event)
+	}
+
+	event, data := readVoiceEvent(t, reader)
+	if event != "prompt" {
+		t.Fatalf("form open event = %q %q", event, data)
+	}
+	var form voicePromptFrame
+	if err := json.Unmarshal([]byte(data), &form); err != nil {
+		t.Fatalf("decode form frame: %v", err)
+	}
+	if form.Action != "open" || form.Kind != "form" || form.ID != "frm_1" || form.SessionID != "ses_root" || form.Title != "Questions" {
+		t.Errorf("form frame = %+v", form)
+	}
+	if len(form.Fields) != 1 || form.Fields[0].Title != "Which approach?" || !form.Fields[0].Custom {
+		t.Errorf("form fields = %+v", form.Fields)
+	}
+	if len(form.Fields[0].Options) != 1 || form.Fields[0].Options[0].Label != "Option A" || form.Fields[0].Options[0].Description != "First way" {
+		t.Errorf("form options = %+v", form.Fields[0].Options)
+	}
+
+	event, data = readVoiceEvent(t, reader)
+	if event != "prompt" {
+		t.Fatalf("form close event = %q %q", event, data)
+	}
+	var closed voicePromptFrame
+	if err := json.Unmarshal([]byte(data), &closed); err != nil {
+		t.Fatalf("decode closed form: %v", err)
+	}
+	if closed.Action != "closed" || closed.Kind != "form" || closed.ID != "frm_1" || closed.SessionID != "ses_root" {
+		t.Errorf("closed form = %+v", closed)
+	}
+	if strings.Contains(data, "secret") || strings.Contains(data, "fields") {
+		t.Errorf("closed form leaked answer or fields: %s", data)
+	}
+
+	event, data = readVoiceEvent(t, reader)
+	if event != "prompt" {
+		t.Fatalf("permission open event = %q %q", event, data)
+	}
+	var permission voicePromptFrame
+	if err := json.Unmarshal([]byte(data), &permission); err != nil {
+		t.Fatalf("decode permission frame: %v", err)
+	}
+	if permission.Action != "open" || permission.Kind != "permission" || permission.ID != "per_1" || permission.ActionName != "bash" || permission.Message != "Allow?" {
+		t.Errorf("permission frame = %+v", permission)
+	}
+	if len(permission.Resources) != 1 || permission.Resources[0] != "git status" || !permission.AlwaysAllow {
+		t.Errorf("permission fields = %+v", permission)
+	}
+	if strings.Contains(data, "command") || strings.Contains(data, "save") {
+		t.Errorf("permission open leaked save patterns: %s", data)
+	}
+
+	event, data = readVoiceEvent(t, reader)
+	if event != "prompt" {
+		t.Fatalf("permission close event = %q %q", event, data)
+	}
+	var permissionClosed voicePromptFrame
+	if err := json.Unmarshal([]byte(data), &permissionClosed); err != nil {
+		t.Fatalf("decode closed permission: %v", err)
+	}
+	if permissionClosed.Action != "closed" || permissionClosed.Kind != "permission" || permissionClosed.ID != "per_1" {
+		t.Errorf("closed permission = %+v", permissionClosed)
+	}
+	if strings.Contains(data, "once") {
+		t.Errorf("closed permission leaked reply: %s", data)
+	}
+}
+
+func TestVoiceStreamFollowsViewedSessionForPrompts(t *testing.T) {
+	source := &fakeVoiceSource{
+		sessionsForCall: func(int) ([]opencode.Session, error) {
+			return []opencode.Session{{ID: "ses_a"}, {ID: "ses_b"}}, nil
+		},
+		events: make(chan opencode.Event, 8),
+	}
+	source.events <- viewed("ses_b")
+	source.events <- formCreated("ses_a", "frm_a", "Old", "Old question?", nil, true)
+	source.events <- formCreated("ses_b", "frm_b", "New", "New question?", nil, true)
+
+	server := newVoiceTestServer(t, source)
+	response, cancel := openVoiceStream(t, server.URL, true)
+	defer cancel()
+	defer func() { _ = response.Body.Close() }()
+
+	reader := bufio.NewReader(response.Body)
+	if event, _ := readVoiceEvent(t, reader); event != "status" {
+		t.Fatalf("first event = %q, want status", event)
+	}
+	if event, data, id := readVoiceEventWithID(t, reader); event != "session" || id != "ses_b" {
+		t.Fatalf("viewed marker = %q %q id=%q", event, data, id)
+	}
+	event, data := readVoiceEvent(t, reader)
+	if event != "prompt" || !strings.Contains(data, `"frm_b"`) || !strings.Contains(data, `"ses_b"`) {
+		t.Fatalf("prompt event = %q %q", event, data)
+	}
+}
+
+func TestVoicePromptFor(t *testing.T) {
+	if _, ok := voicePromptFor(opencode.Event{Type: "form.created", Data: json.RawMessage(`{"form":{"id":"frm_1"}}`)}); ok {
+		t.Error("form.created without session accepted")
+	}
+	if _, ok := voicePromptFor(opencode.Event{Type: "form.cancelled", Data: json.RawMessage(`{"id":"frm_1"}`)}); ok {
+		t.Error("form.cancelled without session accepted")
+	}
+	if _, ok := voicePromptFor(opencode.Event{Type: "permission.asked", Data: json.RawMessage(`{"action":"bash","sessionID":"s"}`)}); ok {
+		t.Error("permission.asked without id accepted")
+	}
+	if _, ok := voicePromptFor(opencode.Event{Type: "permission.replied", Data: json.RawMessage(`{"sessionID":"s"}`)}); ok {
+		t.Error("permission.replied without requestID accepted")
+	}
+	if _, ok := voicePromptFor(opencode.Event{Type: "session.tool.started", Data: json.RawMessage(`{}`)}); ok {
+		t.Error("unrelated event accepted")
+	}
+	closed, ok := voicePromptFor(opencode.Event{Type: "form.replied", Data: json.RawMessage(`{"id":"frm_1","sessionID":"s","answer":{"q0":"secret"}}`)})
+	if !ok || closed.Action != "closed" || closed.Title != "" || len(closed.Fields) != 0 {
+		t.Errorf("form.replied frame = %+v ok=%v", closed, ok)
+	}
+	payload, err := json.Marshal(closed)
+	if err != nil || strings.Contains(string(payload), "secret") {
+		t.Errorf("closed frame = %s err=%v, want no answer", payload, err)
+	}
+}
+
 func TestVoiceFrameFor(t *testing.T) {
 	delta, ok := voiceFrameFor(opencode.Event{Type: "session.text.delta", Data: json.RawMessage(`{"sessionID":"s","assistantMessageID":"m","ordinal":2,"delta":"x"}`)})
 	if !ok || delta.Event != "delta" || delta.Ordinal != 2 || delta.Delta != "x" {
@@ -590,4 +735,41 @@ func textEnded(sessionID, messageID string, ordinal int, text string) opencode.E
 func viewed(sessionID string) opencode.Event {
 	payload, _ := json.Marshal(map[string]string{"sessionID": sessionID})
 	return opencode.Event{Type: "session.viewed", Data: payload}
+}
+
+func formCreated(sessionID, formID, title, fieldTitle string, options []opencode.FormOption, custom bool) opencode.Event {
+	payload, _ := json.Marshal(opencode.FormCreated{Form: opencode.FormInfo{
+		ID:        formID,
+		SessionID: sessionID,
+		Title:     title,
+		Fields: []opencode.FormField{{
+			Key:     "q0",
+			Title:   fieldTitle,
+			Type:    "string",
+			Custom:  custom,
+			Options: options,
+		}},
+	}})
+	return opencode.Event{Type: "form.created", Data: payload}
+}
+
+func permissionAsked(sessionID, id, action string, resources, save []string, message string) opencode.Event {
+	payload, _ := json.Marshal(opencode.PermissionAsked{
+		ID:        id,
+		SessionID: sessionID,
+		Action:    action,
+		Resources: resources,
+		Save:      save,
+		Message:   message,
+	})
+	return opencode.Event{Type: "permission.asked", Data: payload}
+}
+
+func permissionReplied(sessionID, id, reply string) opencode.Event {
+	payload, _ := json.Marshal(opencode.PermissionReplied{
+		SessionID: sessionID,
+		RequestID: id,
+		Reply:     reply,
+	})
+	return opencode.Event{Type: "permission.replied", Data: payload}
 }

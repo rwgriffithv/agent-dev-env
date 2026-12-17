@@ -8,6 +8,7 @@ const vm = require('node:vm');
 
 const voiceSource = fs.readFileSync(path.join(__dirname, '..', 'static', 'voice.js'), 'utf8');
 const voiceTextSource = fs.readFileSync(path.join(__dirname, '..', 'static', 'voice-text.js'), 'utf8');
+const clientLogicSource = fs.readFileSync(path.join(__dirname, '..', 'static', 'client-logic.js'), 'utf8');
 const templateSource = fs.readFileSync(path.join(__dirname, '..', 'templates', 'terminal.html'), 'utf8');
 
 function createDeferred() {
@@ -48,6 +49,8 @@ function createHarness(options = {}) {
   const spoken = [];
   const dictations = [];
   const statuses = [];
+  const promptFrames = [];
+  let clearPromptCalls = 0;
   const storage = new Map();
   if (options.savedPreference !== undefined) {
     storage.set('rd-voice', options.savedPreference);
@@ -180,6 +183,12 @@ function createHarness(options = {}) {
       showTerminalStatus(message, isError) {
         statuses.push({ message, isError: !!isError });
       },
+      applyVoicePrompt(frame) {
+        promptFrames.push(frame);
+      },
+      clearVoicePrompt() {
+        clearPromptCalls += 1;
+      },
       refreshDictationSkills() {},
       term: { focus() {} }
     }
@@ -192,6 +201,7 @@ function createHarness(options = {}) {
     console: { debug() {} }
   };
   const context = vm.createContext(sandbox);
+  vm.runInContext(clientLogicSource, context);
   vm.runInContext(voiceTextSource, context);
   vm.runInContext(voiceSource, context);
 
@@ -204,6 +214,10 @@ function createHarness(options = {}) {
     spoken,
     dictations,
     statuses,
+    promptFrames,
+    get clearPromptCalls() {
+      return clearPromptCalls;
+    },
     storage,
     get controller() {
       return created[0];
@@ -410,6 +424,143 @@ test('saved preference starts speech on load', async () => {
   assert.equal(harness.created.length, 1);
   assert.equal(harness.controller.startCount, 1);
   assert.equal(harness.toggle.attrs['aria-pressed'], 'true');
+});
+
+test('dictation-only voice still opens the stream and tracks prompts without speaking', async () => {
+  const harness = createHarness({
+    start() {
+      return Promise.resolve(defaultStatus({ tts: false }));
+    }
+  });
+  harness.toggle.click();
+  await flush();
+
+  assert.equal(harness.eventSources.length, 1);
+  harness.eventSources[0].emit('prompt', {
+    action: 'open',
+    kind: 'form',
+    id: 'frm_1',
+    sessionID: 'ses_1',
+    title: 'Questions',
+    fields: [{ title: 'Which?', custom: true, options: [{ label: 'A' }] }]
+  });
+  assert.equal(harness.promptFrames.length, 1);
+  assert.equal(harness.spoken.length, 0);
+  assert.equal(harness.controller.speaks.length, 0);
+});
+
+test('prompt frames update routing state and speak once through the ordered queue', async () => {
+  const harness = createHarness();
+  harness.toggle.click();
+  await flush();
+  const source = harness.eventSources[0];
+  const frame = {
+    action: 'open',
+    kind: 'form',
+    id: 'frm_1',
+    sessionID: 'ses_1',
+    title: 'Questions',
+    fields: [{
+      title: 'Which approach?',
+      description: 'Pick one.',
+      custom: true,
+      options: [{ label: 'Option A' }, { label: 'Option B' }]
+    }]
+  };
+
+  source.emit('text', {
+    event: 'delta',
+    sessionID: 'ses_1',
+    messageID: 'msg_1',
+    ordinal: 0,
+    delta: 'Done.'
+  });
+  source.emit('text', {
+    event: 'ended',
+    sessionID: 'ses_1',
+    messageID: 'msg_1',
+    ordinal: 0
+  });
+  source.emit('prompt', frame);
+  assert.equal(harness.promptFrames.length, 1);
+  assert.equal(harness.spoken.length, 1);
+  assert.equal(harness.spoken[0], 'Done.');
+
+  source.emit('prompt', frame);
+  assert.equal(harness.spoken.length, 1);
+
+  const controller = harness.controller;
+  controller.speaks[0].deferred.resolve();
+  await flush();
+  assert.equal(harness.spoken.length, 2);
+  assert.match(harness.spoken[1], /^Questions\. Which approach\? Pick one\./);
+  assert.match(harness.spoken[1], /Option 1: Option A\./);
+  assert.match(harness.spoken[1], /You can type your own answer\./);
+
+  source.emit('prompt', {
+    action: 'closed', kind: 'form', id: 'frm_1', sessionID: 'ses_1'
+  });
+  assert.equal(harness.promptFrames.length, 3);
+  assert.equal(harness.spoken.length, 2);
+  controller.speaks[1].deferred.resolve();
+  await flush();
+  assert.equal(harness.spoken.length, 2);
+});
+
+test('prompt close permits a new prompt with the same id to speak again', async () => {
+  const harness = createHarness();
+  harness.toggle.click();
+  await flush();
+  const source = harness.eventSources[0];
+  const frame = {
+    action: 'open',
+    kind: 'permission',
+    id: 'per_1',
+    sessionID: 'ses_1',
+    actionName: 'bash',
+    resources: ['pwd']
+  };
+  source.emit('prompt', frame);
+  assert.equal(harness.spoken.length, 1);
+  harness.controller.speaks[0].deferred.resolve();
+  await flush();
+  source.emit('prompt', { action: 'closed', kind: 'permission', id: 'per_1', sessionID: 'ses_1' });
+  source.emit('prompt', frame);
+  assert.equal(harness.spoken.length, 2);
+});
+
+test('session switch, stream error, takeover, and hidden page clear prompt state', async () => {
+  const harness = createHarness();
+  harness.toggle.click();
+  await flush();
+  const source = harness.eventSources[0];
+  const frame = {
+    action: 'open', kind: 'form', id: 'frm_1', sessionID: 'ses_1',
+    title: 'Questions', fields: [{ title: 'Which?', custom: true }]
+  };
+  source.emit('prompt', frame);
+  source.emit('session', { sessionID: 'ses_2' });
+  assert.ok(harness.clearPromptCalls >= 1, 'session event did not clear prompt state');
+
+  const beforeError = harness.clearPromptCalls;
+  source.onerror();
+  assert.ok(harness.clearPromptCalls > beforeError, 'stream error did not clear prompt state');
+
+  const openedBefore = harness.promptFrames.length;
+  source.emit('prompt', frame);
+  assert.equal(harness.promptFrames.length, openedBefore + 1);
+  vm.runInContext('window.RemoteDev.voiceTakeover()', harness.context);
+  assert.ok(harness.clearPromptCalls >= 1);
+
+  const openedAfterResume = harness.promptFrames.length;
+  vm.runInContext('window.RemoteDev.voiceResume()', harness.context);
+  await flush();
+  const resumed = harness.eventSources[harness.eventSources.length - 1];
+  resumed.emit('prompt', frame);
+  assert.equal(harness.promptFrames.length, openedAfterResume + 1);
+  harness.document.hidden = true;
+  harness.document.dispatch('visibilitychange');
+  assert.ok(harness.clearPromptCalls >= 1);
 });
 
 test('no browser speech APIs remain in the voice path or template', () => {

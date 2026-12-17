@@ -86,6 +86,63 @@ type TextEnded struct {
 	Text      string `json:"text"`
 }
 
+// FormOption is one selectable choice in a form prompt.
+type FormOption struct {
+	Label       string `json:"label"`
+	Description string `json:"description,omitempty"`
+}
+
+// FormField is one field in a form prompt. Only the UI text and custom flag
+// are decoded; answer values and defaults stay out of the voice relay.
+type FormField struct {
+	Key         string       `json:"key,omitempty"`
+	Title       string       `json:"title,omitempty"`
+	Description string       `json:"description,omitempty"`
+	Type        string       `json:"type,omitempty"`
+	Custom      bool         `json:"custom,omitempty"`
+	Options     []FormOption `json:"options,omitempty"`
+}
+
+// FormInfo is the prompt subset of a form.created payload. The full form
+// metadata and field constraints are deliberately ignored.
+type FormInfo struct {
+	ID        string      `json:"id"`
+	SessionID string      `json:"sessionID"`
+	Title     string      `json:"title,omitempty"`
+	Fields    []FormField `json:"fields,omitempty"`
+}
+
+// FormCreated is the payload of form.created.
+type FormCreated struct {
+	Form FormInfo `json:"form"`
+}
+
+// FormSettled is the common payload subset of form.replied and
+// form.cancelled. The answer is deliberately not decoded or relayed.
+type FormSettled struct {
+	ID        string `json:"id"`
+	SessionID string `json:"sessionID"`
+}
+
+// PermissionAsked is the prompt subset of permission.asked. Metadata and
+// source details are deliberately not decoded; no answer or token is relayed.
+type PermissionAsked struct {
+	ID        string   `json:"id"`
+	SessionID string   `json:"sessionID"`
+	Action    string   `json:"action"`
+	Resources []string `json:"resources"`
+	Save      []string `json:"save,omitempty"`
+	Message   string   `json:"message,omitempty"`
+}
+
+// PermissionReplied is the payload of permission.replied. The reply is
+// decoded only for completeness; the browser receives a close marker.
+type PermissionReplied struct {
+	SessionID string `json:"sessionID"`
+	RequestID string `json:"requestID"`
+	Reply     string `json:"reply,omitempty"`
+}
+
 // Session is the subset of a session list row the client needs. ParentID is
 // empty for root sessions; subagent sessions are children and are excluded.
 type Session struct {

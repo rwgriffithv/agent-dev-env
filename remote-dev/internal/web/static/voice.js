@@ -8,6 +8,7 @@
 
   var speechClient = window.SpeechClient;
   var voiceText = window.RemoteDev.voiceText;
+  var logic = window.RemoteDev.logic;
   var toggle = document.getElementById('voice-toggle');
   if (!toggle || !speechClient || typeof speechClient.createSpeechController !== 'function' ||
     !voiceText || typeof voiceText.SpeechStream !== 'function' ||
@@ -75,6 +76,7 @@
   var upstreamState = '';
   var eventSource = null;
   var messages = Object.create(null);
+  var promptSeen = Object.create(null);
   var textFrames = 0;
   var queue = [];
   var queuedChars = 0;
@@ -166,12 +168,21 @@
     return controller;
   }
 
+  function resetPromptState() {
+    promptSeen = Object.create(null);
+    if (typeof window.RemoteDev.clearVoicePrompt === 'function') {
+      window.RemoteDev.clearVoicePrompt();
+    }
+  }
+
   function openEvents() {
-    if (!enabled || takeoverPaused || !status || !status.tts || eventSource) {
+    if (!enabled || takeoverPaused || !status || (!status.stt && !status.tts) || eventSource) {
       return;
     }
     if (typeof window.EventSource !== 'function') {
-      note = 'Reading replies is unavailable in this browser.';
+      note = status.tts
+        ? 'Reading replies is unavailable in this browser.'
+        : 'Prompt-aware dictation is unavailable in this browser.';
       updateUi();
       return;
     }
@@ -185,12 +196,15 @@
       return;
     }
     eventSource.onopen = function () {
+      resetPromptState();
       messages = Object.create(null);
       upstreamState = 'open';
       updateUi();
     };
     eventSource.onerror = function () {
-      // EventSource reconnects on its own; keep the mode on.
+      // EventSource reconnects on its own; keep the mode on. Prompt state is
+      // cleared because events missed while disconnected cannot be trusted.
+      resetPromptState();
       upstreamState = 'waiting';
       updateUi();
     };
@@ -215,6 +229,24 @@
       }
       onText(frame);
     });
+    eventSource.addEventListener('prompt', function (event) {
+      if (!enabled) {
+        return;
+      }
+      var frame;
+      try {
+        frame = JSON.parse(event.data);
+      } catch (error) {
+        return;
+      }
+      onPrompt(frame);
+    });
+    eventSource.addEventListener('session', function () {
+      if (!enabled) {
+        return;
+      }
+      resetPromptState();
+    });
     eventSource.addEventListener('replaced', function () {
       // Another client owns the stream. Close instead of reconnecting, or the
       // two clients would replace each other in a loop.
@@ -233,6 +265,44 @@
     }
     upstreamState = '';
     messages = Object.create(null);
+    resetPromptState();
+  }
+
+  function onPrompt(frame) {
+    if (!frame || typeof frame !== 'object') {
+      return;
+    }
+    if (frame.action !== 'open' && frame.action !== 'closed') {
+      return;
+    }
+    if (frame.kind !== 'form' && frame.kind !== 'permission') {
+      return;
+    }
+    if (typeof frame.id !== 'string' || !frame.id ||
+      typeof frame.sessionID !== 'string' || !frame.sessionID) {
+      return;
+    }
+    // app.js owns prompt-aware dictation routing; voice.js owns deduplication
+    // and speaking the prompt once through the existing speech queue.
+    if (typeof window.RemoteDev.applyVoicePrompt === 'function') {
+      window.RemoteDev.applyVoicePrompt(frame);
+    }
+    var key = frame.kind + '|' + frame.id;
+    if (frame.action === 'closed') {
+      delete promptSeen[key];
+      return;
+    }
+    if (promptSeen[key]) {
+      return;
+    }
+    promptSeen[key] = true;
+    if (!status || !status.tts || !logic || typeof logic.promptSpeechText !== 'function') {
+      return;
+    }
+    var text = logic.promptSpeechText(frame);
+    if (text) {
+      enqueueSpeech(text);
+    }
   }
 
   function onText(frame) {
@@ -363,7 +433,7 @@
         }
         return;
       }
-      if (result.tts) {
+      if (result.stt || result.tts) {
         openEvents();
       } else {
         closeEvents();

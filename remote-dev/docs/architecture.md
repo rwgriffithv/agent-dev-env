@@ -257,7 +257,16 @@ with a notice, and all speech is disabled when neither capture nor playback
 remains usable.
 
 TTS subscribes to the TUI's existing managed OpenCode service and relays only
-main assistant text for the current root session. The relay keeps the viewed
+main assistant text and structured prompt open/close events for the current
+root session. Prompt events cover Question forms and permission requests:
+`form.created`/`settled` and `permission.asked`/replied are mapped to minimal
+UI text and identifiers, with answers, replies, and tool metadata omitted.
+TTS reads prompt titles, questions, options, and permission choices through
+the existing speech queue; dictation dismisses a form with `Escape` before
+using the normal composer path, and holds input while a permission prompt is
+open so no automated key can approve or reject it. Prompt state is live-events
+only, has no OpenCode mutation API, and the event stream opens whenever Voice
+has STT or TTS so dictation-only mode still tracks prompts. The relay keeps the viewed
 root across upstream reconnects, resumes it from the SSE `Last-Event-ID` after
 a browser reconnect, and keeps one stream for the server (this deployment has
 one account; a new stream replaces the old one). A superseded page pauses voice

@@ -72,6 +72,41 @@ batching half of the old `sendInput`), which cannot re-enter the Buffer branch.
 and call `handleFullBufferInput`. The target is part of the result so the
 effect does not re-derive the mode.
 
+## OpenCode prompt speech and routing
+
+The same `/api/voice/stream` connection also carries structured `prompt`
+open/close frames derived from OpenCode `form.created`, `form.replied`,
+`form.cancelled`, `permission.asked`, and `permission.replied` events for the
+current root session. The stream opens whenever Voice is on and either STT or
+TTS started, so prompt state is available in dictation-only mode; prompt speech
+is queued only when TTS is available. Frames contain only prompt UI fields and
+identifiers, never form answers, permission replies, or tool metadata.
+
+Open prompt frames are spoken once through the same speech queue as assistant
+text by the pure `promptSpeechText` helper in `client-logic.js`, which sanitizes
+controls and bounds fields, options, and total text. Form speech reads the
+title, field titles/descriptions, options/descriptions, and the custom
+free-text availability; permission speech reads the action, resources, message,
+and choices. Close frames are not spoken.
+
+`app.js` keeps a bounded map of active prompts from `RemoteDev.applyVoicePrompt`
+and clears it through `RemoteDev.clearVoicePrompt` on close, viewed-session
+change, Voice off, terminal takeover, hidden page, or SSE close/error. While
+Buffer is off and the active pane is the OpenCode TUI, the pure `promptRoute`
+helper classifies a dictated segment:
+
+| Prompt | Route | Effect |
+|---|---|---|
+| Form | `dismiss-form` | Send one `Escape`, hold the transcript until the matching `form.cancelled` close frame, then route the held transcript through the normal composer pipeline. Later segments route normally. If the close frame does not arrive within 2 s, drop the held segment with a terminal status. |
+| Permission | `hold-permission` | Send no keys or text and show a status notice; permission decisions remain keyboard-only. |
+| Any prompt with Buffer on, or no active OpenCode pane | `pass` | Leave the existing Buffer/PTY dictation path unchanged. |
+
+Prompt state is learned from live events only. A prompt that was already open
+when Voice/stream connected or that opened while the page was hidden or
+disconnected is not known to the browser until a later prompt event; Buffer
+mode remains a hard local input boundary, and the form is dismissed rather than
+answered structurally.
+
 ## Spacing rule
 
 The rule is per segment and stateless:
@@ -168,20 +203,23 @@ a single `needsBoundarySpace` test, not a joiner.
 
 | Concern | Code |
 |---|---|
-| Pure pipeline, action contract, spacing, cap | `internal/web/static/client-logic.js` |
-| Raw `speech.v1` finals, controller lifecycle, TTS queue/handoff | `internal/web/static/voice.js` |
+| Pure pipeline, action contract, spacing, cap, prompt speech/routing | `internal/web/static/client-logic.js` |
+| Raw `speech.v1` finals, controller lifecycle, TTS queue/handoff, prompt event relay | `internal/web/static/voice.js` |
 | Shared Opus capture/playback and capability transport | `web-deploy-env/speech-server/clientassets/speech-client.js` |
-| Buffer/PTY effects | `internal/web/static/app.js` |
+| Buffer/PTY effects, prompt dismiss/hold routing | `internal/web/static/app.js` |
 | Node coverage | `internal/web/testdata/client-logic.test.js`, `internal/web/testdata/voice.test.js`, `web-deploy-env/speech-server/clientassets/speech-client.test.js` |
 
 `node --test internal/web/testdata/client-logic.test.js` covers routing,
 spacing, boundary, cap composition, clear commands, the `^A ^K` buffer macro,
 keybar/voice clear wiring, submit words, `return`, punctuation, normalization,
-and the absent removed symbols. `node --test
+prompt speech rendering/bounds, prompt routing, and the absent removed symbols.
+`node --test
 internal/web/testdata/voice.test.js` covers controller construction, CSRF
 headers, raw-text handoff, Opus-unsupported disable, streamed sentence
 serialization, phrase-interrupt queue clearing, takeover, visibility
-background/foreground, and the absence of browser speech APIs.
+background/foreground, dictation-only stream activation, prompt event
+handling/deduplication, prompt-state clearing, and the absence of browser
+speech APIs.
 `web-deploy-env/speech-server/clientassets/speech-client.test.js` covers the
 Opus-only controller, capability validation, synthesis framing, phrase-interrupt
 without text filtering, and start/stop lifecycle. Live AEC,

@@ -388,6 +388,123 @@
     return { action: 'buffer', data: appended };
   }
 
+  // OpenCode prompt speech and routing helpers. Prompt frames are structured
+  // events from the read-only voice relay; the pure helpers validate them,
+  // strip controls, bound their size, and decide whether dictation belongs to
+  // the composer or must be held for a permission prompt.
+  var MAX_PROMPT_FIELDS = 16;
+  var MAX_PROMPT_OPTIONS = 24;
+  var MAX_PROMPT_FIELD_CHARS = 500;
+  var MAX_PROMPT_SPEECH_CHARS = 4000;
+
+  function promptText(value, max) {
+    return truncateCodePoints(sanitizeTranscript(value), max);
+  }
+
+  function promptSentence(value, max) {
+    var text = promptText(value, max);
+    if (!text) {
+      return '';
+    }
+    var last = text.charAt(text.length - 1);
+    if (last !== '.' && last !== '!' && last !== '?') {
+      text += '.';
+    }
+    return text;
+  }
+
+  function promptSpeechText(frame) {
+    if (!frame || typeof frame !== 'object' || frame.action !== 'open' ||
+      (frame.kind !== 'form' && frame.kind !== 'permission') ||
+      typeof frame.id !== 'string' || !frame.id ||
+      typeof frame.sessionID !== 'string' || !frame.sessionID) {
+      return '';
+    }
+    var parts = [];
+    if (frame.kind === 'form') {
+      parts.push(promptSentence(frame.title, MAX_PROMPT_FIELD_CHARS) || 'OpenCode question.');
+      var fields = Array.isArray(frame.fields) ? frame.fields : [];
+      var fieldLimit = Math.min(fields.length, MAX_PROMPT_FIELDS);
+      for (var fieldIndex = 0; fieldIndex < fieldLimit; fieldIndex += 1) {
+        var field = fields[fieldIndex];
+        if (!field || typeof field !== 'object') {
+          continue;
+        }
+        var fieldTitle = promptSentence(field.title, MAX_PROMPT_FIELD_CHARS);
+        if (fieldTitle) {
+          parts.push(fieldTitle);
+        }
+        var fieldDescription = promptSentence(field.description, MAX_PROMPT_FIELD_CHARS);
+        if (fieldDescription) {
+          parts.push(fieldDescription);
+        }
+        if (field.type === 'multiselect') {
+          parts.push('Multiple choices are allowed.');
+        }
+        var options = Array.isArray(field.options) ? field.options : [];
+        var optionLimit = Math.min(options.length, MAX_PROMPT_OPTIONS);
+        for (var optionIndex = 0; optionIndex < optionLimit; optionIndex += 1) {
+          var option = options[optionIndex];
+          if (!option || typeof option !== 'object') {
+            continue;
+          }
+          var label = promptText(option.label, MAX_PROMPT_FIELD_CHARS);
+          if (!label) {
+            continue;
+          }
+          var optionText = promptSentence('Option ' + (optionIndex + 1) + ': ' + label, MAX_PROMPT_FIELD_CHARS + 32);
+          if (optionText) {
+            parts.push(optionText);
+          }
+          var optionDescription = promptSentence(option.description, MAX_PROMPT_FIELD_CHARS);
+          if (optionDescription) {
+            parts.push(optionDescription);
+          }
+        }
+        if (field.custom === true) {
+          parts.push('You can type your own answer.');
+        }
+      }
+    } else {
+      var actionName = promptSentence(frame.actionName, MAX_PROMPT_FIELD_CHARS);
+      parts.push(actionName ? 'Permission requested: ' + actionName : 'Permission requested.');
+      var resources = Array.isArray(frame.resources) ? frame.resources : [];
+      var resourceItems = [];
+      var resourceLimit = Math.min(resources.length, 8);
+      for (var resourceIndex = 0; resourceIndex < resourceLimit; resourceIndex += 1) {
+        var resource = promptText(resources[resourceIndex], MAX_PROMPT_FIELD_CHARS);
+        if (resource) {
+          resourceItems.push(resource);
+        }
+      }
+      if (resourceItems.length > 0) {
+        parts.push('Resource' + (resourceItems.length === 1 ? '' : 's') + ': ' + resourceItems.join(', ') + '.');
+      }
+      var message = promptSentence(frame.message, MAX_PROMPT_FIELD_CHARS);
+      if (message) {
+        parts.push(message);
+      }
+      parts.push(frame.alwaysAllow === true
+        ? 'Options: Allow once, Always allow, or Reject.'
+        : 'Options: Allow once, or Reject.');
+    }
+    return truncateCodePoints(parts.join(' '), MAX_PROMPT_SPEECH_CHARS);
+  }
+
+  function promptRoute(frame, options) {
+    if (!frame || typeof frame !== 'object' || frame.action !== 'open' ||
+      (frame.kind !== 'form' && frame.kind !== 'permission') ||
+      typeof frame.id !== 'string' || !frame.id ||
+      typeof frame.sessionID !== 'string' || !frame.sessionID) {
+      return 'pass';
+    }
+    if (!options || typeof options !== 'object' ||
+      options.opencode !== true || options.buffer === true) {
+      return 'pass';
+    }
+    return frame.kind === 'form' ? 'dismiss-form' : 'hold-permission';
+  }
+
   // A buffer state is {text, cursor, kill}. The cursor is a UTF-16 index
   // snapped to a code-point boundary; kill is the most recent cut for Ctrl-Y.
   function normalizeBufferState(state) {
@@ -991,6 +1108,8 @@
     skillCatalogFromPayload: skillCatalogFromPayload,
     bufferCountLabel: bufferCountLabel,
     dictationAction: dictationAction,
+    promptSpeechText: promptSpeechText,
+    promptRoute: promptRoute,
     isTerminalReply: isTerminalReply,
     bufferEdit: bufferEdit,
     pasteBuffer: pasteBuffer,

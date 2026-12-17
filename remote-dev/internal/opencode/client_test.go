@@ -392,6 +392,50 @@ func TestSubscribe(t *testing.T) {
 	}
 }
 
+func TestPromptPayloadDecoding(t *testing.T) {
+	var created FormCreated
+	if err := json.Unmarshal([]byte(`{"form":{"id":"frm_1","sessionID":"ses_1","title":"Questions","metadata":{"kind":"question"},"fields":[{"key":"q0","title":"Which?","description":"Pick one.","type":"string","custom":true,"default":"x","options":[{"value":"A","label":"Option A","description":"First"}]}]}}`), &created); err != nil {
+		t.Fatalf("decode form.created: %v", err)
+	}
+	if created.Form.ID != "frm_1" || created.Form.SessionID != "ses_1" || created.Form.Title != "Questions" || len(created.Form.Fields) != 1 {
+		t.Fatalf("created form = %+v", created.Form)
+	}
+	field := created.Form.Fields[0]
+	if field.Title != "Which?" || field.Description != "Pick one." || field.Type != "string" || !field.Custom {
+		t.Errorf("field = %+v", field)
+	}
+	if len(field.Options) != 1 || field.Options[0].Label != "Option A" || field.Options[0].Description != "First" {
+		t.Errorf("options = %+v", field.Options)
+	}
+
+	var settled FormSettled
+	if err := json.Unmarshal([]byte(`{"id":"frm_1","sessionID":"ses_1","answer":{"q0":"secret"}}`), &settled); err != nil {
+		t.Fatalf("decode form settled: %v", err)
+	}
+	if settled.ID != "frm_1" || settled.SessionID != "ses_1" {
+		t.Errorf("settled = %+v", settled)
+	}
+
+	var asked PermissionAsked
+	if err := json.Unmarshal([]byte(`{"id":"per_1","sessionID":"ses_1","action":"bash","resources":["git status"],"save":["cmd"],"message":"Allow?","metadata":{"command":"secret"},"source":{"type":"tool","id":"x","messageID":"m"}}`), &asked); err != nil {
+		t.Fatalf("decode permission.asked: %v", err)
+	}
+	if asked.ID != "per_1" || asked.SessionID != "ses_1" || asked.Action != "bash" || asked.Message != "Allow?" {
+		t.Errorf("asked = %+v", asked)
+	}
+	if len(asked.Resources) != 1 || asked.Resources[0] != "git status" || len(asked.Save) != 1 || asked.Save[0] != "cmd" {
+		t.Errorf("permission lists = %+v / %+v", asked.Resources, asked.Save)
+	}
+
+	var replied PermissionReplied
+	if err := json.Unmarshal([]byte(`{"sessionID":"ses_1","requestID":"per_1","reply":"once"}`), &replied); err != nil {
+		t.Fatalf("decode permission.replied: %v", err)
+	}
+	if replied.SessionID != "ses_1" || replied.RequestID != "per_1" || replied.Reply != "once" {
+		t.Errorf("replied = %+v", replied)
+	}
+}
+
 func TestSubscribeError(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)

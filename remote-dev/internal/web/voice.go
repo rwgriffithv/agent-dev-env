@@ -47,6 +47,49 @@ type voiceFrame struct {
 	Delta     string `json:"delta,omitempty"`
 }
 
+// voicePromptFrame is the SSE payload for one interactive OpenCode prompt
+// open/close event. It carries only prompt UI text and identifiers; answers,
+// permissions metadata, and user replies are deliberately omitted.
+type voicePromptFrame struct {
+	Action      string             `json:"action"`
+	Kind        string             `json:"kind"`
+	ID          string             `json:"id"`
+	SessionID   string             `json:"sessionID"`
+	Title       string             `json:"title,omitempty"`
+	Fields      []voicePromptField `json:"fields,omitempty"`
+	ActionName  string             `json:"actionName,omitempty"`
+	Resources   []string           `json:"resources,omitempty"`
+	AlwaysAllow bool               `json:"alwaysAllow,omitempty"`
+	Message     string             `json:"message,omitempty"`
+}
+
+type voicePromptField struct {
+	Key         string              `json:"key,omitempty"`
+	Title       string              `json:"title,omitempty"`
+	Description string              `json:"description,omitempty"`
+	Type        string              `json:"type,omitempty"`
+	Custom      bool                `json:"custom,omitempty"`
+	Options     []voicePromptOption `json:"options,omitempty"`
+}
+
+type voicePromptOption struct {
+	Label       string `json:"label"`
+	Description string `json:"description,omitempty"`
+}
+
+// voiceEventTypes lists the upstream OpenCode events relayed to the browser.
+// Only read-only event subscription is used.
+var voiceEventTypes = []string{
+	"session.text.delta",
+	"session.text.ended",
+	"session.viewed",
+	"form.created",
+	"form.replied",
+	"form.cancelled",
+	"permission.asked",
+	"permission.replied",
+}
+
 // voiceSink serializes SSE writes and applies a per-write deadline. A peer
 // that stops reading must not pin the relay and its upstream subscription
 // indefinitely. Flushing goes through http.ResponseController so a wrapper
@@ -121,9 +164,10 @@ func (s *Server) CloseVoiceStreams() {
 	s.voiceMu.Unlock()
 }
 
-// voiceStream relays new assistant text for the workspace's root sessions to
-// the browser as server-sent events. It is authenticated like every other
-// route and is read-only: nothing is stored and no OpenCode state changes.
+// voiceStream relays new assistant text and structured interactive prompt
+// open/close events for the workspace's root sessions to the browser as
+// server-sent events. It is authenticated like every other route and is
+// read-only: nothing is stored and no OpenCode state changes.
 func (s *Server) voiceStream(w http.ResponseWriter, r *http.Request) {
 	if s.Voice == nil {
 		http.Error(w, "voice unavailable", http.StatusServiceUnavailable)
@@ -272,11 +316,11 @@ func (s *Server) relayVoice(ctx context.Context, sink *voiceSink, resumedSession
 				currentSession = ""
 			}
 		}
-		// Let the first text event for an unknown session trigger one immediate
-		// refresh (a session may have been created after the initial list),
-		// then fall back to the rate limit for later unknown events.
+		// Let the first text or prompt event for an unknown session trigger one
+		// immediate refresh (a session may have been created after the initial
+		// list), then fall back to the rate limit for later unknown events.
 		lastRefresh = time.Time{}
-		events, err := s.Voice.Subscribe(ctx, "session.text.delta", "session.text.ended", "session.viewed")
+		events, err := s.Voice.Subscribe(ctx, voiceEventTypes...)
 		if err != nil {
 			s.Logger.Debug("voice subscribe failed", "err", err)
 			if !writeVoiceStatus(sink, "waiting") {
@@ -308,8 +352,8 @@ func (s *Server) relayVoice(ctx context.Context, sink *voiceSink, resumedSession
 	}
 }
 
-// pumpVoice forwards text events until the upstream stream closes. It returns
-// false when the browser connection is gone.
+// pumpVoice forwards text and prompt events until the upstream stream closes.
+// It returns false when the browser connection is gone.
 func (s *Server) pumpVoice(
 	ctx context.Context,
 	sink *voiceSink,
@@ -351,6 +395,24 @@ func (s *Server) pumpVoice(
 				// client ignores the event body, but the SSE id field is
 				// replayed in Last-Event-ID.
 				if !writeVoiceSession(sink, viewed.SessionID) {
+					return false
+				}
+				continue
+			}
+			if prompt, ok := voicePromptFor(event); ok {
+				if _, known := (*rootIDs)[prompt.SessionID]; !known {
+					refresh(false)
+					if _, known = (*rootIDs)[prompt.SessionID]; !known {
+						continue
+					}
+				}
+				if *currentSession == "" {
+					*currentSession = prompt.SessionID
+				}
+				if prompt.SessionID != *currentSession {
+					continue
+				}
+				if !writeVoicePrompt(sink, prompt) {
 					return false
 				}
 				continue
@@ -409,6 +471,93 @@ func voiceFrameFor(event opencode.Event) (voiceFrame, bool) {
 	default:
 		return voiceFrame{}, false
 	}
+}
+
+func voicePromptFor(event opencode.Event) (voicePromptFrame, bool) {
+	switch event.Type {
+	case "form.created":
+		var created opencode.FormCreated
+		if err := json.Unmarshal(event.Data, &created); err != nil {
+			return voicePromptFrame{}, false
+		}
+		form := created.Form
+		if form.ID == "" || form.SessionID == "" {
+			return voicePromptFrame{}, false
+		}
+		fields := make([]voicePromptField, 0, len(form.Fields))
+		for _, field := range form.Fields {
+			options := make([]voicePromptOption, 0, len(field.Options))
+			for _, option := range field.Options {
+				options = append(options, voicePromptOption{
+					Label:       option.Label,
+					Description: option.Description,
+				})
+			}
+			fields = append(fields, voicePromptField{
+				Key:         field.Key,
+				Title:       field.Title,
+				Description: field.Description,
+				Type:        field.Type,
+				Custom:      field.Custom,
+				Options:     options,
+			})
+		}
+		return voicePromptFrame{
+			Action:    "open",
+			Kind:      "form",
+			ID:        form.ID,
+			SessionID: form.SessionID,
+			Title:     form.Title,
+			Fields:    fields,
+		}, true
+	case "form.replied", "form.cancelled":
+		var settled opencode.FormSettled
+		if err := json.Unmarshal(event.Data, &settled); err != nil || settled.ID == "" || settled.SessionID == "" {
+			return voicePromptFrame{}, false
+		}
+		return voicePromptFrame{
+			Action:    "closed",
+			Kind:      "form",
+			ID:        settled.ID,
+			SessionID: settled.SessionID,
+		}, true
+	case "permission.asked":
+		var asked opencode.PermissionAsked
+		if err := json.Unmarshal(event.Data, &asked); err != nil || asked.ID == "" || asked.SessionID == "" {
+			return voicePromptFrame{}, false
+		}
+		return voicePromptFrame{
+			Action:      "open",
+			Kind:        "permission",
+			ID:          asked.ID,
+			SessionID:   asked.SessionID,
+			ActionName:  asked.Action,
+			Resources:   asked.Resources,
+			AlwaysAllow: len(asked.Save) > 0,
+			Message:     asked.Message,
+		}, true
+	case "permission.replied":
+		var replied opencode.PermissionReplied
+		if err := json.Unmarshal(event.Data, &replied); err != nil || replied.RequestID == "" || replied.SessionID == "" {
+			return voicePromptFrame{}, false
+		}
+		return voicePromptFrame{
+			Action:    "closed",
+			Kind:      "permission",
+			ID:        replied.RequestID,
+			SessionID: replied.SessionID,
+		}, true
+	default:
+		return voicePromptFrame{}, false
+	}
+}
+
+func writeVoicePrompt(sink *voiceSink, frame voicePromptFrame) bool {
+	payload, err := json.Marshal(frame)
+	if err != nil {
+		return false
+	}
+	return sink.write(fmt.Sprintf("event: prompt\ndata: %s\n\n", payload))
 }
 
 func writeVoiceStatus(sink *voiceSink, state string) bool {
