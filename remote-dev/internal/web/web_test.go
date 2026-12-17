@@ -661,10 +661,29 @@ func TestTerminalVoiceUi(t *testing.T) {
 	if strings.Contains(keybar, `data-key="tmux"`) || strings.Contains(keybar, ">tmux<") {
 		t.Fatal("key bar must not contain a tmux button")
 	}
-	textIndex := strings.Index(page, "/static/voice-text.js")
-	voiceIndex := strings.Index(page, "/static/voice.js")
-	if textIndex == -1 || voiceIndex == -1 || textIndex > voiceIndex {
-		t.Fatal("voice-text.js must load before voice.js")
+	scriptOrder := []string{
+		"/static/xterm.js",
+		"/static/addon-fit.js",
+		"/static/clipboard.js",
+		"/static/client-logic.js",
+		"/static/opencode-voice-logic.js",
+		"/static/app.js",
+		"/static/mobile.js",
+		"/speech/client/v1/speech-client.js",
+		"/static/voice-text.js",
+		"/static/voice-core.js",
+		"/static/opencode-voice.js",
+		"/static/voice.js",
+	}
+	lastIndex := -1
+	for _, asset := range scriptOrder {
+		index := strings.Index(page, asset)
+		if index == -1 {
+			t.Errorf("terminal.html is missing script %s", asset)
+		} else if index < lastIndex {
+			t.Errorf("%s must load after the preceding script", asset)
+		}
+		lastIndex = index
 	}
 	if !strings.Contains(page, "/speech/client/v1/speech-client.js?v="+assetVersion()) {
 		t.Fatal("shared speech client must load with the asset version")
@@ -726,7 +745,7 @@ func TestTerminalAssetsAreVersioned(t *testing.T) {
 	if err := templates.ExecuteTemplate(&out, "terminal.html", terminalData{SessionName: "remote-dev", AssetVersion: version}); err != nil {
 		t.Fatalf("execute terminal.html: %v", err)
 	}
-	for _, asset := range []string{"xterm.css", "app.css", "xterm.js", "addon-fit.js", "clipboard.js", "client-logic.js", "app.js", "mobile.js", "voice-text.js", "voice.js"} {
+	for _, asset := range []string{"xterm.css", "app.css", "xterm.js", "addon-fit.js", "clipboard.js", "client-logic.js", "opencode-voice-logic.js", "app.js", "mobile.js", "voice-text.js", "voice-core.js", "opencode-voice.js", "voice.js"} {
 		want := "/static/" + asset + "?v=" + version
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("terminal.html missing versioned asset %q", want)

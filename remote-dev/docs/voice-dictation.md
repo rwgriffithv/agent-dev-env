@@ -14,13 +14,16 @@ spacing, cap, and failure semantics.
 
 The shared Opus speech controller
 (`/speech/client/v1/speech-client.js`, owned by `speech-server`) delivers each
-finalized raw `speech.v1` transcript to `voice.js`. `voice.js` hands it to
-`window.RemoteDev.sendDictation(transcript, lang)` with the page language for
-English-only spoken commands. `app.js` delegates the
-decision to the pure `dictationAction(transcript, current, fullBuffer,
-maxChars, lang, options)` in `internal/web/static/client-logic.js` and performs
-the resulting effect. Every segment, in both Buffer modes, goes through the
-same ordered pipeline:
+finalized raw `speech.v1` transcript to the generic `voice-core.js` runtime.
+`voice-core.js` passes the transcript and page language to the injected
+dictation callback wired by `voice.js` to `opencode-voice.js`. The OpenCode
+adapter applies prompt-aware routing and optionally supplies a skill-name
+transform, then calls the terminal facade
+`terminalEffects.executeDictation(transcript, lang, transform)` in `app.js`.
+`app.js` delegates the decision to the pure
+`dictationAction(transcript, current, fullBuffer, maxChars, lang, transform)`
+in `internal/web/static/client-logic.js` and performs the resulting effect.
+Every segment, in both Buffer modes, goes through the same ordered pipeline:
 
 1. **Sanitize** (`sanitizeTranscript`): strip complete ANSI CSI/OSC sequences
    and selected two-byte escapes, neutralize remaining C0/DEL/C1 controls,
@@ -40,8 +43,10 @@ same ordered pipeline:
    by engine punctuation (`.,!?;:`). The command and its punctuation are
    removed; the remainder is trimmed. `return` is never a command.
 5. **Format**: spoken punctuation (`punctuateTranscript`) at the end of the
-   segment, then, only while the OpenCode pane gate is armed, skill-name
-   normalization (`normalizeSkillNames`).
+   segment, then an optional provider-neutral `transform` supplied by the
+   caller. The OpenCode adapter supplies skill-name normalization
+   (`normalizeSkillNames`) only while its pane gate is armed; a throwing or
+   non-string transform falls back to the untransformed text.
 6. **Decide the effect** from the Buffer toggle, the current visible text, and
    the cap.
 
@@ -74,30 +79,34 @@ effect does not re-derive the mode.
 
 ## OpenCode prompt speech and routing
 
-The same `/api/voice/stream` connection also carries structured `prompt`
-open/close frames derived from OpenCode `form.created`, `form.replied`,
-`form.cancelled`, `permission.asked`, and `permission.replied` events for the
-current root session. The stream opens whenever Voice is on and either STT or
-TTS started, so prompt state is available in dictation-only mode; prompt speech
-is queued only when TTS is available. Frames contain only prompt UI fields and
-identifiers, never form answers, permission replies, or tool metadata.
+The OpenCode voice adapter (`opencode-voice.js`) owns the same
+`/api/voice/stream` connection and its structured `prompt` open/close frames,
+derived from OpenCode `form.created`, `form.replied`, `form.cancelled`,
+`permission.asked`, and `permission.replied` events for the current root
+session. The generic runtime starts the adapter whenever Voice is on and
+either STT or TTS started, so prompt state is available in dictation-only mode;
+prompt speech is queued through the generic runtime only when TTS is available.
+Frames contain only prompt UI fields and identifiers, never form answers,
+permission replies, or tool metadata.
 
-Open prompt frames are spoken once through the same speech queue as assistant
-text by the pure `promptSpeechText` helper in `client-logic.js`, which sanitizes
-controls and bounds fields, options, and total text. Form speech reads the
-title, field titles/descriptions, options/descriptions, and the custom
-free-text availability; permission speech reads the action, resources, message,
-and choices. Close frames are not spoken.
+Open prompt frames are spoken once through the same generic speech queue as
+assistant text by the pure `promptSpeechText` helper in
+`opencode-voice-logic.js`, which sanitizes controls and bounds fields, options,
+and total text. Form speech reads the title, field titles/descriptions,
+options/descriptions, and the custom free-text availability; permission speech
+reads the action, resources, message, and choices. Close frames are not spoken.
 
-`app.js` keeps a bounded map of active prompts from `RemoteDev.applyVoicePrompt`
-and clears it through `RemoteDev.clearVoicePrompt` on close, viewed-session
-change, Voice off, terminal takeover, hidden page, or SSE close/error. While
-Buffer is off and the active pane is the OpenCode TUI, the pure `promptRoute`
-helper classifies a dictated segment:
+`opencode-voice.js` keeps the bounded active-prompt and message-stream maps and
+clears prompt state on close, viewed-session change, Voice off, terminal
+takeover, hidden page, or SSE close/error; SSE `open` also clears message
+streams, while `session` clears prompt state only. Late callbacks from a closed
+or replaced EventSource are ignored. While Buffer is off and the active pane is
+the OpenCode TUI, the pure `promptRoute` helper in `opencode-voice-logic.js`
+classifies a dictated segment:
 
 | Prompt | Route | Effect |
 |---|---|---|
-| Form | `dismiss-form` | Send one `Escape`, hold the transcript until the matching `form.cancelled` close frame, then route the held transcript through the normal composer pipeline. Later segments route normally. If the close frame does not arrive within 2 s, drop the held segment with a terminal status. |
+| Form | `dismiss-form` | Send one `Escape`, hold the transcript until the matching `form.cancelled` close frame, then route the held transcript through normal prompt policy and the composer pipeline. Later segments route normally. If the close frame does not arrive within 2 s, drop the held segment with a terminal status; a stale timeout cannot clear a newer hold. |
 | Permission | `hold-permission` | Send no keys or text and show a status notice; permission decisions remain keyboard-only. |
 | Any prompt with Buffer on, or no active OpenCode pane | `pass` | Leave the existing Buffer/PTY dictation path unchanged. |
 
@@ -105,7 +114,10 @@ Prompt state is learned from live events only. A prompt that was already open
 when Voice/stream connected or that opened while the page was hidden or
 disconnected is not known to the browser until a later prompt event; Buffer
 mode remains a hard local input boundary, and the form is dismissed rather than
-answered structurally.
+answered structurally. The adapter asks the terminal facade for key effects
+(`sendEscape`, `showStatus`) and read-only Buffer/alternate context; `app.js`
+owns terminal metadata and forwards normalized pane changes and resets, while
+the adapter owns the OpenCode pane flag and its `opencode && alternate` gate.
 
 ## Spacing rule
 
@@ -203,25 +215,31 @@ a single `needsBoundarySpace` test, not a joiner.
 
 | Concern | Code |
 |---|---|
-| Pure pipeline, action contract, spacing, cap, prompt speech/routing | `internal/web/static/client-logic.js` |
-| Raw `speech.v1` finals, controller lifecycle, TTS queue/handoff, prompt event relay | `internal/web/static/voice.js` |
+| Generic pipeline, action contract, spacing, cap, buffer/terminal helpers | `internal/web/static/client-logic.js` |
+| Generic text stream, markdown cleanup, utterance chunking | `internal/web/static/voice-text.js` |
+| Generic `speech.v1` finals, controller lifecycle, TTS queue/handoff, source status | `internal/web/static/voice-core.js` |
+| OpenCode prompt validation/speech/routing, skill normalization, pane gate | `internal/web/static/opencode-voice-logic.js` |
+| OpenCode SSE relay, prompt/message state, dismissal, skill fetch/retry | `internal/web/static/opencode-voice.js` |
+| Composition and module validation | `internal/web/static/voice.js` |
 | Shared Opus capture/playback and capability transport | `web-deploy-env/speech-server/clientassets/speech-client.js` |
-| Buffer/PTY effects, prompt dismiss/hold routing | `internal/web/static/app.js` |
-| Node coverage | `internal/web/testdata/client-logic.test.js`, `internal/web/testdata/voice.test.js`, `web-deploy-env/speech-server/clientassets/speech-client.test.js` |
+| Terminal/PTY/Buffer effects and terminal facade | `internal/web/static/app.js` |
+| Node coverage | `internal/web/testdata/client-logic.test.js`, `internal/web/testdata/voice-text.test.js`, `internal/web/testdata/voice.test.js`, `internal/web/testdata/opencode-voice.test.js`, `web-deploy-env/speech-server/clientassets/speech-client.test.js` |
 
 `node --test internal/web/testdata/client-logic.test.js` covers routing,
 spacing, boundary, cap composition, clear commands, the `^A ^K` buffer macro,
-keybar/voice clear wiring, submit words, `return`, punctuation, normalization,
-prompt speech rendering/bounds, prompt routing, and the absent removed symbols.
-`node --test
-internal/web/testdata/voice.test.js` covers controller construction, CSRF
-headers, raw-text handoff, Opus-unsupported disable, streamed sentence
-serialization, phrase-interrupt queue clearing, takeover, visibility
-background/foreground, dictation-only stream activation, prompt event
-handling/deduplication, prompt-state clearing, and the absence of browser
-speech APIs.
-`web-deploy-env/speech-server/clientassets/speech-client.test.js` covers the
-Opus-only controller, capability validation, synthesis framing, phrase-interrupt
-without text filtering, and start/stop lifecycle. Live AEC,
+keybar/voice clear wiring, submit words, `return`, punctuation, transform
+fallback, and the absent removed symbols. `voice-text.test.js` covers sentence
+serialization, part keys, fences, truncation, and chunking.
+`voice.test.js` covers generic controller construction, CSRF headers, raw-text
+handoff, Opus-unsupported disable, queue bounds/chunking, phrase-interrupt
+clearing, takeover, visibility background/foreground, saved-preference and
+dictation-only source start, source status, stale start handling, and the
+composition path through an OpenCode form dismissal. `opencode-voice.test.js`
+covers skill catalog/normalization, prompt speech rendering/bounds and routing,
+SSE frame validation and lifecycle, prompt/message state clearing, pane gate
+and reset, skill refresh/retry, form hold/timeout/race behavior, permission
+holds, and Buffer/off-pane bypass. `web-deploy-env/speech-server/clientassets/speech-client.test.js`
+covers the Opus-only controller, capability validation, synthesis framing,
+phrase-interrupt without text filtering, and start/stop lifecycle. Live AEC,
 WebCodecs audio, the TUI composer, and browser behavior remain host-verified;
 the repository has no browser audio fixture.

@@ -61,17 +61,8 @@
   var paneAlternate = true;
   var paneMouse = true;
   var paneMode = '';
-  var paneOpenCode = false;
-  // Exact skill IDs for dictation, scoped to the page session and refreshed
-  // from the authenticated same-origin endpoint.
-  var dictationSkills = [];
-  var openCodePrompts = [];
-  var promptDismiss = null;
-  var MAX_OPEN_CODE_PROMPTS = 8;
-  var PROMPT_DISMISS_TIMEOUT_MS = 2000;
-  var skillRefreshInFlight = false;
-  var skillRefreshRetryTimer = 0;
-  var skillRefreshRetryUsed = false;
+  var paneChangeListeners = [];
+  var paneResetListeners = [];
   var wheelPending = 0;
   var scrollPending = 0;
   var scrollTimer = null;
@@ -539,68 +530,38 @@
 
   // The server sends explicit booleans. A malformed or missing field means the
   // safe TUI state, never truthy coercion and never a synthetic shell. The
-  // opencode flag is the one fail-closed exception: only an explicit true arms
-  // dictation normalization, and a false -> true transition refreshes the
-  // catalog even when Voice was enabled before OpenCode started.
+  // OpenCode adapter receives the normalized opencode flag; only an explicit
+  // true arms it, and false-to-true transitions refresh its catalog.
+  function notifyPaneChange(opencode) {
+    for (var index = 0; index < paneChangeListeners.length; index += 1) {
+      paneChangeListeners[index](opencode);
+    }
+  }
+
+  function notifyPaneReset() {
+    for (var index = 0; index < paneResetListeners.length; index += 1) {
+      paneResetListeners[index]();
+    }
+  }
+
+  function onPaneChange(listener) {
+    if (typeof listener === 'function') {
+      paneChangeListeners.push(listener);
+    }
+  }
+
+  function onPaneReset(listener) {
+    if (typeof listener === 'function') {
+      paneResetListeners.push(listener);
+    }
+  }
+
   function applyPaneState(message) {
     var alternate = typeof message.alternate === 'boolean' ? message.alternate : true;
     var mouse = typeof message.mouse === 'boolean' ? message.mouse : true;
     var opencode = message.opencode === true;
-    var wasOpenCode = paneOpenCode;
-    paneOpenCode = opencode;
     setPaneMode(alternate, mouse);
-    if (opencode && !wasOpenCode) {
-      requestDictationSkills();
-    }
-  }
-
-  // Fetch the exact skill catalog. One request is in flight at a time;
-  // failures keep the last successful list. A single retry covers a transient
-  // OpenCode start; the next trigger is a pane transition, Voice enable, or
-  // page visibility.
-  function refreshDictationSkills() {
-    if (!paneOpenCode || skillRefreshInFlight || typeof window.fetch !== 'function') {
-      return;
-    }
-    skillRefreshInFlight = true;
-    var options = { credentials: 'same-origin', cache: 'no-store' };
-    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
-      options.signal = AbortSignal.timeout(10000);
-    }
-    window.fetch('/api/skills', options).then(function (response) {
-      if (!response.ok) {
-        throw new Error('skills unavailable');
-      }
-      return response.json();
-    }).then(function (payload) {
-      var catalog = clientLogic.skillCatalogFromPayload(payload);
-      if (catalog === null) {
-        throw new Error('skills malformed');
-      }
-      dictationSkills = catalog;
-      skillRefreshRetryUsed = false;
-    }).catch(function () {
-      if (paneOpenCode && !skillRefreshRetryUsed) {
-        skillRefreshRetryUsed = true;
-        skillRefreshRetryTimer = window.setTimeout(function () {
-          skillRefreshRetryTimer = 0;
-          refreshDictationSkills();
-        }, 5000);
-      }
-    }).finally(function () {
-      skillRefreshInFlight = false;
-    });
-  }
-
-  // A new external trigger gets a fresh retry budget. Any pending retry is
-  // superseded by this request.
-  function requestDictationSkills() {
-    if (skillRefreshRetryTimer) {
-      window.clearTimeout(skillRefreshRetryTimer);
-      skillRefreshRetryTimer = 0;
-    }
-    skillRefreshRetryUsed = false;
-    refreshDictationSkills();
+    notifyPaneChange(opencode);
   }
 
   function updateCopyButton() {
@@ -964,119 +925,23 @@
     sendInput(CLEAR_LINE_MACRO);
   }
 
-  function activeOpenCodePrompt() {
-    return openCodePrompts.length > 0 ? openCodePrompts[openCodePrompts.length - 1] : null;
+  function sendEscape() {
+    return sendPtyData('\u001b');
   }
 
-  function removeOpenCodePrompt(kind, id) {
-    for (var index = openCodePrompts.length - 1; index >= 0; index -= 1) {
-      if (openCodePrompts[index].kind === kind && openCodePrompts[index].id === id) {
-        openCodePrompts.splice(index, 1);
-      }
-    }
-  }
-
-  // voice.js forwards structured OpenCode prompt open/close frames. The map is
-  // bounded and ordered by open time; the newest active prompt owns dictation.
-  function applyVoicePrompt(frame) {
-    if (!frame || typeof frame !== 'object') {
-      return;
-    }
-    if (frame.kind !== 'form' && frame.kind !== 'permission') {
-      return;
-    }
-    if (typeof frame.id !== 'string' || !frame.id ||
-      typeof frame.sessionID !== 'string' || !frame.sessionID) {
-      return;
-    }
-    if (frame.action === 'open') {
-      removeOpenCodePrompt(frame.kind, frame.id);
-      if (openCodePrompts.length >= MAX_OPEN_CODE_PROMPTS) {
-        openCodePrompts.shift();
-      }
-      openCodePrompts.push(frame);
-      return;
-    }
-    if (frame.action !== 'closed') {
-      return;
-    }
-    removeOpenCodePrompt(frame.kind, frame.id);
-    if (!promptDismiss || promptDismiss.kind !== frame.kind || promptDismiss.id !== frame.id) {
-      return;
-    }
-    var pending = promptDismiss;
-    promptDismiss = null;
-    if (pending.timer) {
-      window.clearTimeout(pending.timer);
-    }
-    for (var index = 0; index < pending.segments.length; index += 1) {
-      sendDictation(pending.segments[index].transcript, pending.segments[index].lang);
-    }
-  }
-
-  function clearVoicePrompt() {
-    openCodePrompts = [];
-    if (!promptDismiss) {
-      return;
-    }
-    var pending = promptDismiss;
-    promptDismiss = null;
-    if (pending.timer) {
-      window.clearTimeout(pending.timer);
-    }
-    if (pending.segments.length > 0) {
-      showTerminalStatus('OpenCode prompt state cleared — held dictation was not sent.', true);
-    }
-  }
-
-  function startPromptDismiss(prompt) {
-    promptDismiss = {
-      kind: prompt.kind,
-      id: prompt.id,
-      segments: [],
-      timer: 0
+  function getInputContext() {
+    return {
+      bufferOn: fullBuffer === true,
+      alternate: paneAlternate === true
     };
-    promptDismiss.timer = window.setTimeout(function () {
-      if (!promptDismiss) {
-        return;
-      }
-      promptDismiss = null;
-      showTerminalStatus('The OpenCode prompt did not close — dictated text was not sent.', true);
-    }, PROMPT_DISMISS_TIMEOUT_MS);
   }
 
-  // Dictation entry point. clientLogic.dictationAction owns sanitization,
-  // punctuation, routing, and the spacing decision; this function only performs
-  // effects. Prompt routing dismisses a form once and waits for its close event
-  // before delivering the held transcript through the normal composer path;
-  // permission prompts hold dictation without sending keys.
-  function sendDictation(transcript, lang) {
-    var activePrompt = activeOpenCodePrompt();
-    var promptPlan = clientLogic.promptRoute(activePrompt, {
-      opencode: paneOpenCode && paneAlternate,
-      buffer: fullBuffer
-    });
-    if (promptPlan === 'hold-permission') {
-      showTerminalStatus('OpenCode permission prompt is open — choose with keys.', true);
-      return;
-    }
-    if (promptPlan === 'dismiss-form') {
-      if (!promptDismiss) {
-        if (!sendPtyData('\u001b')) {
-          showTerminalStatus('Could not dismiss the OpenCode prompt.', true);
-          return;
-        }
-        startPromptDismiss(activePrompt);
-      }
-      if (promptDismiss && promptDismiss.kind === activePrompt.kind &&
-        promptDismiss.id === activePrompt.id && promptDismiss.segments.length < 8) {
-        promptDismiss.segments.push({ transcript: transcript, lang: lang });
-      }
-      return;
-    }
+  // Generic dictation execution. clientLogic.dictationAction owns sanitization,
+  // punctuation, the optional provider transform, routing, and spacing; this
+  // function only performs the resulting terminal/Buffer effects.
+  function sendDictation(transcript, lang, transform) {
     var decision = clientLogic.dictationAction(
-      transcript, bufferText, fullBuffer, FULL_BUFFER_MAX_CHARS, lang,
-      { opencode: paneOpenCode && paneAlternate, skills: dictationSkills });
+      transcript, bufferText, fullBuffer, FULL_BUFFER_MAX_CHARS, lang, transform);
     switch (decision.action) {
       case 'clear':
         clearInput();
@@ -1370,7 +1235,7 @@
     current.onopen = function () {
       reconnectAttempt = 0;
       lastInbound = Date.now();
-      paneOpenCode = false;
+      notifyPaneReset();
       setStatus('online');
       // The overlay stays until ready: the pane mode decides the shell inset
       // and whether wheel input belongs to xterm or the server.
@@ -1401,7 +1266,7 @@
       if (socket === current) {
         socket = null;
       }
-      paneOpenCode = false;
+      notifyPaneReset();
       clearReadyTimeout();
       cancelPendingScroll();
       clearInputResidue();
@@ -1674,11 +1539,11 @@
     }
     // A tab switch changes the pane the PTY displays. Drop queued scroll and
     // ask the server to leave the old pane's copy mode before the HTTP request;
-    // the server also serializes and bumps the pane epoch. The OpenCode gate
-    // stays false until the new pane is confirmed.
+    // the server also serializes and bumps the pane epoch. The adapter's pane
+    // flag stays false until the new pane is confirmed.
     cancelPendingScroll();
     sendScrollEnd();
-    paneOpenCode = false;
+    notifyPaneReset();
     setTabsBusy(true);
     setTabsStatus('');
     postTabAction(path, body).then(function (response) {
@@ -1759,10 +1624,14 @@
   window.RemoteDev.sendKey = sendKey;
   window.RemoteDev.clearInput = clearInput;
   window.RemoteDev.pasteText = pasteRemote;
-  window.RemoteDev.sendDictation = sendDictation;
-  window.RemoteDev.applyVoicePrompt = applyVoicePrompt;
-  window.RemoteDev.clearVoicePrompt = clearVoicePrompt;
-  window.RemoteDev.refreshDictationSkills = requestDictationSkills;
+  window.RemoteDev.terminalEffects = {
+    executeDictation: sendDictation,
+    sendEscape: sendEscape,
+    showStatus: showTerminalStatus,
+    getInputContext: getInputContext,
+    onPaneChange: onPaneChange,
+    onPaneReset: onPaneReset
+  };
   window.RemoteDev.scrollLines = queueScroll;
   window.RemoteDev.scrollMode = scrollMode;
   window.RemoteDev.showTerminalStatus = showTerminalStatus;
@@ -1791,10 +1660,6 @@
     }
     if (!socket || socket.readyState !== WebSocket.OPEN || Date.now() - lastInbound > STALE_AFTER_MS) {
       reconnectNow();
-    } else if (paneOpenCode) {
-      // A catalog refresh while OpenCode stayed active is cheap and bounded;
-      // the socket is healthy, so the pane state is still trusted.
-      requestDictationSkills();
     }
   });
 

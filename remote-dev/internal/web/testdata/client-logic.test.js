@@ -344,18 +344,20 @@ test('sendDictation dispatches every dictation action', () => {
   }
 });
 
-test('sendDictation routes OpenCode prompts before normal dictation', () => {
+test('sendDictation is generic and OpenCode prompt policy lives outside app.js', () => {
   const app = fs.readFileSync(path.join(__dirname, '..', 'static', 'app.js'), 'utf8');
   const start = app.indexOf('function sendDictation');
   const end = app.indexOf('function updateFullBufferUi', start);
   assert.ok(start !== -1 && end > start, 'sendDictation not found in app.js');
   const body = app.slice(start, end);
-  assert.match(body, /clientLogic\.promptRoute\(/);
-  assert.ok(body.includes("promptPlan === 'hold-permission'"));
-  assert.ok(body.includes("promptPlan === 'dismiss-form'"));
-  assert.ok(body.includes(String.raw`sendPtyData('\u001b')`));
-  assert.ok(app.includes('window.RemoteDev.applyVoicePrompt = applyVoicePrompt;'));
-  assert.ok(app.includes('window.RemoteDev.clearVoicePrompt = clearVoicePrompt;'));
+  assert.doesNotMatch(body, /promptRoute|promptPlan|sendEscape|OpenCode/);
+  assert.match(body, /clientLogic\.dictationAction\(/);
+  assert.match(body, /lang, transform\)/);
+  assert.ok(!app.includes('window.RemoteDev.sendDictation'));
+  assert.ok(!app.includes('window.RemoteDev.applyVoicePrompt'));
+  assert.ok(!app.includes('window.RemoteDev.clearVoicePrompt'));
+  assert.ok(!app.includes('window.RemoteDev.refreshDictationSkills'));
+  assert.ok(app.includes('terminalEffects = {'));
 });
 
 test('the clear macro empties the buffer from any caret position', () => {
@@ -828,214 +830,46 @@ test('reduceWheel accumulates, caps, and preserves a remainder', () => {
 
 
 
-test('skillCatalogFromPayload validates the catalog boundary', () => {
-  assert.equal(
-    logic.skillCatalogFromPayload({ skills: ['design-change', 'review-council'] }).join(','),
-    'design-change,review-council');
-  assert.equal(logic.skillCatalogFromPayload({ skills: [] }).length, 0);
-  assert.equal(
-    logic.skillCatalogFromPayload({ skills: ['a', 2, null, '', 'x'.repeat(65)] }).join(','),
-    'a');
-  assert.equal(logic.skillCatalogFromPayload({}), null);
-  assert.equal(logic.skillCatalogFromPayload({ skills: 'nope' }), null);
-  assert.equal(logic.skillCatalogFromPayload(null), null);
-  assert.equal(logic.skillCatalogFromPayload('nope'), null);
-  assert.doesNotThrow(() => logic.skillCatalogFromPayload(undefined));
+test('OpenCode-only helpers are not exported from generic client-logic', () => {
+  assert.equal(logic.normalizeSkillNames, undefined);
+  assert.equal(logic.skillCatalogFromPayload, undefined);
+  assert.equal(logic.promptSpeechText, undefined);
+  assert.equal(logic.promptRoute, undefined);
+  assert.equal(typeof logic.truncateCodePoints, 'function');
+  assert.equal(typeof logic.sanitizeTranscript, 'function');
 });
 
-test('normalizeSkillNames maps exact registered IDs before the word skill', () => {
-  const skills = ['design-change', 'review-council'];
-  assert.equal(
-    logic.normalizeSkillNames('design change skill', skills),
-    'design-change skill');
-  assert.equal(
-    logic.normalizeSkillNames('review council skill', skills),
-    'review-council skill');
-  assert.equal(
-    logic.normalizeSkillNames('please use the design change skill to review this', skills),
-    'please use the design-change skill to review this');
-  assert.equal(
-    logic.normalizeSkillNames('Design Change Skill', skills),
-    'design-change Skill');
-  assert.equal(
-    logic.normalizeSkillNames('design   change skill', skills),
-    'design-change skill');
-  assert.equal(
-    logic.normalizeSkillNames('(design change skill)', skills),
-    '(design-change skill)');
-  assert.equal(
-    logic.normalizeSkillNames('"design change skill"', skills),
-    '"design-change skill"');
-  assert.equal(
-    logic.normalizeSkillNames('design change skill, then review council skill.', skills),
-    'design-change skill, then review-council skill.');
-});
-
-test('normalizeSkillNames leaves unknown and near-miss phrases alone', () => {
-  const skills = ['design-change', 'review-council'];
-  assert.equal(logic.normalizeSkillNames('design change skills', skills), 'design change skills');
-  assert.equal(logic.normalizeSkillNames("design change skill's", skills), "design change skill's");
-  assert.equal(logic.normalizeSkillNames('design change skill-set', skills), 'design change skill-set');
-  assert.equal(logic.normalizeSkillNames('unknown skill', skills), 'unknown skill');
-  assert.equal(logic.normalizeSkillNames('design change', skills), 'design change');
-  assert.equal(logic.normalizeSkillNames('design change skill', []), 'design change skill');
-  assert.equal(logic.normalizeSkillNames('design change skill', null), 'design change skill');
-  assert.equal(logic.normalizeSkillNames('', skills), '');
-});
-
-test('normalizeSkillNames is idempotent, order-stable, and non-mutating', () => {
-  const skills = ['design-change', 'review-council'];
-  const once = logic.normalizeSkillNames('design change skill', skills);
-  assert.equal(logic.normalizeSkillNames(once, skills), once);
-
-  const overlapping = ['change', 'design-change'];
-  assert.equal(
-    logic.normalizeSkillNames('design change skill', overlapping),
-    'design-change skill');
-  assert.equal(logic.normalizeSkillNames('change skill', overlapping), 'change skill');
-
-  const catalog = ['review-council', 'design-change'];
-  logic.normalizeSkillNames('design change skill', catalog);
-  assert.equal(catalog.join(','), 'review-council,design-change');
-
-  assert.equal(
-    logic.normalizeSkillNames('design change skill', ['design-change', 42, null, '', 'x'.repeat(65)]),
-    'design-change skill');
-});
-
-test('dictationAction gates skill normalization on the OpenCode context', () => {
-  const context = { opencode: true, skills: ['design-change', 'review-council'] };
-  assert.deepEqual(shape(logic.dictationAction('design change skill', '', false, 8000, 'en-US', context)), {
-    action: 'emit', text: 'design-change skill '
-  });
-  assert.deepEqual(shape(logic.dictationAction('design change skill', '', true, 8000, 'en-US', context)), {
-    action: 'buffer', data: 'design-change skill '
-  });
-  assert.deepEqual(shape(logic.dictationAction('design change skill', '', false, 8000, 'en-US',
-    { opencode: false, skills: context.skills })), {
-    action: 'emit', text: 'design change skill '
-  });
-  assert.deepEqual(shape(logic.dictationAction('design change skill', '', false, 8000, 'en-US')), {
-    action: 'emit', text: 'design change skill '
-  });
-  assert.deepEqual(shape(logic.dictationAction('design change skill', '', false, 8000, 'en-US', null)), {
-    action: 'emit', text: 'design change skill '
-  });
-  assert.deepEqual(shape(logic.dictationAction('design change skill', '', false, 8000, 'en-US',
-    { opencode: true, skills: 'nope' })), {
-    action: 'emit', text: 'design change skill '
-  });
-});
-
-test('dictationAction composes normalization with punctuation and submit commands', () => {
-  const context = { opencode: true, skills: ['design-change', 'review-council'] };
-  assert.deepEqual(shape(logic.dictationAction('design change skill period', '', false, 8000, 'en-US', context)), {
+test('dictationAction applies a provider-neutral transform after punctuation', () => {
+  const transform = (text) => text.replace('design change skill', 'design-change skill');
+  assert.deepEqual(shape(logic.dictationAction(
+    'design change skill period', '', false, 8000, 'en-US', transform)), {
     action: 'emit', text: 'design-change skill. '
   });
-  assert.deepEqual(shape(logic.dictationAction('design change skill enter', '', false, 8000, 'en-US', context)), {
-    action: 'submit', target: 'pty', text: 'design-change skill'
-  });
-  assert.deepEqual(shape(logic.dictationAction('design change skill enter', '', true, 8000, 'en-US', context)), {
+  assert.deepEqual(shape(logic.dictationAction(
+    'design change skill enter', '', true, 8000, 'en-US', transform)), {
     action: 'submit', target: 'buffer', text: 'design-change skill'
   });
-  assert.deepEqual(shape(logic.dictationAction('review council skill', '', true, 8000, 'en-US', context)), {
-    action: 'buffer', data: 'review-council skill '
+  assert.deepEqual(shape(logic.dictationAction(
+    'design change skill', '', false, 8000, 'en-US', { opencode: true })), {
+    action: 'emit', text: 'design change skill '
   });
 });
 
-test('promptSpeechText renders form title, fields, descriptions, options, and custom free text', () => {
-  const speech = logic.promptSpeechText({
-    action: 'open',
-    kind: 'form',
-    id: 'frm_1',
-    sessionID: 'ses_1',
-    title: 'Questions',
-    fields: [{
-      key: 'q0',
-      title: 'Which features?',
-      description: 'Select all that apply.',
-      type: 'multiselect',
-      custom: true,
-      options: [
-        { label: 'Alpha', description: 'First' },
-        { label: 'Beta' }
-      ]
-    }]
+test('dictationAction falls back safely when a transform throws or returns non-string', () => {
+  assert.deepEqual(shape(logic.dictationAction(
+    'hello', '', false, 8000, 'en-US', () => { throw new Error('bad'); })), {
+    action: 'emit', text: 'hello '
   });
-  assert.equal(speech,
-    'Questions. Which features? Select all that apply. Multiple choices are allowed. ' +
-    'Option 1: Alpha. First. Option 2: Beta. You can type your own answer.');
+  assert.deepEqual(shape(logic.dictationAction(
+    'hello', '', false, 8000, 'en-US', () => 42)), {
+    action: 'emit', text: 'hello '
+  });
+  assert.deepEqual(shape(logic.dictationAction(
+    'hello', '', false, 8000, 'en-US', null)), {
+    action: 'emit', text: 'hello '
+  });
 });
 
-test('promptSpeechText renders permission action, resources, message, and choices', () => {
-  const base = {
-    action: 'open',
-    kind: 'permission',
-    id: 'per_1',
-    sessionID: 'ses_1',
-    actionName: 'bash',
-    resources: ['git status', 'pwd'],
-    message: 'Allow running commands?'
-  };
-  assert.equal(logic.promptSpeechText({ ...base, alwaysAllow: true }),
-    'Permission requested: bash. Resources: git status, pwd. ' +
-    'Allow running commands? Options: Allow once, Always allow, or Reject.');
-  assert.equal(logic.promptSpeechText({ ...base, resources: ['git status'], message: '' }),
-    'Permission requested: bash. Resource: git status. Options: Allow once, or Reject.');
-});
-
-test('promptSpeechText ignores close/malformed frames and sanitizes or bounds content', () => {
-  assert.equal(logic.promptSpeechText(null), '');
-  assert.equal(logic.promptSpeechText({ action: 'closed', kind: 'form', id: 'frm_1', sessionID: 's' }), '');
-  assert.equal(logic.promptSpeechText({ action: 'open', kind: 'form', id: '', sessionID: 's' }), '');
-  assert.equal(logic.promptSpeechText({ action: 'open', kind: 'other', id: 'x', sessionID: 's' }), '');
-  assert.equal(logic.promptSpeechText({ action: 'open', kind: 'form', id: 'f', sessionID: 's', title: '\u001b[31m' }), 'OpenCode question.');
-
-  const escaped = logic.promptSpeechText({
-    action: 'open',
-    kind: 'form',
-    id: 'f',
-    sessionID: 's',
-    title: '\u001b[31mRed\u001b[0m\u0007',
-    fields: [{ title: 'Pick', options: [{ label: '\u001b]0;title\u0007Alpha' }] }]
-  });
-  assert.equal(escaped, 'Red. Pick. Option 1: Alpha.');
-  assert.doesNotMatch(escaped, /[\u0000-\u001f\u007f-\u009f]/);
-
-  const fields = [];
-  for (let index = 1; index <= 20; index += 1) {
-    fields.push({ title: 'Field ' + index });
-  }
-  const options = [];
-  for (let index = 1; index <= 30; index += 1) {
-    options.push({ label: 'Choice' + index });
-  }
-  fields[0].options = options;
-  fields[0].title = 'x'.repeat(800);
-  const bounded = logic.promptSpeechText({
-    action: 'open', kind: 'form', id: 'f', sessionID: 's', title: 'Many', fields
-  });
-  assert.ok(bounded.length <= 4000);
-  assert.ok(!bounded.includes('Field 17'), 'field cap exceeded');
-  assert.ok(bounded.includes('Option 24: Choice24'), 'last allowed option missing');
-  assert.ok(!bounded.includes('Option 25'), 'option cap exceeded');
-  assert.ok(!bounded.includes('x'.repeat(501)), 'field text cap exceeded');
-});
-
-test('promptRoute classifies prompt dictation only for the active OpenCode pane outside Buffer', () => {
-  const form = { action: 'open', kind: 'form', id: 'frm_1', sessionID: 's' };
-  const permission = { action: 'open', kind: 'permission', id: 'per_1', sessionID: 's' };
-  const openCode = { opencode: true, buffer: false };
-  assert.equal(logic.promptRoute(form, openCode), 'dismiss-form');
-  assert.equal(logic.promptRoute(permission, openCode), 'hold-permission');
-  assert.equal(logic.promptRoute(form, { opencode: false, buffer: false }), 'pass');
-  assert.equal(logic.promptRoute(permission, { opencode: false, buffer: false }), 'pass');
-  assert.equal(logic.promptRoute(form, { opencode: true, buffer: true }), 'pass');
-  assert.equal(logic.promptRoute(permission, { opencode: true, buffer: true }), 'pass');
-  assert.equal(logic.promptRoute({ ...form, action: 'closed' }, openCode), 'pass');
-  assert.equal(logic.promptRoute({ ...form, kind: 'other' }, openCode), 'pass');
-  assert.equal(logic.promptRoute({ ...form, id: '' }, openCode), 'pass');
-  assert.equal(logic.promptRoute({ ...form, sessionID: '' }, openCode), 'pass');
-  assert.equal(logic.promptRoute(null, openCode), 'pass');
-  assert.equal(logic.promptRoute(form, null), 'pass');
+test('generic client helpers contain no OpenCode API or prompt logic', () => {
+  assert.doesNotMatch(source, /OpenCode|opencode|\/api\/voice\/stream|\/api\/skills|promptRoute|promptSpeechText|normalizeSkillNames/);
 });

@@ -45,7 +45,6 @@ test('SpeechStream handles four-backtick fences', () => {
 });
 
 test('SpeechStream appends every delta of one text part', () => {
-  // OpenCode's ordinal is the text-part index; all deltas of a part share it.
   const { spoken, stream } = collect();
   stream.delta(0, 'Hello');
   stream.delta(0, ' world');
@@ -54,7 +53,7 @@ test('SpeechStream appends every delta of one text part', () => {
   assert.deepEqual(spoken, ['Hello world.', 'More text.']);
 });
 
-test('SpeechStream speaks a mid-message delta without waiting for ordinal 0', () => {
+test('SpeechStream speaks a mid-message delta without waiting for part key 0', () => {
   const { spoken, stream } = collect();
   stream.delta(5, 'Resumed here. ');
   stream.delta(5, 'And more.');
@@ -62,7 +61,7 @@ test('SpeechStream speaks a mid-message delta without waiting for ordinal 0', ()
   assert.deepEqual(spoken, ['Resumed here.', 'And more.']);
 });
 
-test('SpeechStream flushes a partial part when the ordinal changes', () => {
+test('SpeechStream flushes a partial part when the part key changes', () => {
   const { spoken, stream } = collect();
   stream.delta(0, 'First part without punctuation');
   stream.delta(1, 'Second part.');
@@ -70,12 +69,22 @@ test('SpeechStream flushes a partial part when the ordinal changes', () => {
   assert.deepEqual(spoken, ['First part without punctuation', 'Second part.']);
 });
 
-test('SpeechStream resets an open fence when the ordinal changes', () => {
+test('SpeechStream resets an open fence when the part key changes', () => {
   const { spoken, stream } = collect();
   stream.delta(0, '```js\nconst x = 1;');
   stream.delta(1, 'Next part prose.');
   stream.end();
   assert.deepEqual(spoken, ['Next part prose.']);
+});
+
+test('SpeechStream accepts string keys and ignores missing or invalid keys', () => {
+  const { spoken, stream } = collect();
+  stream.delta('part-a', 'First part');
+  stream.delta(undefined, ' still first');
+  stream.delta(NaN, ' and first');
+  stream.delta('part-b', 'Second part.');
+  stream.end();
+  assert.deepEqual(spoken, ['First part still first and first', 'Second part.']);
 });
 
 test('SpeechStream splits sentences across deltas', () => {

@@ -61,9 +61,14 @@ comparing all three flags. The gate fails closed:
 - A failed `refreshPaneLocked` query calls it instead of returning silently.
 - `clearPaneLocked`, `resetSession`, and the start of a tab switch clear the
   flag; a successful query can republish true.
-- The browser initializes `paneOpenCode = false` and resets it on WebSocket
-  open/close and before a tab select/new request.
-- Normalization requires `paneOpenCode && paneAlternate`, so a stale command on
+- `app.js` parses the explicit `opencode` boolean and forwards normalized pane
+  changes and resets through `terminalEffects.onPaneChange/onPaneReset`. The
+  OpenCode adapter (`opencode-voice.js`) owns the browser `openCodePane` flag:
+  it starts false and is reset when the facade reports WebSocket open/close or
+  a pending tab select/new request. Active prompt state is not cleared by a
+  pane reset.
+- `app.js` owns the pane alternate flag; normalization requires
+  `openCodePane && terminal.getInputContext().alternate`, so a stale command on
   a shell prompt cannot arm it.
 
 The browser reset is deliberate: a Buffer-off dictation segment is typed into
@@ -105,7 +110,8 @@ that is a documented limitation unless pane-cwd scoping is added later.
 ## Matching contract
 
 `normalizeSkillNames(text, skills)` is pure and lives in
-`internal/web/static/client-logic.js`:
+`internal/web/static/opencode-voice-logic.js` (loaded after generic
+`client-logic.js`):
 
 - A null/non-array catalog returns the text unchanged. It copies, filters to
   non-empty strings of at most 64 characters, and sorts longest-first. It never
@@ -129,25 +135,34 @@ that is a documented limitation unless pane-cwd scoping is added later.
 (treated as a failed refresh), `[]` for a valid empty catalog, and otherwise an
 array of string IDs. It never throws for JSON-shaped input.
 
-`dictationAction` receives the catalog through an optional sixth argument
-`{opencode: boolean, skills: string[]}`. A missing or malformed options object
-is `{opencode:false}`; a non-array `skills` is empty. The normalizer runs only
-when `opencode` is true and the formatted text is not empty; the action contract
-itself is owned by [voice dictation internals](voice-dictation.md).
+Generic `dictationAction` has no OpenCode options. It accepts one optional
+provider-neutral `transform(text)` as its sixth argument, called after spoken
+punctuation conversion and before the action decision; a non-function is
+ignored and a throwing/non-string transform falls back to the untransformed
+text. The OpenCode adapter supplies a transform wrapping
+`normalizeSkillNames(text, dictationSkills)` only when its
+`openCodePane && alternate` gate is armed (Buffer mode still normalizes while
+that pane gate is armed; prompt routing separately bypasses when Buffer is on).
+The action contract itself is owned by [voice dictation internals](voice-dictation.md).
 
 ## Browser refresh lifecycle
 
-`app.js` owns the effects; the pure helpers own the decisions.
+`opencode-voice.js` owns the fetch/retry effects; `opencode-voice-logic.js`
+owns the pure parsing and matching decisions.
 
-- **Triggers:** `paneOpenCode` transitions false -> true, Voice is enabled while
-  the gate is true, and the page becomes visible while the gate is true.
+- **Triggers:** the OpenCode pane flag transitions false -> true (through the
+  terminal facade's pane-change notification), Voice starts while the flag is
+  true (`onVoiceStarted` from the generic runtime), and the page becomes
+  visible while the flag is true (`onVisibilityVisible` from the generic
+  runtime). Skill refresh does not require alternate-screen mode; normalization
+  itself still requires `openCodePane && alternate`.
 - **Single flight:** one `/api/skills` request at a time; triggers during a
   request are coalesced.
 - **Success:** replace the page-session catalog. A valid empty array clears it.
 - **Failure:** the first failure (no prior success) leaves the list empty; a
   later failure keeps the last successful list. A malformed payload is a failed
   refresh, not an empty catalog.
-- **Retry:** at most one retry after 5 seconds while `paneOpenCode` remains true;
+- **Retry:** at most one retry after 5 seconds while `openCodePane` remains true;
   after that, wait for the next trigger. A new trigger resets the retry budget
   and cancels a pending retry.
 - **Non-blocking:** the fetch never blocks dictation; a segment uses the catalog
@@ -163,12 +178,14 @@ itself is owned by [voice dictation internals](voice-dictation.md).
 | Detection, flags, fail-closed publisher | `internal/web/scroll.go` |
 | OpenCode `/api/skill` client | `internal/opencode/client.go` |
 | Authenticated `/api/skills` route | `internal/web/handlers.go`, `server.go` |
-| Pure normalizer and payload parser | `internal/web/static/client-logic.js` |
-| Browser gate, fetch, retry | `internal/web/static/app.js` |
-| Voice-enable trigger | `internal/web/static/voice.js` |
+| Pure normalizer and payload parser | `internal/web/static/opencode-voice-logic.js` |
+| Browser pane feed and reset facade | `internal/web/static/app.js` |
+| Browser pane flag, gate, fetch, retry | `internal/web/static/opencode-voice.js` |
+| Voice-start and visibility triggers, composition | `internal/web/static/voice-core.js`, `internal/web/static/voice.js` |
 
 Coverage: `go test ./...` covers the pane parser, publisher transitions,
 OpenCode client, and catalog route; `node --test internal/web/testdata/*.test.js`
-covers the normalizer, payload parser, and its composition with the dictation
-pipeline. Browser lifecycle and speech behavior remain host-verified because
-the repository has no DOM/WebSocket fixture.
+covers the normalizer, payload parser, adapter lifecycle, and composition with
+the generic dictation pipeline (`client-logic.test.js`, `opencode-voice.test.js`,
+`voice.test.js`). Browser lifecycle and speech behavior remain host-verified
+because the repository has no DOM/WebSocket fixture.

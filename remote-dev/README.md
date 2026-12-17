@@ -886,9 +886,10 @@ history, TUI preferences) are lost on recreate. The workspace and the
 ## Tests
 
 Run `go test ./...` from `agent-dev-env/remote-dev`. Besides the Go packages,
-`TestVoiceTextScript`, `TestVoiceScript`, and `TestClientLogicScript` run the
-committed Node tests `internal/web/testdata/voice-text.test.js`,
-`internal/web/testdata/voice.test.js`, and
+`TestVoiceTextScript`, `TestVoiceScript`, `TestOpenCodeVoiceScript`, and
+`TestClientLogicScript` run the committed Node tests
+`internal/web/testdata/voice-text.test.js`, `internal/web/testdata/voice.test.js`,
+`internal/web/testdata/opencode-voice.test.js`, and
 `internal/web/testdata/client-logic.test.js` with Node's built-in `node --test`
 runner. Those tests are JavaScript because the shipped helpers are browser
 JavaScript, and a Go copy could drift. CI and the devcontainer install Node, so
@@ -1180,7 +1181,7 @@ In **Chrome on Android** (not only desktop emulation), verify:
 | A spoken skill name is not hyphenated | Normalization runs only while the active pane is the OpenCode TUI (foreground command `opencode`, alternate screen), uses the exact IDs registered for the workspace, and needs the skill-catalog request to have succeeded. The catalog depends on the TUI's local OpenCode service, just like TTS, so confirm OpenCode is running and its service is discoverable. Launch `opencode` directly (a wrapper that reports `node`/`bun` is not detected), wait one 3-second pane poll after launch, and launch at the workspace root; a TUI started in a subdirectory may register a different skill set. Unknown names, plural `skills`, and `skill's`/`skill-set` are unchanged by design. After a failed tab action, re-select the tab or reconnect to re-arm normalization. |
 | Skill normalization still uses an old catalog after adding a skill | The catalog refreshes when OpenCode becomes active and when the page becomes visible; a failed refresh keeps the last successful list. Reload the page or switch away and back to the OpenCode pane to force a refresh. |
 | Dictation does not behave as expected while an OpenCode prompt is open | Prompt routing uses live OpenCode prompt events and applies only while Buffer is off and the active pane is the OpenCode TUI. A form dismisses with `Escape` and sends the transcript to the composer after the close event; a permission prompt holds dictation with a status notice so `Enter` or `Escape` cannot approve or reject it automatically. A prompt opened before Voice or the event stream connected is not tracked by design; dismiss or answer it with keys, or switch the viewed session and retry. |
-| Voice ignores OpenCode prompt speech or routing after a rebuild | An already-open page can reconnect its terminal and voice streams without reloading its scripts. Reload the page once so the content-hashed client-logic, app, and voice assets load, then retry with Voice on. |
+| Voice ignores OpenCode prompt speech or routing after a rebuild | An already-open page can reconnect its terminal and voice streams without reloading its scripts. Reload the page once so the content-hashed generic/OpenCode voice, terminal, and logic assets load, then retry with Voice on. |
 | Buffer stops accepting text | The counter is at `8000/8000` and the status says the buffer is full. Press Enter or the arrow to send and clear it, or Backspace to free room. A dictated segment that does not fit is refused as a whole; for a submit segment the status says the submit was not applied. The box is unchanged, so re-dictate after clearing. |
 | A dictated sentence submits unexpectedly | `enter`, `send`, and `submit` are trailing submit commands in both Buffer modes; a sentence ending in one of those words submits. Rephrase it, or use the Buffer to review before sending. |
 

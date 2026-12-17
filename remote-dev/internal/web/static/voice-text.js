@@ -14,12 +14,14 @@
   // emits prose through onSentence. It is deliberately free of browser state
   // so the Node test can exercise it without a window.
   //
-  // OpenCode's `ordinal` is the text-part index, not a per-delta sequence:
-  // every delta for the same part carries the same ordinal. Deltas must
-  // therefore be appended, never deduplicated by ordinal.
+  // The caller may supply an opaque part key (string or finite number) on each
+  // delta. Deltas with the same key belong to one part and are appended, never
+  // deduplicated. A different valid key flushes the previous part; a missing
+  // or invalid key appends to the current part without changing it.
   function SpeechStream(onSentence) {
     this.onSentence = typeof onSentence === 'function' ? onSentence : function () {};
-    this.ordinal = -1;
+    this.partKey = null;
+    this.hasPart = false;
     this.pending = '';
     this.chars = 0;
     this.truncated = false;
@@ -28,21 +30,27 @@
     this.fenceLength = 0;
   }
 
-  SpeechStream.prototype.delta = function (ordinal, text) {
+  function validPartKey(value) {
+    return typeof value === 'string' ||
+      (typeof value === 'number' && isFinite(value));
+  }
+
+  SpeechStream.prototype.delta = function (partKey, text) {
     if (typeof text !== 'string') {
       return;
     }
-    // OpenCode's ordinal is the text-part index. A change means a new part
-    // starts, so flush the tail of the previous part instead of splicing two
-    // unrelated parts into one sentence.
-    if (typeof ordinal === 'number' && this.ordinal !== -1 && ordinal !== this.ordinal) {
-      this.extract(true);
-      // Fence markers belong to one text part. A new part must not inherit an
-      // unclosed fence from the previous part, or all of its prose is skipped.
-      this.resetFence();
-    }
-    if (typeof ordinal === 'number') {
-      this.ordinal = ordinal;
+    if (validPartKey(partKey)) {
+      if (this.hasPart && partKey !== this.partKey) {
+        // A new part starts, so flush the tail of the previous part instead of
+        // splicing two unrelated parts into one sentence.
+        this.extract(true);
+        // Fence markers belong to one part. A new part must not inherit an
+        // unclosed fence from the previous part, or all of its prose is
+        // skipped.
+        this.resetFence();
+      }
+      this.partKey = partKey;
+      this.hasPart = true;
     }
     this.feed(text);
   };

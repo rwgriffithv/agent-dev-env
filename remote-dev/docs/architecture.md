@@ -256,6 +256,18 @@ required WebCodecs Opus support is missing, the affected feature is disabled
 with a notice, and all speech is disabled when neither capture nor playback
 remains usable.
 
+The browser voice code keeps generic speech separate from OpenCode integration:
+`voice-core.js` owns the shared speech-client lifecycle, preferences, queue,
+interrupt, takeover, and visibility behavior; `voice-text.js` owns markdown
+cleanup, sentence streaming, and utterance chunking; `opencode-voice.js` owns
+the read-only `/api/voice/stream` connection, prompt state/routing, pane flag,
+and `/api/skills` refresh; and `opencode-voice-logic.js` holds the pure
+OpenCode validation, prompt speech/routing, and skill-name normalization
+helpers. `app.js` remains the terminal/PTY/Buffer owner and exposes a narrow
+terminal facade plus pane notifications; `voice.js` is the stateless
+composition root that validates modules and wires these pieces through the
+single `RemoteDev` namespace.
+
 TTS subscribes to the TUI's existing managed OpenCode service and relays only
 main assistant text and structured prompt open/close events for the current
 root session. Prompt events cover Question forms and permission requests:
