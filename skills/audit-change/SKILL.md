@@ -8,7 +8,8 @@ description: Audit a change against its plan and rules until a fresh audit leave
 - Check plan adherence, architecture, documentation, and test coverage.
 - Run the project's static analysis and verification commands.
 - Classify findings by severity and loop fixes until a fresh audit leaves only a few Nits.
-- Record findings, dispositions, and host verification in an audit report.
+- Record findings, dispositions, and host verification in an audit report,
+  handing off operator-run host checks explicitly.
 
 ## When to use me
 Use after `implement-change` and before declaring the change complete; also for periodic
@@ -45,7 +46,12 @@ maintenance of an area. Do not use to design a fix that needs a structural decis
 - **Lifecycle:** no migration logic, legacy-schema handling, or compatibility shims.
 - **Documentation:** one source of truth; no contradictions with behavior; stale paths,
   names, and examples flagged.
-- **Host verification:** treat a failed host check as a finding.
+- **Host verification:** host checks that need the target host or host-only tooling
+  (Docker/Compose, Caddy, live SMTP/DNS, deployment, backup/restore) are the operator's
+  responsibility and are run by the operator on the host, not by the agent in the
+  dev container. The agent checks that the host-verification package exists and records
+  these checks as `Operator` pending host execution; it never marks operator-run checks
+  `Passed` locally. Treat a host check that fails when actually run as a finding.
 
 ### Phase 3: Prioritize and Decide
 - **High:** security, data loss, runtime failure, or documentation that dangerously misleads.
@@ -72,10 +78,16 @@ maintenance of an area. Do not use to design a fix that needs a structural decis
 ### Phase 5: Report and Host Verification
 - Write `docs/tmp/YYYY-MM-DD-audit-report.md` with scope, plan reference, rules, commands,
   loop count, findings with severity and disposition, an `E2E` row with command, result, and
-  waiver reason, host result, and next steps.
-- **Host gate:** the change is not complete while a required host check is `Failed`. Record
-  `Passed`, `Failed`, or `Waived` with a reason.
-- Present the report and residual Nits to the operator.
+  waiver reason, host-verification result (including the operator checklist/package link
+  when host checks remain), and next steps.
+- **Host gate:** Docker/Compose, Caddy, live SMTP/DNS, target-host deployment, and
+  backup/restore checks are the operator's responsibility on the host. The agent does not
+  run them in the dev container. Record `Operator` (pending host execution by the operator)
+  with a reference to the host-verification package/checklist and the reason. When the
+  operator reports a result, record `Passed` or `Failed`. The change is not complete while a
+  required host check is `Failed`; `Operator` is a handoff, not final host completion. Use
+  `Waived` only when host verification is not applicable, with the reason.
+- Present the report, operator host-verification handoff, and residual Nits to the operator.
 
 **Validation and completion**
 - The audit report exists with scope, rules, commands, findings, and next steps.
@@ -84,5 +96,7 @@ maintenance of an area. Do not use to design a fix that needs a structural decis
   leaves only a few Nits.
 - Architectural findings are handed to `design-change`.
 - E2E is `Passed` or explicitly `Waived` with a reason; a required `Failed` blocks completion.
-- Host verification is `Passed` or explicitly `Waived`.
+- Host verification is `Passed`, explicitly `Waived` with a reason, or `Operator` with a
+  complete host-verification package/checklist for the operator to run on the host; a
+  required `Failed` blocks completion.
 - No unrelated fixes are mixed into the audit.

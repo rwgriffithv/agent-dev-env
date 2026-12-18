@@ -54,9 +54,9 @@ re-plan, or fix unrelated issues.
 
 ### Phase 4: Final Verification and Handoff
 - Run the project's full applicable checks; report pass/fail and any unavailable check.
-- **Host handoff:** produce the host-verification package: prerequisites, build/deploy/run
-  commands, expected results, rollback, and environment differences. Mark it not applicable
-  with a reason when the change is dev-only.
+- **Host handoff:** produce the host-verification package for the operator to run on the
+  host: prerequisites, build/deploy/run commands, expected results, rollback, and
+  environment differences. Mark it not applicable with a reason when the change is dev-only.
 - **Plan status:** finalize the plan's implementation status, including deferred items and
   residual risks.
 - **Summary:** map every plan item to its change and check; list deviations, deferred items,

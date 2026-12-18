@@ -51,8 +51,8 @@ already exists.
 - **File map:** use relevant source paths; never assume a framework layout such as `app/`.
 - **Host verification:** when the change affects deployment, runtime configuration,
   containers, services, or behavior not observable in the dev environment, define the
-  prerequisites, build/deploy/run commands, expected results, rollback, and environment
-  differences. Mark it not applicable with a reason otherwise.
+  operator-run checks on the target host (prerequisites, build/deploy/run commands, expected
+  results, rollback, environment differences). Mark it not applicable with a reason otherwise.
 - **Approval record:** apply `operator-approval.md`; record every item needing direction with
   options, recommendation, impact, and `Pending` status.
 - **Model role:** use the primary reasoning model; prefer deep reasoning and large context
