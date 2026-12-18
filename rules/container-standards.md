@@ -86,7 +86,7 @@ Keep every Dockerfile in the repository in one shape so diffs stay reviewable:
 
 * VS Code defaults the workspace to `/workspaces/<repo-name>`. Do not override this.
 * All tools and scripts should use relative paths from the workspace root.
-* The `configure.sh` resolves `__WORKSPACE__` placeholders dynamically via `$(pwd)`.
+* Do not bake the workspace path into generated configuration; prefer CLI flags or workspace-relative paths over workspace-absolute file paths.
 
 ---
 

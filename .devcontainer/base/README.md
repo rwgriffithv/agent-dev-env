@@ -11,8 +11,7 @@ These files define the shared runtime that is bootstrapped into projects consumi
 | `devcontainer.json` | Defines the VS Code Dev Container configuration and runtime settings.                                         |
 | `Dockerfile`        | Builds the container image with the OpenCode CLI, ShellCheck, Chrome (for the Playwright MCP), and supporting dependencies. |
 | `configure.sh`      | Configures OpenCode inside the container after creation or content updates.                                   |
-| `opencode.json`     | OpenCode configuration: provider endpoints (no default model), MCP servers, permissions, and instruction sources. |
-| `playwright-mcp.json` | Playwright MCP browser settings: Chrome with its sandbox disabled, since containers cannot create the required namespaces. |
+| `opencode.json`     | OpenCode configuration: provider endpoints (no default model), MCP servers, permissions, and instruction sources. The Playwright MCP runs headless with `--no-sandbox`, since containers cannot create the namespaces Chrome's sandbox needs. |
 
 ---
 

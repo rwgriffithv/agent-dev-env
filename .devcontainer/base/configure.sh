@@ -150,14 +150,7 @@ mkdir -p "$CONFIG_DIR"
 if [[ -f "$CONFIG_FILE" && "${1:-}" != "--force" ]]; then
     warn "OpenCode config already exists at $CONFIG_FILE (use --force to overwrite)."
 else
-    # Resolve __WORKSPACE__ placeholder to the current workspace root.
-    # Escape sed replacement metacharacters (\, &, and the | delimiter) so a
-    # workspace path containing them is substituted literally.
-    WORKSPACE_ROOT="$(pwd)"
-    WORKSPACE_ESCAPED="${WORKSPACE_ROOT//\\/\\\\}"
-    WORKSPACE_ESCAPED="${WORKSPACE_ESCAPED//&/\\&}"
-    WORKSPACE_ESCAPED="${WORKSPACE_ESCAPED//|/\\|}"
-    sed "s|__WORKSPACE__|${WORKSPACE_ESCAPED}|g" "$SOURCE_CONFIG" > "$CONFIG_FILE"
+    cp "$SOURCE_CONFIG" "$CONFIG_FILE"
     chmod 644 "$CONFIG_FILE"
     success "Installed OpenCode configuration."
 fi
