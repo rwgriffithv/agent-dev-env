@@ -73,10 +73,12 @@ in `/tmp`, and do not use the repository tree as scratch space.
 | Audit report | [`audit-change`](../skills/audit-change/SKILL.md) |
 | Post-mortem | [`diagnose-failure`](../skills/diagnose-failure/SKILL.md) |
 | Research note | [`web-research`](../skills/web-research/SKILL.md) |
+| Review record | [`review-council`](../skills/review-council/SKILL.md) |
 
-`review-council` and `implement-change` work from the existing plan; see their skills for how
-they record decisions and implementation status. Neither creates a new artifact. Other
-persisted notes use `docs/tmp/` or another gitignored directory, preferring `docs/tmp/`.
+`review-council` owns its review record filenames and `implement-change` works from the
+existing plan; see their skills for how they record decisions and implementation status.
+Other persisted notes use `docs/tmp/` or another gitignored directory, preferring
+`docs/tmp/`.
 
 - Permanent documentation (architecture, decisions, reference) does not belong
   in `docs/tmp/`. Follow `documentation-standards.md` and the project's own

@@ -6,6 +6,8 @@ description: Run multi-model adversarial blueprint critiques and adjudicate trad
 ## What I do
 - Review an existing working blueprint (`docs/tmp/PLAN-<title>.md`) before implementation.
 - Dispatch parallel, read-only critiques from three models with distinct adversarial lenses.
+- Persist each critic's review under the parent project's `docs/tmp/` so reviews survive
+  devcontainer restarts and rebuilds.
 - Separate convergent defects from contested trade-offs without merging incompatible designs.
 - Synthesize the critiques, update the plan with proposed decisions, and record pending
   operator-approval items.
@@ -49,6 +51,13 @@ plan whose structural decisions are settled.
   cannot enforce that, state that the critiques are read-only by instruction.
 - Require each critic to return findings with severity, evidence, the affected blueprint
   section, a recommendation, and whether the finding is a defect or a trade-off.
+- **Persist on completion:** the orchestrator writes each critique verbatim, one at a time as
+  that critic completes, to
+  `docs/tmp/REVIEW-<plan-title>-<YYYYMMDDTHHMMSSZ>-<role>.md`. `<plan-title>` is the blueprint
+  filename without `PLAN-` and `.md`, sanitized to `[a-z0-9-]`; the roles are `architecture`,
+  `edge-cases`, and `systemic`. Each file records the plan path, critic model, UTC date,
+  lens, and the returned text. Create `docs/tmp` if needed. Critics stay read-only; never
+  give them the write.
 
 ### Phase 3: Conflict Extraction
 - Group findings into Convergent Defects (flagged by multiple critics) and Contested
@@ -78,6 +87,7 @@ plan whose structural decisions are settled.
 - All three critic perspectives were evaluated.
 - Every critic-model substitution is recorded and meets the role characteristics.
 - The selected rules were checked.
+- Each critic's review was persisted verbatim under `docs/tmp/` before synthesis.
 - The primary model's synthesis and the proposed decisions are recorded.
 - The `Operator Approval Required` section lists every pending item with options,
   recommendation, impact, and status.

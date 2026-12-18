@@ -61,7 +61,9 @@ already exists.
 ### Phase 4: Approve and Hand Off
 - **Review routing:** apply `review-council`'s `When to use me` section to decide whether the
   blueprint needs adversarial review. If it applies, hand the blueprint to `review-council`;
-  the final approval gate is after synthesis. Otherwise present the blueprint for operator
+  the final approval gate is after synthesis. `review-council` owns the path and format of
+  its review artifacts; do not prescribe them here (see
+  `agent-dev-env/rules/agent-artifacts.md`). Otherwise present the blueprint for operator
   approval before implementation.
 - **Stop:** do not write implementation code before the operator approves the plan.
 - **Durable record:** after approval, summarize accepted decisions in the project's
