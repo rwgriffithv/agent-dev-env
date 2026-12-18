@@ -33,6 +33,69 @@ test("login and terminal pages load their versioned assets", async ({ page }) =>
   expect(appScriptStatus).toBe(200);
 });
 
+test("OSC 52 writes clipboard text through the shared path", async ({ page }) => {
+  await signIn(page);
+  await page.evaluate(() => {
+    const target = window as unknown as { __oscCopied: string[] };
+    const copied: string[] = [];
+    target.__oscCopied = copied;
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: (text: string) => {
+          copied.push(text);
+          return Promise.resolve();
+        },
+      },
+    });
+  });
+  const copied = () =>
+    page.evaluate(() => (window as unknown as { __oscCopied?: string[] }).__oscCopied ?? []);
+
+  await page.evaluate(() => {
+    const remote = (window as unknown as {
+      RemoteDev: { term: { write: (data: string) => void } };
+    }).RemoteDev;
+    remote.term.write("\u001b]52;c;aG");
+    remote.term.write("k=\u001b\\");
+  });
+  await expect.poll(copied).toEqual(["hi"]);
+
+  await page.evaluate(() => {
+    const remote = (window as unknown as {
+      RemoteDev: { term: { write: (data: string) => void } };
+    }).RemoteDev;
+    remote.term.write(
+      "\u001b]52;p;aGk=\u0007\u001b]52;c;!!!\u0007\u001b]52;c;eW8=\u0007",
+    );
+  });
+  await expect.poll(copied).toEqual(["hi", "yo"]);
+
+  const rendered = await page.evaluate(() => {
+    const term = (window as unknown as {
+      RemoteDev: {
+        term: {
+          buffer: {
+            active: {
+              length: number;
+              getLine: (index: number) => { translateToString: (trimRight?: boolean) => string } | undefined;
+            };
+          };
+        };
+      };
+    }).RemoteDev.term;
+    const lines: string[] = [];
+    for (let index = 0; index < term.buffer.active.length; index += 1) {
+      const line = term.buffer.active.getLine(index);
+      if (line) lines.push(line.translateToString(true));
+    }
+    return lines.join("\n");
+  });
+  expect(rendered).not.toContain("aGk=");
+  expect(rendered).not.toContain("eW8=");
+  expect(rendered).not.toContain("]52;");
+});
+
 test("the keybar Clear button is first and clears Buffer mode", async ({ page }) => {
   await signIn(page);
   const keys = page.locator("#keybar button");

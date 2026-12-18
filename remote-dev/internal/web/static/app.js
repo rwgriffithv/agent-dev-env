@@ -99,6 +99,7 @@
   var fitAddon = new FitAddon.FitAddon();
   term.loadAddon(fitAddon);
   term.open(terminalElement);
+  registerOsc52Clipboard();
 
   // Shell wheel handling goes through the server so it scrolls tmux history
   // instead of emitting arrows into bash. TUI and mouse-tracking apps keep
@@ -592,6 +593,49 @@
       showTerminalStatus('Copy failed — the clipboard is unavailable.', true);
       term.focus();
     });
+  }
+
+  function reportOsc52CopyFailure() {
+    showTerminalStatus('Copy failed — the clipboard is unavailable.', true);
+  }
+
+  // OSC 52 from a TUI (OpenCode emits it on drag copy) writes through the
+  // shared clipboard path. Only failures get a status; the TUI already shows
+  // its own success toast. Malformed or unsupported payloads are consumed
+  // without changing the clipboard.
+  function registerOsc52Clipboard() {
+    if (!term.parser || typeof term.parser.registerOscHandler !== 'function' ||
+        typeof clientLogic.decodeOsc52 !== 'function') {
+      return;
+    }
+    try {
+      term.parser.registerOscHandler(52, function (data) {
+        var text = clientLogic.decodeOsc52(data);
+        if (!text) {
+          return true;
+        }
+        var copy = window.RemoteDev && window.RemoteDev.copySelection;
+        if (typeof copy !== 'function') {
+          reportOsc52CopyFailure();
+          return true;
+        }
+        var result;
+        try {
+          result = copy(text);
+        } catch (error) {
+          reportOsc52CopyFailure();
+          return true;
+        }
+        Promise.resolve(result).then(function (ok) {
+          if (!ok) {
+            reportOsc52CopyFailure();
+          }
+        }).catch(reportOsc52CopyFailure);
+        return true;
+      });
+    } catch (error) {
+      // If the parser API is unavailable, leave existing copy paths working.
+    }
   }
 
   function showOverlay(text, showReconnect, showReset, reconnectLabel) {

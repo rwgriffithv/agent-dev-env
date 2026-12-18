@@ -7,7 +7,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, '..', 'static', 'client-logic.js'), 'utf8');
-const sandbox = { window: {} };
+const sandbox = { window: {}, atob, TextDecoder };
 vm.runInNewContext(source, sandbox);
 const logic = sandbox.window.RemoteDev.logic;
 
@@ -593,6 +593,58 @@ test('isTerminalReply recognizes complete string-control replies', () => {
   assert.equal(logic.isTerminalReply('\u001b[I'), false);
   assert.equal(logic.isTerminalReply('typed'), false);
   assert.equal(logic.isTerminalReply(''), false);
+});
+
+test('decodeOsc52 decodes standard clipboard writes', () => {
+  assert.equal(logic.decodeOsc52('c;aGVsbG8='), 'hello');
+  assert.equal(logic.decodeOsc52(';aGk='), 'hi');
+  assert.equal(
+    logic.decodeOsc52('c;' + Buffer.from('héllo 😀', 'utf8').toString('base64')),
+    'héllo 😀'
+  );
+  assert.equal(logic.decodeOsc52('c;' + Buffer.from('\u0000').toString('base64')), '\u0000');
+  assert.equal(logic.decodeOsc52('c;' + Buffer.from('YQ==').toString('base64')), 'YQ==');
+});
+
+test('decodeOsc52 ignores empty, malformed, and unsupported payloads', () => {
+  const invalid = [
+    null,
+    undefined,
+    '',
+    'c',
+    'c;',
+    ';',
+    'p;aGk=',
+    '?;aGk=',
+    '??;aGk=',
+    'c;p;aGk=',
+    'c;aGk',
+    'c;aGk==',
+    'c;aGk===',
+    'c;YQ=',
+    'c;a Gk=',
+    'c;aGk=\n',
+    'c;aGk!',
+    'c;' + Buffer.from([0xff]).toString('base64'),
+  ];
+  for (const value of invalid) {
+    assert.equal(logic.decodeOsc52(value), null, String(value));
+  }
+});
+
+test('decodeOsc52 enforces the 1 MiB decoded cap', () => {
+  const limit = 1024 * 1024;
+  const maximum = 'a'.repeat(limit);
+  assert.equal(logic.decodeOsc52('c;' + Buffer.from(maximum, 'utf8').toString('base64')), maximum);
+  const over = 'a'.repeat(limit + 1);
+  assert.equal(logic.decodeOsc52('c;' + Buffer.from(over, 'utf8').toString('base64')), null);
+  assert.equal(logic.decodeOsc52('c;' + 'A'.repeat(4 * 1024 * 1024)), null);
+});
+
+test('decodeOsc52 degrades without clipboard decode globals', () => {
+  const bare = { window: {} };
+  vm.runInNewContext(source, bare);
+  assert.equal(bare.window.RemoteDev.logic.decodeOsc52('c;aGk='), null);
 });
 
 test('bufferEdit swallows OSC and DCS replies instead of inserting their payload', () => {

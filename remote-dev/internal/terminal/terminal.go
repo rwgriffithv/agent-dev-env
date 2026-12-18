@@ -54,9 +54,10 @@ type PaneState struct {
 }
 
 const (
-	paneQueryTimeout  = 2 * time.Second
-	scrollTimeout     = 2 * time.Second
-	paneActionTimeout = 2 * time.Second
+	paneQueryTimeout   = 2 * time.Second
+	scrollTimeout      = 2 * time.Second
+	paneActionTimeout  = 2 * time.Second
+	sessionPrepTimeout = 10 * time.Second
 	// maxScrollLines matches the web layer's protocol clamp; the adapter
 	// validates the same contract at its own boundary.
 	maxScrollLines = 24
@@ -209,6 +210,8 @@ func (b *Backend) createSession(ctx context.Context) error {
 }
 
 // Start creates or attaches the fixed tmux shell session and returns a PTY.
+// It prepares the session (including tmux passthrough) before attaching so
+// existing sessions and reconnects get the current terminal policy.
 func (b *Backend) Start(ctx context.Context, cols, rows uint16) (Session, error) {
 	if err := ValidateSize(cols, rows); err != nil {
 		return nil, err
@@ -216,14 +219,52 @@ func (b *Backend) Start(ctx context.Context, cols, rows uint16) (Session, error)
 	if err := b.Check(); err != nil {
 		return nil, err
 	}
-	return b.start(ctx, b.startArgs(), cols, rows)
+	operationCtx, cancel := context.WithTimeout(ctx, sessionPrepTimeout)
+	defer cancel()
+	if _, err := b.prepareSession(operationCtx); err != nil {
+		return nil, err
+	}
+	return b.start(ctx, b.attachArgs(), cols, rows)
 }
 
-// startArgs keeps the workspace explicit. An existing tmux server may have
-// been started from another directory; without -c the shell pane would inherit
-// that directory instead of the configured workspace.
-func (b *Backend) startArgs() []string {
-	return []string{"new-session", "-A", "-s", b.TmuxSession, "-c", b.Workdir, "--", "bash", "-l"}
+// attachArgs attaches the PTY to the fixed session after prepareSession has
+// created it if needed and applied the session options.
+func (b *Backend) attachArgs() []string {
+	return []string{"attach-session", "-t", "=" + b.TmuxSession}
+}
+
+// prepareSession ensures the fixed session exists, configures the tmux options
+// remote-dev owns, and reports whether this call created the session. The
+// workspace -c applies when the session is created; attaching to an existing
+// session keeps its cwd.
+func (b *Backend) prepareSession(ctx context.Context) (bool, error) {
+	created := false
+	if !b.sessionExists(ctx) {
+		if err := b.createSession(ctx); err != nil {
+			return false, err
+		}
+		created = true
+	}
+	if err := b.setAllowPassthrough(ctx); err != nil {
+		return created, err
+	}
+	return created, nil
+}
+
+// setAllowPassthrough enables tmux DCS passthrough for visible panes. The
+// global window option applies to existing and future windows in the session.
+// A tmux server must already exist; prepareSession ensures the session first.
+func (b *Backend) setAllowPassthrough(ctx context.Context) error {
+	cmd := b.diagnosticCommand(ctx, "set-option", "-gw", "allow-passthrough", "on")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return fmt.Errorf("enable tmux passthrough: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	return nil
 }
 
 func (b *Backend) start(ctx context.Context, args []string, cols, rows uint16) (Session, error) {
@@ -553,15 +594,20 @@ func (b *Backend) SelectWindow(ctx context.Context, id string) error {
 }
 
 // NewWindow creates and selects a login-shell window in the fixed session. If
-// the session is not running, it starts the session with that one window.
+// the session is not running, it starts the session with that one window. The
+// session is prepared (including tmux passthrough) before creating a window.
 func (b *Backend) NewWindow(ctx context.Context) error {
 	if err := b.Check(); err != nil {
 		return err
 	}
-	operationCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	operationCtx, cancel := context.WithTimeout(ctx, sessionPrepTimeout)
 	defer cancel()
-	if !b.sessionExists(operationCtx) {
-		return b.createSession(operationCtx)
+	created, err := b.prepareSession(operationCtx)
+	if err != nil {
+		return err
+	}
+	if created {
+		return nil
 	}
 	create := b.command(operationCtx, "new-window", "-t", "="+b.TmuxSession, "-c", b.Workdir, "--", "bash", "-l")
 	var stderr bytes.Buffer

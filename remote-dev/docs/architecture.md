@@ -26,13 +26,15 @@ never created or started by `setup.sh`, `deploy.sh`, or `down.sh`.
 
 A new `remote-dev` container is derived from the `agent-dev-env` image and is
 independent of the local VS Code container. The Go app runs in that same
-container as `developer`, spawns
-`tmux new-session -A -s <session> -c <workspace> -- bash -l`
-through a local PTY, and proxies bytes over WebSocket. The `-c` applies when the
-session is created; attaching to an existing session keeps its cwd. There is no
-Docker socket, no exec agent, no container discovery, and no target allowlist. A
-shell compromise is bounded by the container and its mounts. Disconnecting
-detaches tmux; the shell and any OpenCode TUI survive.
+container as `developer`, prepares `tmux` session `<session>` with
+`new-session -d -s <session> -c <workspace> -- bash -l` when absent, sets the
+global window option `allow-passthrough on`, and attaches through a local PTY
+with `tmux attach-session -t =<session>`, proxying bytes over WebSocket. The
+`-c` applies when the session is created; attaching to an existing session
+keeps its cwd. There is no Docker socket, no exec agent, no container
+discovery, and no target allowlist. A shell compromise is bounded by the
+container and its mounts. Disconnecting detaches tmux; the shell and any
+OpenCode TUI survive.
 
 ### One shipped account, one seed job
 
@@ -188,9 +190,13 @@ apps keep xterm's native wheel. Shell view adds an 8 px bottom clearance on
 coarse pointers for Gboard. Output applies backpressure to the PTY instead of
 dropping frames, and each client input frame carries a 10 s PTY write deadline
 so a shell that stops reading closes that socket instead of pinning the handler.
-Touch long-press selection and copy are disabled because xterm's `contextmenu`
-path writes the selection into its hidden textarea, which Android can replay as
-input after a reconnect; desktop Copy and the keybar Copy remain. Touch
+OSC 52 clipboard writes from a visible pane pass through tmux
+(`allow-passthrough on`) and are handled by the browser terminal parser through
+the shared clipboard path; Shift-drag/Option-drag plus topbar Copy remains the
+xterm-selection fallback. Touch long-press selection and copy are disabled
+because xterm's `contextmenu` path writes the selection into its hidden
+textarea, which Android can replay as input after a reconnect; desktop Copy and
+the keybar Copy remain. Touch
 key-bar taps suppress focus transfer and skip programmatic terminal focus,
 preserving the soft-keyboard state; the keyboard key is the explicit toggle,
 and the manual paste prompt fallback still focuses the terminal.

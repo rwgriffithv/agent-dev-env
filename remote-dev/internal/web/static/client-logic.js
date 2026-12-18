@@ -577,6 +577,54 @@
     return true;
   }
 
+  var OSC52_MAX_BYTES = 1024 * 1024;
+  var OSC52_MAX_BASE64 = Math.ceil(OSC52_MAX_BYTES / 3) * 4;
+  var OSC52_BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+
+  // Decode an xterm OSC 52 payload ("Pc;Pd") into clipboard text. Only the
+  // standard clipboard target (c or empty default) is accepted. Invalid,
+  // empty, oversized, or non-UTF-8 payloads return null and never throw.
+  function decodeOsc52(data) {
+    data = String(data == null ? '' : data);
+    if (!data || data.length > OSC52_MAX_BASE64 + 2) {
+      return null;
+    }
+    var separator = data.indexOf(';');
+    if (separator < 0) {
+      return null;
+    }
+    var target = data.substring(0, separator);
+    if (target !== '' && target !== 'c') {
+      return null;
+    }
+    var payload = data.substring(separator + 1);
+    if (!payload || payload.length > OSC52_MAX_BASE64 || !OSC52_BASE64.test(payload)) {
+      return null;
+    }
+    if (typeof atob !== 'function' || typeof TextDecoder !== 'function') {
+      return null;
+    }
+    var binary;
+    try {
+      binary = atob(payload);
+    } catch (error) {
+      return null;
+    }
+    if (!binary || binary.length > OSC52_MAX_BYTES) {
+      return null;
+    }
+    var bytes = new Uint8Array(binary.length);
+    for (var index = 0; index < binary.length; index += 1) {
+      bytes[index] = binary.charCodeAt(index) & 0xff;
+    }
+    try {
+      var text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      return text ? text : null;
+    } catch (error) {
+      return null;
+    }
+  }
+
   function escapeSequenceLength(data, index) {
     var length = data.length;
     if (index + 1 >= length) {
@@ -927,6 +975,7 @@
     bufferCountLabel: bufferCountLabel,
     dictationAction: dictationAction,
     isTerminalReply: isTerminalReply,
+    decodeOsc52: decodeOsc52,
     bufferEdit: bufferEdit,
     pasteBuffer: pasteBuffer,
     bufferSubmitFrames: bufferSubmitFrames,

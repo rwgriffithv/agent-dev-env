@@ -24,6 +24,9 @@ Covered:
   versioned assets, logout;
 - Clear-first keybar order, absent tmux key, Voice top-left header placement,
   and Buffer-mode clearing through the shared handler;
+- OSC 52 clipboard decoding through the shared clipboard path, including
+  chunk-split writes, ignored malformed/unsupported payloads, and no rendered
+  escape text;
 - mobile touch key-bar focus preservation, keyboard-key toggle, keyboard
   activation refocus, paste prompt fallback, and key-bar startup/visibility
   refit;

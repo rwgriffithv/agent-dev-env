@@ -269,7 +269,7 @@ remote-dev:8080  (BFF + local PTY/tmux; no Docker socket)
    |
    +--> auth:8082  (backend, internal)  login / session lookup / logout
    |
-   +-- local PTY --> tmux new-session -A -s <session> --> bash -l
+   +-- local PTY --> tmux session (allow-passthrough on) --> bash -l
 ```
 
 Services: `tunnel`, `caddy`, `auth`, `speech`, `remote-dev`, plus a one-shot
@@ -346,12 +346,15 @@ The design record and rationale are in [Architecture](docs/architecture.md).
 - `/ws` always attaches the fixed tmux session. The client sends no command,
   argv, path, user, or container name; tab selection uses only a validated
   tmux window ID.
-- The shell is `tmux new-session -A -s <session> -c /workspaces/<workspace-name>
-  -- bash -l`. The explicit `-c` applies when the app creates the session, so a
-  new shell starts in the workspace even when the tmux server was started
-  elsewhere. Attaching to an existing session does not change its cwd; if an
-  operator-created session has the wrong cwd, recreate it or `cd` to the
-  workspace inside it.
+- The fixed session is created with `tmux new-session -d -s <session> -c
+  /workspaces/<workspace-name> -- bash -l` when it does not exist. Before
+  attaching, the backend runs `tmux set-option -gw allow-passthrough on` so
+  OSC 52 sequences from visible panes reach xterm.js, then attaches with
+  `tmux attach-session -t =<session>`. The explicit `-c` applies when the app
+  creates the session, so a new shell starts in the workspace even when the
+  tmux server was started elsewhere. Attaching to an existing session does not
+  change its cwd; if an operator-created session has the wrong cwd, recreate it
+  or `cd` to the workspace inside it.
 - Disconnecting detaches tmux; the shell and running OpenCode TUI survive.
   Reconnecting attaches again.
 - One active browser socket per account. A second connection immediately
@@ -454,10 +457,15 @@ or the wheel.
 
 Desktop **Copy** is in the top bar. Select text with the mouse: in a shell an
 ordinary drag selects; in a mouse-tracking app use Shift-drag (Option-drag on
-macOS). Copy appears
-only when text is selected and uses the shared clipboard path with a status
-message on success or failure. It runs over the same HTTP origin; no terminal
-bytes are sent.
+macOS). In OpenCode and other TUI apps that emit OSC 52, dragging and releasing
+copies the selection to the browser clipboard through tmux passthrough and
+xterm.js's OSC 52 handler, using the same shared clipboard path. Only standard
+clipboard (`c`/default) writes up to 1 MiB are honored; malformed, oversized,
+or unsupported payloads are ignored, and only clipboard failures show a status
+message. The topbar **Copy** control remains the fallback for xterm selections:
+Copy appears only when text is selected and uses the shared clipboard path with
+a status message on success or failure. It runs over the same HTTP origin; no
+terminal bytes are sent.
 
 Touch devices do not use long-press selection. A long-press fires xterm.js's
 `contextmenu` handler, which copies the selection into its hidden textarea;
@@ -1007,7 +1015,9 @@ In **Chrome on desktop**, verify:
    status/brand group when the speech client loads.
 3. Paste into the shell and copy a selection with **Copy**; confirm the status
    message, that the selection survives the top-bar click, and that Shift-drag
-   (Option-drag on macOS) selects inside OpenCode. Scroll a plain
+   (Option-drag on macOS) selects inside OpenCode. In OpenCode, drag across a
+   line and release; confirm the TUI copy toast and paste the exact selected
+   text (including UTF-8) elsewhere. Scroll a plain
    shell with the wheel: older output appears, typing returns to the prompt, and
    no `q` is needed.
 4. Open **Tabs**, switch windows, create one with **+**, and confirm the active

@@ -41,6 +41,8 @@ case "${1:-}" in
   send-keys) printf '%s' "${SEND_STDERR:-}" >&2; exit "${SEND_EXIT:-0}" ;;
   new-session) printf '%s' "${NEW_STDERR:-}" >&2; exit "${NEW_EXIT:-0}" ;;
   new-window) printf '%s' "${NEW_STDERR:-}" >&2; exit "${NEW_EXIT:-0}" ;;
+  attach-session) printf '%s' "${ATTACH_STDERR:-}" >&2; exit "${ATTACH_EXIT:-0}" ;;
+  set-option) printf '%s' "${SET_STDERR:-}" >&2; exit "${SET_EXIT:-0}" ;;
   select-window) printf '%s' "${SELECT_STDERR:-}" >&2; exit "${SELECT_EXIT:-0}" ;;
 esac
 exit 0
@@ -152,12 +154,106 @@ func TestCommandLocaleScope(t *testing.T) {
 	}
 }
 
-func TestStartArgsIncludeWorkspace(t *testing.T) {
+func TestAttachArgs(t *testing.T) {
 	backend := NewBackend("/workspaces/project", "remote-dev")
-	got := strings.Join(backend.startArgs(), " ")
-	want := "new-session -A -s remote-dev -c /workspaces/project -- bash -l"
+	got := strings.Join(backend.attachArgs(), " ")
+	want := "attach-session -t =remote-dev"
 	if got != want {
-		t.Fatalf("start args = %q, want %q", got, want)
+		t.Fatalf("attach args = %q, want %q", got, want)
+	}
+}
+
+func tmuxCalls(t *testing.T, logPath string) []string {
+	t.Helper()
+	calls := strings.TrimSpace(readCalls(t, logPath))
+	if calls == "" {
+		return nil
+	}
+	return strings.Split(calls, "\n")
+}
+
+// waitForTmuxCalls allows the attached fake tmux client to record its call
+// before the test inspects the log. pty.StartWithSize starts the process
+// asynchronously, so a synchronous assertion would race the child script.
+func waitForTmuxCalls(t *testing.T, logPath string, want []string) []string {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		got := tmuxCalls(t, logPath)
+		if reflect.DeepEqual(got, want) || time.Now().After(deadline) {
+			return got
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestStartPreparesExistingSessionBeforeAttach(t *testing.T) {
+	logPath := installFakeTmux(t)
+	workdir := t.TempDir()
+	backend := NewBackend(workdir, "remote-dev")
+	session, err := backend.Start(context.Background(), 80, 24)
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	want := []string{
+		"has-session -t =remote-dev",
+		"set-option -gw allow-passthrough on",
+		"attach-session -t =remote-dev",
+	}
+	if got := waitForTmuxCalls(t, logPath, want); !reflect.DeepEqual(got, want) {
+		t.Fatalf("tmux calls = %#v, want %#v", got, want)
+	}
+	_ = session.Close()
+}
+
+func TestStartCreatesSessionBeforePassthrough(t *testing.T) {
+	logPath := installFakeTmux(t)
+	t.Setenv("HAS_EXIT", "1")
+	workdir := t.TempDir()
+	backend := NewBackend(workdir, "remote-dev")
+	session, err := backend.Start(context.Background(), 80, 24)
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	want := []string{
+		"has-session -t =remote-dev",
+		"new-session -d -s remote-dev -c " + workdir + " -- bash -l",
+		"set-option -gw allow-passthrough on",
+		"attach-session -t =remote-dev",
+	}
+	if got := waitForTmuxCalls(t, logPath, want); !reflect.DeepEqual(got, want) {
+		t.Fatalf("tmux calls = %#v, want %#v", got, want)
+	}
+	_ = session.Close()
+}
+
+func TestStartPropagatesPassthroughError(t *testing.T) {
+	logPath := installFakeTmux(t)
+	t.Setenv("SET_EXIT", "1")
+	t.Setenv("SET_STDERR", "unknown option")
+	backend := NewBackend(t.TempDir(), "remote-dev")
+	if _, err := backend.Start(context.Background(), 80, 24); err == nil ||
+		!strings.Contains(err.Error(), "unknown option") {
+		t.Fatalf("Start error = %v, want passthrough failure", err)
+	}
+	calls := readCalls(t, logPath)
+	if strings.Contains(calls, "attach-session") {
+		t.Fatalf("attached after passthrough failure; calls: %q", calls)
+	}
+}
+
+func TestNewWindowPropagatesPassthroughError(t *testing.T) {
+	logPath := installFakeTmux(t)
+	t.Setenv("SET_EXIT", "1")
+	t.Setenv("SET_STDERR", "unknown option")
+	backend := NewBackend(t.TempDir(), "remote-dev")
+	if err := backend.NewWindow(context.Background()); err == nil ||
+		!strings.Contains(err.Error(), "unknown option") {
+		t.Fatalf("NewWindow error = %v, want passthrough failure", err)
+	}
+	calls := readCalls(t, logPath)
+	if strings.Contains(calls, "new-window") {
+		t.Fatalf("created window after passthrough failure; calls: %q", calls)
 	}
 }
 
@@ -609,10 +705,13 @@ func TestNewWindow(t *testing.T) {
 	if err := backend.NewWindow(context.Background()); err != nil {
 		t.Fatalf("NewWindow: %v", err)
 	}
-	calls := readCalls(t, logPath)
-	want := "new-window -t =remote-dev -c " + workdir + " -- bash -l"
-	if !strings.Contains(calls, want) {
-		t.Fatalf("new-window call = %q, want %q", calls, want)
+	want := []string{
+		"has-session -t =remote-dev",
+		"set-option -gw allow-passthrough on",
+		"new-window -t =remote-dev -c " + workdir + " -- bash -l",
+	}
+	if got := tmuxCalls(t, logPath); !reflect.DeepEqual(got, want) {
+		t.Fatalf("tmux calls = %#v, want %#v", got, want)
 	}
 }
 
@@ -640,9 +739,13 @@ func TestNewWindowCreatesSession(t *testing.T) {
 	if strings.Contains(calls, "new-window") {
 		t.Fatalf("new-window called when the session was missing; calls: %q", calls)
 	}
-	want := "new-session -d -s remote-dev -c " + workdir + " -- bash -l"
-	if !strings.Contains(calls, want) {
-		t.Fatalf("new-session call = %q, want %q", calls, want)
+	wantCalls := []string{
+		"has-session -t =remote-dev",
+		"new-session -d -s remote-dev -c " + workdir + " -- bash -l",
+		"set-option -gw allow-passthrough on",
+	}
+	if got := tmuxCalls(t, logPath); !reflect.DeepEqual(got, wantCalls) {
+		t.Fatalf("tmux calls = %#v, want %#v", got, wantCalls)
 	}
 }
 
@@ -813,6 +916,142 @@ func TestShellSessionWithRealTmux(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("timed out waiting for shell output")
+	}
+}
+
+func TestPassthroughOptionWithRealTmux(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux is not installed in this environment")
+	}
+	isolateTmuxRuntime(t)
+	workdir := t.TempDir()
+	backend := NewBackend(workdir, fmt.Sprintf("rd-osc-opt-%d", time.Now().UnixNano()))
+	t.Cleanup(func() {
+		_ = backend.KillSession(context.Background())
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	// Leave a pre-existing session with the option off, matching an upgrade
+	// or reconnect to a session created before this change.
+	if output, err := backend.command(ctx, "new-session", "-d", "-s", backend.TmuxSession,
+		"-c", workdir, "--", "bash", "-l").CombinedOutput(); err != nil {
+		t.Fatalf("create pre-existing session: %v: %s", err, strings.TrimSpace(string(output)))
+	}
+	if output, err := backend.command(ctx, "set-option", "-gw", "allow-passthrough", "off").CombinedOutput(); err != nil {
+		t.Fatalf("disable passthrough: %v: %s", err, strings.TrimSpace(string(output)))
+	}
+
+	session, err := backend.Start(ctx, 80, 24)
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer func() { _ = session.Close() }()
+
+	output, err := backend.command(ctx, "show-options", "-gw", "allow-passthrough").Output()
+	if err != nil {
+		t.Fatalf("show-options: %v", err)
+	}
+	if got := strings.TrimSpace(string(output)); got != "allow-passthrough on" {
+		t.Fatalf("allow-passthrough after Start = %q, want on", got)
+	}
+
+	if err := backend.NewWindow(ctx); err != nil {
+		t.Fatalf("NewWindow: %v", err)
+	}
+	windows, err := backend.ListWindows(ctx)
+	if err != nil {
+		t.Fatalf("ListWindows: %v", err)
+	}
+	if len(windows) != 2 {
+		t.Fatalf("windows after NewWindow = %#v, want two windows", windows)
+	}
+	output, err = backend.command(ctx, "show-options", "-gw", "allow-passthrough").Output()
+	if err != nil {
+		t.Fatalf("show-options after NewWindow: %v", err)
+	}
+	if got := strings.TrimSpace(string(output)); got != "allow-passthrough on" {
+		t.Fatalf("allow-passthrough after NewWindow = %q, want on", got)
+	}
+}
+
+func TestWrappedOsc52PassthroughWithRealTmux(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux is not installed in this environment")
+	}
+	isolateTmuxRuntime(t)
+	workdir := t.TempDir()
+	backend := NewBackend(workdir, fmt.Sprintf("rd-osc52-%d", time.Now().UnixNano()))
+	t.Cleanup(func() {
+		_ = backend.KillSession(context.Background())
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	session, err := backend.Start(ctx, 80, 24)
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer func() { _ = session.Close() }()
+
+	var pane PaneState
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		queried, queryErr := backend.PaneState(ctx)
+		if queryErr == nil && queried.ID != "" {
+			pane = queried
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("pane did not appear: %v", queryErr)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	scriptPath := filepath.Join(workdir, "emit-osc52.sh")
+	script := `#!/usr/bin/env bash
+printf '\033Ptmux;\033\033]52;c;aGk=\033\033\\\033\\'
+`
+	if err := os.WriteFile(scriptPath, []byte(script), 0o755); err != nil {
+		t.Fatalf("write script: %v", err)
+	}
+
+	want := []byte("\x1b]52;c;aGk=\x1b\\")
+	result := make(chan []byte, 1)
+	go func() {
+		buffer := make([]byte, 4096)
+		accumulated := []byte{}
+		for {
+			count, readErr := session.Read(buffer)
+			if count > 0 {
+				accumulated = append(accumulated, buffer[:count]...)
+				if bytes.Contains(accumulated, want) {
+					result <- accumulated
+					return
+				}
+			}
+			if readErr != nil {
+				result <- accumulated
+				return
+			}
+		}
+	}()
+
+	if output, err := backend.command(ctx, "send-keys", "-t", pane.ID, "-l",
+		"bash "+scriptPath).CombinedOutput(); err != nil {
+		t.Fatalf("send-keys command: %v: %s", err, strings.TrimSpace(string(output)))
+	}
+	if output, err := backend.command(ctx, "send-keys", "-t", pane.ID, "Enter").CombinedOutput(); err != nil {
+		t.Fatalf("send-keys Enter: %v: %s", err, strings.TrimSpace(string(output)))
+	}
+
+	select {
+	case output := <-result:
+		if !bytes.Contains(output, want) {
+			t.Fatalf("attached output = %q, want forwarded OSC 52 %q", output, want)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("timed out waiting for forwarded OSC 52 on attached session")
 	}
 }
 
