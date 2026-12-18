@@ -324,3 +324,47 @@ test.describe("mobile key bar", () => {
     expect(restored.screenHeight).toBe(shown.screenHeight);
   });
 });
+
+test.describe("narrow desktop key bar", () => {
+  // A fine pointer with a narrow viewport is the regression case: the key bar
+  // must keep one row and scroll horizontally instead of wrapping.
+  test.use({ viewport: { width: 360, height: 800 } });
+
+  test("keys stay on one row and scroll horizontally", async ({ page }) => {
+    // Desktop starts with the key bar hidden; show it through the stored
+    // preference so the layout is measured as a user would see it.
+    await page.addInitScript(() => {
+      window.localStorage.setItem("rd-keybar", "shown");
+    });
+    await signIn(page);
+    const keybar = page.locator("#keybar");
+    await expect(keybar).toBeVisible();
+
+    const layout = await keybar.evaluate((element) => {
+      const style = getComputedStyle(element);
+      const buttons = Array.from(element.querySelectorAll("button"));
+      return {
+        flexWrap: style.flexWrap,
+        overflowX: style.overflowX,
+        clientWidth: element.clientWidth,
+        scrollWidth: element.scrollWidth,
+        rows: new Set(
+          buttons.map((button) => Math.round(button.getBoundingClientRect().top)),
+        ).size,
+      };
+    });
+    expect(layout.flexWrap).toBe("nowrap");
+    expect(layout.overflowX).toBe("auto");
+    expect(layout.rows).toBe(1);
+    expect(layout.scrollWidth).toBeGreaterThan(layout.clientWidth);
+
+    const lastKeyReachable = await keybar.evaluate((element) => {
+      element.scrollLeft = element.scrollWidth;
+      const bar = element.getBoundingClientRect();
+      const buttons = Array.from(element.querySelectorAll("button"));
+      const last = buttons[buttons.length - 1].getBoundingClientRect();
+      return element.scrollLeft > 0 && last.right <= bar.right + 1 && last.left >= bar.left - 1;
+    });
+    expect(lastKeyReachable).toBe(true);
+  });
+});

@@ -550,13 +550,6 @@ button:focus-visible {
   background: rgba(125, 211, 168, 0.08);
 }
 
-@media (hover: hover) and (pointer: fine) {
-  .keybar {
-    overflow-x: visible;
-    flex-wrap: wrap;
-  }
-}
-
 @media (max-width: 520px) {
   .topbar {
     gap: 0.35rem;
