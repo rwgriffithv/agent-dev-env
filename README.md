@@ -32,6 +32,7 @@ parent-project/
 │
 ├── agent-dev-env/            # Git submodule
 │   ├── .devcontainer/
+│   ├── remote-dev/
 │   ├── rules/
 │   ├── scripts/
 │   └── skills/
@@ -69,6 +70,7 @@ Because these components live in a shared repository, improvements can be rolled
 ```text
 agent-dev-env/
 ├── .devcontainer/      # Shared development environments
+├── .github/            # CI workflows
 ├── remote-dev/         # Optional remote shell stack (Go app + Compose)
 ├── rules/              # Shared engineering rules
 ├── scripts/            # Bootstrap and maintenance scripts
@@ -191,6 +193,8 @@ dedicated development container, reachable through a Cloudflare Tunnel. It is
 independent of VS Code, never started by `setup.sh`/`deploy.sh`, and uses the
 shared auth-server, speech-server, Caddy, and cloudflared components from
 `web-deploy-env`.
+
+From the parent project root on the Docker host:
 
 ```bash
 ./setup.sh                 # build the base images first

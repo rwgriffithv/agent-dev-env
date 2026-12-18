@@ -161,7 +161,7 @@ Recommended practices:
 
 ## 8.1 Shared Logging
 
-Lifecycle scripts source the toolkit's `scripts/lib/logging.sh` and use
+Lifecycle scripts source `web-deploy-env/scripts/lib/logging.sh` and use
 `info`, `success`, `warn`, `fail`, and `section`; do not copy the colored block
 into a script. Warnings and failures go to `stderr`; color is disabled when the
 target stream is not a terminal or `NO_COLOR` is set; `fail` exits `1`.

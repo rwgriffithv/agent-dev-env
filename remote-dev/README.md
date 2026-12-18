@@ -19,7 +19,7 @@ capabilities; it never talks to auth or Docker directly.
 
 ## Quick start
 
-Runs on the Docker **host**, not inside a devcontainer.
+Runs on the Docker **host**, not inside a devcontainer. Run these from the parent project root:
 
 ```bash
 # 1. Build the base images if they are not present yet.
