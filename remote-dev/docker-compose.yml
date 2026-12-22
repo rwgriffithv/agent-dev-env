@@ -172,7 +172,7 @@ services:
       com.agent-dev-env.role: speech
     environment:
       - SPEECH_PORT=${REMOTE_DEV_SPEECH_PORT:-8083}
-      - SPEECH_PUBLIC_ORIGIN=https://${REMOTE_DEV_DOMAIN:?REMOTE_DEV_DOMAIN is required}
+      - PUBLIC_ORIGIN=https://${REMOTE_DEV_DOMAIN:?REMOTE_DEV_DOMAIN is required}
       - SPEECH_AUTH_SERVICE_URL=http://auth:${REMOTE_DEV_AUTH_PORT:-8082}
       - SPEECH_API_TOKEN=${REMOTE_DEV_SPEECH_API_TOKEN:-}
       - SPEECH_DATA_DIR=/app/data/speech
