@@ -279,7 +279,11 @@ model roles are in [`rules/meta-engineering.md`](rules/meta-engineering.md) §8;
 recording is in [`rules/operator-approval.md`](rules/operator-approval.md); working artifact
 locations are in [`rules/agent-artifacts.md`](rules/agent-artifacts.md). The agent can carry
 work between stages in a session, but it must stop at every gate. There is no fully
-automated design-to-audit pipeline.
+automated design-to-audit pipeline. After `implement-change`, the agent continues directly
+into `audit-change` unless an approval item is pending; it does not wait for a separate
+prompt to start the audit. During implementation and audit the agent creates local
+incremental commits unless the operator opts out, and never pushes; the lifecycle ends with
+the operator pushing after all audits are complete and approved.
 
 ## Full Flow
 
@@ -287,9 +291,11 @@ The full flow is the default. The sequence is
 [`design-change`](skills/design-change/SKILL.md),
 [`review-council`](skills/review-council/SKILL.md) for complex changes, operator approval,
 [`implement-change`](skills/implement-change/SKILL.md),
-[`audit-change`](skills/audit-change/SKILL.md), and host verification. Each stage hands its
-artifact to the next: the plan is reviewed and approved, then implemented, then audited,
-then verified on the host.
+[`audit-change`](skills/audit-change/SKILL.md), host verification, and the operator's final
+push. Each stage hands its artifact to the next: the plan is reviewed and approved, then
+implemented with local incremental commits, then audited (including the conditional
+un-pushed commit-history pass), then verified on the host, then pushed by the operator
+after approval.
 
 As the operator:
 
@@ -297,11 +303,15 @@ As the operator:
    after `review-council` and resolve contested choices.
 2. Answer every required item in `Operator Approval Required` using
    [`rules/operator-approval.md`](rules/operator-approval.md).
-3. Review the handoff from `implement-change`; stop if scope or design drifted.
-4. Review the audit report from `audit-change` and dispose of findings per that skill.
+3. Review the handoff from `implement-change`; local incremental commits follow
+   [`rules/git-workflow.md`](rules/git-workflow.md) unless the operator opted out and are
+   never pushed. Stop if scope or design drifted.
+4. Review the audit report from `audit-change`, including findings, the commit-history pass
+   result, and the final local commit series; dispose of findings per that skill and approve
+   the report when all audit passes are complete.
 5. Run the host verification using `implement-change`'s handoff; record the result per
    `audit-change`.
-6. Approve the commit when ready.
+6. Push the approved local commits in the handed-off order. The agent never pushes.
 
 ## Reduced Flow
 
@@ -316,19 +326,21 @@ Use the reduced flow only when all of these hold:
 - you confirm the task is lightweight.
 
 The sequence is `design-change`, operator approval, `implement-change`, one `audit-change`
-pass, and host verification. It skips `review-council`; each stage still hands its artifact
-to the next.
+pass, host verification, and the operator's final push after audit approval. It skips
+`review-council`; each stage still hands its artifact to the next. The local-commit and
+no-push rules are the same as in the full flow.
 
 As the operator:
 
 1. Review the lightweight plan from `design-change`; it records the reduced-flow decision
    and keeps the approval gate.
 2. Answer the approval items and confirm the reduced flow is still appropriate.
-3. Review the handoff from `implement-change`; stop if the diff outgrows the reduced flow.
-4. Review the single audit pass per `audit-change`; decide whether to run another pass or
-   promote to the full flow.
+3. Review the handoff from `implement-change`; local incremental commits remain unpushed.
+   Stop if the diff outgrows the reduced flow.
+4. Review the single audit pass per `audit-change`, including the commit-history pass result;
+   decide whether to run another pass or promote to the full flow, and approve when ready.
 5. Run the host verification as in the full flow.
-6. Approve the commit when ready.
+6. Push the approved local commits in the handed-off order. The agent never pushes.
 
 If the change outgrows these criteria, or `audit-change` reports a High/Medium/Low or
 structural finding, stop and decide whether to run another pass or promote.

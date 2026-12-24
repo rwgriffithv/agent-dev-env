@@ -306,7 +306,9 @@ The operator-facing flow and skill handoffs are defined in the
 [README's Operator Workflow](../README.md#operator-workflow). Read that section before
 starting a change. This section defines the agent's obligations: follow that sequence, stop
 at every gate, enforce the reduced-flow criteria, use the model roles below, and require host
-verification before completion.
+verification before completion. Implementation and audit create local incremental commits
+under [`git-workflow.md`](git-workflow.md); the agent never pushes. After all audit passes
+complete and the report is approved, the operator pushes the finalized local commits.
 
 The lifecycle skills follow one lifecycle. The full flow is the default; the reduced flow is
 the exception.
@@ -315,13 +317,15 @@ the exception.
 
 Follow the full-flow sequence and skill handoffs in
 [README §Full Flow](../README.md#full-flow). The agent must not skip a stage or start
-implementation before the operator approves the plan.
+implementation before the operator approves the plan. Implementation and audit commit
+locally and stop at the operator approval and push gate after audit completion.
 
 ## 8.2 Reduced Flow
 
 Use the reduced flow only when the operator confirms every eligibility criterion in
 [README §Reduced Flow](../README.md#reduced-flow). Re-check the criteria before design,
-implementation, and audit, and follow the sequence and promotion rule there.
+implementation, and audit, and follow the sequence and promotion rule there. The local
+commit and operator-push rules are the same as in the full flow.
 
 ## 8.3 Operator Approval
 

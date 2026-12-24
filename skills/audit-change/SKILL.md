@@ -4,28 +4,39 @@ description: Audit a change against its plan and rules until a fresh audit leave
 ---
 
 ## What I do
-- Audit the delivered change and the area it touches for defects, drift, and incoherence.
-- Check plan adherence, architecture, documentation, and test coverage.
+- Audit the delivered change, its area, or the current project state for defects, drift, and
+  incoherence.
+- Check plan adherence when a plan exists, architecture, documentation, and test coverage.
 - Run the project's static analysis and verification commands.
+- Review the unpushed workflow commit series when present and consolidate noisy commits into
+  their owning logical commits.
 - Classify findings by severity and loop fixes until a fresh audit leaves only a few Nits.
-- Record findings, dispositions, and host verification in an audit report,
-  handing off operator-run host checks explicitly.
+- Record findings, commit-history results, dispositions, and host verification in an audit
+  report, handing off operator-run host checks and the final operator push gate explicitly.
 
 ## When to use me
 Use after `implement-change` and before declaring the change complete; also for periodic
-maintenance of an area. Do not use to design a fix that needs a structural decision.
+maintenance or a current-state audit of an area. Do not use to design a fix that needs a
+structural decision.
 
 ## Execution Rules
 
 ### Phase 1: Rule and Plan Context
+- **Entry:** begin directly from the `implement-change` handoff when no approval item is
+  pending; a separate operator prompt is not needed to start the audit.
 - Read `agent-dev-env/rules/rules.md` and the project's `rules/`; load only the rules relevant
   to the change and the area being audited.
-- Read the approved plan and the implementation summary; confirm the audit scope.
+- Read the approved plan and implementation handoff when present; confirm the audit scope.
+  For periodic or current-state audits without a plan, define and record the audit scope
+  directly in the report.
+- **Commit-series provenance:** when the plan or handoff records each affected repository's
+  workflow base and local commits, carry that range into the commit-history pass. Otherwise
+  the history pass is not applicable unless the operator explicitly scopes commit cleanup.
 - **Model role:** use the primary reasoning model; prefer deep reasoning and large context
   (200k+). Mechanical fixes may be delegated to the code-optimized model, but the primary
   re-audits.
-- **Substrate:** the shared rule router, the `docs/tmp/` audit report, and the project's
-  configured checks.
+- **Substrate:** the shared rule router (including `git-workflow.md`), the `docs/tmp/` audit
+  report, and the project's configured checks.
 
 ### Phase 2: Static and Coherence Audit
 - Run the project's configured lint, type-check, security, and test commands; discover them
@@ -40,7 +51,8 @@ maintenance of an area. Do not use to design a fix that needs a structural decis
 - **E2E failure handling:** a failing or unrun E2E suite is a finding. If the environment
   cannot run it (for example, no browser and no install path), the audit records the exact
   failure and asks the operator whether to waive it; it does not silently skip.
-- **Plan adherence:** every plan item implemented, no scope creep, docs and tests updated.
+- **Plan adherence:** when a plan exists, every plan item is implemented, with no scope
+  creep, and docs and tests are updated.
 - **Code coherence:** one implementation per concept; consistent validation, errors, and
   return shapes; respected boundaries; no dead or unreachable paths.
 - **Lifecycle:** no migration logic, legacy-schema handling, or compatibility shims.
@@ -66,20 +78,51 @@ maintenance of an area. Do not use to design a fix that needs a structural decis
   them. Attempt Nits each pass; do not defer them solely because they are Nits. Delegate
   mechanical fixes to the code-optimized model when useful; re-audit after every delegated
   fix. Route architectural findings back to `design-change`; do not refactor inside the
-  audit. Keep each fix atomic and follow `git-workflow.md`; do not mix unrelated fixes.
-  Repeat with a fresh audit after each fix pass; continue until the final fresh audit leaves
-  only a few Nits.
+  audit. Keep each fix atomic and follow `agent-dev-env/rules/git-workflow.md`. Commit audit
+  fixes locally only when that rule's workflow commit policy applies or the operator
+  requests commits; in a standalone current-state audit, leave fixes uncommitted unless the
+  operator asks. Do not mix unrelated fixes. Repeat with a fresh audit after each fix pass;
+  continue until the final fresh audit leaves only a few Nits.
 - **Single-pass mode:** for a reduced-flow plan recorded in the approved plan, first re-check
   the criteria in `agent-dev-env/rules/meta-engineering.md` §8.2; if any fails, stop and ask
   the operator to promote. Otherwise audit once, apply only trivial in-scope Nits, report all
   other findings, and stop. Do not auto-loop; the operator decides whether to run another
   pass or promote to the full flow.
 
-### Phase 5: Report and Host Verification
-- Write `docs/tmp/YYYY-MM-DD-audit-report.md` with scope, plan reference, rules, commands,
-  loop count, findings with severity and disposition, an `E2E` row with command, result, and
-  waiver reason, host-verification result (including the operator checklist/package link
-  when host checks remain), and next steps.
+### Phase 5: Conditional Un-pushed Commit History Pass
+- **Applicability:** run this pass only when the audit is part of a planned change with a
+  recorded workflow base and local commit series, or when the operator explicitly scopes
+  commit-history cleanup. For a periodic or current-state audit without a recorded series,
+  record `Not applicable` with the reason and continue; do not inspect, squash, or rewrite
+  pre-existing unpushed history.
+- **Scope and safety:** review the workflow-local `base..HEAD` range in each affected
+  repository, including audit fix commits, applying the scope, provenance, and rewrite
+  safety rules in `agent-dev-env/rules/git-workflow.md`. If the operator scopes a
+  current-state cleanup, agree the base and range before rewriting. If provenance is unclear
+  or a candidate falls outside the rule's rewrite scope, record a finding or approval item
+  and ask the operator.
+- **Review:** apply the consolidation criteria in `agent-dev-env/rules/git-workflow.md` to
+  identify commits that should be squashed, reworded, or split, and flag mixed concerns or
+  invalid commit messages as findings.
+- **Consolidate:** perform only the local-history consolidation permitted by
+  `agent-dev-env/rules/git-workflow.md`, in its required repository order. Verify the final
+  tree matches the audited tree; if consolidation requires content changes, treat them as
+  findings and loop through Phase 4.
+- **Record:** capture each repository's workflow base, final HEAD, final local commit series,
+  history findings and dispositions, and push order for the report.
+
+### Phase 6: Report and Host Verification
+- Write `docs/tmp/YYYY-MM-DD-audit-report.md` with scope, plan reference when present, rules,
+  commands, loop count, findings with severity and disposition, an `E2E` row with command,
+  result, and waiver reason, the commit-history pass result (`Passed` or `Not applicable` with
+  reason), the final local commit series and push order when applicable, the
+  host-verification result (including the operator checklist/package link when host checks
+  remain), and next steps.
+- **Operator approval and push gate:** present the report, findings, residual Nits,
+  commit-history result, final local commit series, push order, and host-verification
+  handoff. Stop for operator approval after all audit passes are complete, then hand off the
+  operator push gate defined in `agent-dev-env/rules/git-workflow.md`; this skill does not
+  push.
 - **Host gate:** Docker/Compose, Caddy, live SMTP/DNS, target-host deployment, and
   backup/restore checks are the operator's responsibility on the host. The agent does not
   run them in the dev container. Record `Operator` (pending host execution by the operator)
@@ -87,16 +130,21 @@ maintenance of an area. Do not use to design a fix that needs a structural decis
   operator reports a result, record `Passed` or `Failed`. The change is not complete while a
   required host check is `Failed`; `Operator` is a handoff, not final host completion. Use
   `Waived` only when host verification is not applicable, with the reason.
-- Present the report, operator host-verification handoff, and residual Nits to the operator.
 
 **Validation and completion**
-- The audit report exists with scope, rules, commands, findings, and next steps.
+- The audit report exists with scope, rules, commands, findings, commit-history result, and
+  next steps.
 - Every finding has a severity and a disposition.
 - High, Medium, and Low findings are resolved or explicitly accepted; the final fresh audit
   leaves only a few Nits.
 - Architectural findings are handed to `design-change`.
 - E2E is `Passed` or explicitly `Waived` with a reason; a required `Failed` blocks completion.
+- The commit-history pass is `Passed` or `Not applicable` with a reason. When passed,
+  consolidation complied with `agent-dev-env/rules/git-workflow.md`, the final tree matches
+  the audited tree, and the final local commit series and push order are recorded.
+  Current-state audits left pre-existing unpushed history untouched.
 - Host verification is `Passed`, explicitly `Waived` with a reason, or `Operator` with a
   complete host-verification package/checklist for the operator to run on the host; a
   required `Failed` blocks completion.
+- The operator approval and push gate is presented, and no push was performed.
 - No unrelated fixes are mixed into the audit.

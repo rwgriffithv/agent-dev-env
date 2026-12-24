@@ -48,7 +48,10 @@ already exists.
 - **Required sections:** context; goals and non-goals; acceptance criteria; options;
   decision; file map; data and API changes; risks; validation plan; rollback; host
   verification; rules applied; `Operator Approval Required`.
-- **File map:** use relevant source paths; never assume a framework layout such as `app/`.
+- **File map:** use relevant source paths; identify the owning repository or working tree
+  for each path and likely logical concerns, but leave exact commit boundaries and commit
+  count to `implement-change` as work evolves. Never assume a framework layout such as
+  `app/`.
 - **Host verification:** when the change affects deployment, runtime configuration,
   containers, services, or behavior not observable in the dev environment, define the
   operator-run checks on the target host (prerequisites, build/deploy/run commands, expected
@@ -80,3 +83,5 @@ already exists.
 - The host-verification plan is present or marked not applicable.
 - No implementation code was written.
 - The blueprint is handed to `review-council` or presented for approval.
+- The file map identifies owning repositories and leaves exact commit boundaries/count to
+  implementation.

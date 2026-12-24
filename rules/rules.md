@@ -100,7 +100,7 @@ The shared rules directory contains:
 | `database-standards.md` | Schema design, naming, migrations, queries, SQLite pragmas, service initialization, backups |
 | `documentation-standards.md` | Documentation scope and accuracy: single source of truth, submodule ownership, consistency with implementation, Quick Start first |
 | `env-standards.md` | Environment files: ownership split, naming, required/optional/generated/first-boot values, empty-is-unset, secrets, initialization |
-| `git-workflow.md` | Branch, commit, ignore-pattern, and review conventions |
+| `git-workflow.md` | Branch, atomic incremental local commit series, unpushed-history squash safety, operator push gate, ignore-pattern, and review conventions |
 | `go-standards.md` | Go backend services: stdlib-first, explicit error wrapping, context propagation, dependency injection, package design, concurrency and shutdown, table-driven tests |
 | `mcp-etiquette.md` | Using MCP tools and external tool servers |
 | `meta-engineering.md` | Maintaining the toolkit: rule-system architecture and rule-file format; Skills requirements and `SKILL.md` template; change lifecycle, operator approval, and model roles; OpenCode integration, bootstrap safety, and verification |

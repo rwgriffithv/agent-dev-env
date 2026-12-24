@@ -119,9 +119,51 @@ If multiple changes exist:
 
 ---
 
-# 5. Branching & Safety Rules
+# 5. Local Commit Series and Push Gate
 
-## 5.1 Protected Branches
+During a planned change, implementation and audit create intentional local commits
+(unless the operator opts out) that stay unpushed until the operator approves the final
+audit. Unverified work stays in the working tree; each commit represents a verified
+increment.
+
+## 5.1 Workflow Base and Commit Grouping
+
+- Before the first implementation commit, record each affected repository's starting
+  commit and preserve existing staged, unstaged, and untracked work.
+- Decide commit boundaries and count as verified work lands. Plans identify scope and
+  likely concerns, not a fixed commit layout; splitting, folding, or regrouping local
+  commits within approved scope is an implementation detail, not scope drift.
+- Commit with targeted staging only. Never include unrelated changes; stop and ask if
+  unrelated edits overlap the files or hunks being committed.
+- Finalize submodule commits before updating the parent repository's gitlink commit.
+
+## 5.2 Unpushed History Consolidation
+
+- Only commits created by the current workflow since its recorded base may be
+  squashed, reworded, or regrouped before push.
+- Never rewrite pushed commits or pre-existing local commits owned by the operator.
+  Verify candidate commits are absent from remote-tracking refs; if provenance is
+  unclear, stop and ask.
+- Squash fixups, checkpoints, noisy iterations, and slices of one logical change into
+  their owning commit. Keep distinct logical changes separate; do not squash merely
+  to reduce commit count.
+- Consolidation must preserve the final tree. If content changes are needed, treat
+  them as fixes and re-audit rather than hiding them in a rewrite.
+
+## 5.3 Operator Push Gate
+
+- During the change lifecycle, neither implementation nor audit pushes.
+- After all audit passes complete and the operator approves the audit report and
+  final local commit series, the operator pushes. Hand off each repository's commit
+  list and push order; never push on the operator's behalf.
+- If a change is already pushed, follow the history correction policy in Branching &
+  Safety Rules: revert rather than rewrite shared history.
+
+---
+
+# 6. Branching & Safety Rules
+
+## 6.1 Protected Branches
 
 Never use:
 
@@ -129,7 +171,7 @@ Never use:
 
 ---
 
-## 5.2 Safe Context Switching
+## 6.2 Safe Context Switching
 
 If unsure or switching tasks:
 
@@ -137,7 +179,7 @@ If unsure or switching tasks:
 
 ---
 
-## 5.3 History Correction Policy
+## 6.3 History Correction Policy
 
 If changes are already pushed:
 
@@ -146,7 +188,7 @@ If changes are already pushed:
 
 ---
 
-# 6. Ignore Rules
+# 7. Ignore Rules
 
 Prefer broad patterns over enumerating specific files. A new instance of a
 secret or generated file must be ignored without another `.gitignore` edit.
