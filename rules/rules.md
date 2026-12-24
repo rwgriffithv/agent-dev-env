@@ -97,19 +97,19 @@ The shared rules directory contains:
 |---|---|
 | `agent-artifacts.md` | Where agents write: persistent session state (`.opencode-state/`), disposable scratch (`/tmp/opencode/`), and working documents (`docs/tmp/`), with the decision order and naming owners |
 | `client-ip-standards.md` | Real client IP behind proxies/tunnels: private-peer trust, CF-Connecting-IP at the edge (never X-Forwarded-For), X-Client-IP only for backend-only services, validation |
-| `config-standards.md` | Configuration layering and format selection: env vs. Compose vs. code defaults vs. database settings vs. structured files; secrets, precedence, first-boot seeds, contract checks |
-| `container-standards.md` | Container images and Compose: users, layers, privileges, filesystem, network exposure, Dockerfile vs. Compose responsibilities, healthchecks, dev-only agent state |
+| `config-standards.md` | Configuration layering, format selection, precedence, secrets, first-boot seeds, validation ownership, contract checks |
+| `container-standards.md` | Container images and Compose: users, layers, privileges, filesystem, network exposure, Dockerfile vs. Compose responsibilities, Compose interpolation guards, healthchecks, dev-only agent state |
 | `css-standards.md` | Stylesheet ownership and scoping: component internals vs. parent slot hooks, semantic naming and state attributes, selector specificity, tokens, layout/media, lifecycle cleanup |
 | `database-standards.md` | Schema design, naming, current-shape changes, queries, SQLite pragmas, service initialization, backups |
 | `documentation-standards.md` | Documentation scope and accuracy: documentation ownership, submodule ownership, consistency with implementation, Quick Start first |
-| `env-standards.md` | Environment files: ownership split, naming, required/optional/generated/first-boot values, empty-is-unset, secrets, initialization |
+| `env-standards.md` | Environment files: ownership split, naming, required/optional/generated/first-boot values, empty-is-unset, shell overrides, secrets, initialization |
 | `git-workflow.md` | Branch, atomic incremental local commit series, unpushed-history squash safety, operator push gate, ignore-pattern, and review conventions |
 | `go-standards.md` | Go backend services: stdlib-first, explicit error wrapping, context propagation, dependency injection, package design, concurrency and shutdown, table-driven tests |
 | `mcp-etiquette.md` | Using MCP tools and external tool servers |
 | `meta-engineering.md` | Maintaining the toolkit: rule-system architecture and rule-file format; Skills requirements and `SKILL.md` template; change lifecycle, operator approval, and model roles; OpenCode integration, bootstrap safety, and verification |
 | `migration-standards.md` | Migration policy: principled breaking changes; no lifecycle migration or compatibility logic; current-shape backups |
 | `operator-approval.md` | Operator approval gates: stop conditions, question format, approval records, and statuses for design, review, implementation, and audit |
-| `scripting-standards.md` | Shell scripts: strict mode, ShellCheck, idempotency, safety guards |
+| `scripting-standards.md` | Shell scripts: strict mode, ShellCheck, idempotency, safety guards, consumer-config pass-through |
 | `seeding-standards.md` | General service initialization: schema/settings self-init, initial content/accounts, idempotency, one-shot jobs, credentials, failure semantics, no migration logic in seeding, storage, testing |
 | `simplicity-standards.md` | Simplicity and lifecycle: match guarantees to teardown, best-effort operations, one owner per cleanup, dead code and compatibility shims, speculative machinery, defensive-check boundaries |
 | `source-of-truth-standards.md` | Cross-cutting ownership: one authoritative owner per fact, contract, rule, or document claim; references instead of restatements; generated-copy verification; conflict resolution; design, review, and audit enforcement |

@@ -199,6 +199,27 @@ command. A shell value is a per-invocation override, not storage.
 `env-standards.md` §7 owns the data contract; this section defines only the
 script-side behavior.
 
+## 9.2 Consumer Configuration Pass-Through
+
+Follow `config-standards.md` §7 for validation ownership. A lifecycle script
+passes consumer-owned configuration through; it does not preflight required
+values, formats, ranges, enumerations, token/secret presence, or placeholder
+lists that belong to an application or service.
+
+- Keep only guards required by script logic, host/filesystem safety, or
+  deployment/project identity and path invariants (for example a non-empty
+  domain needed to derive a Compose project name, a safe workspace segment, or
+  a validated host data directory).
+- Do not synthesize inert placeholder values to satisfy Compose guards. Leave
+  consumer-owned values empty so the consuming process reports its own
+  authoritative error; required template fields ship empty
+  (`env-standards.md` §4.1).
+- A shell export is a per-invocation override. Do not reject it because it
+  differs from an env-file value, and never copy it back into the file; see
+  `env-standards.md` §7 for the data contract.
+- Bootstrap may warn about values the operator still needs to set, but
+  warnings never fail the script and never use a placeholder list.
+
 ---
 
 # 10. Static Analysis

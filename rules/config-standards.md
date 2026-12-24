@@ -138,8 +138,25 @@ owns lifecycle and shell-override behavior.
 
 # 7. Validation and Contract Checks
 
-- Validate at the configuration boundary: required values, types, ranges,
-  enumerations, and cross-field constraints. Fail before the service starts.
+## 7.1 Validation Ownership
+
+- The process that consumes a configuration value owns its validation and error
+  message: required values, types, ranges, enumerations, cross-field
+  constraints, secret presence/entropy, and semantic validity. Validate at that
+  process's configuration boundary before constructing runtime state.
+- Lifecycle scripts do not preflight or reimplement consumer-owned checks. They
+  own only what their own logic, host or filesystem safety, or deployment and
+  project identity/path invariants require (`scripting-standards.md` §9.2).
+  Bootstrap may print informational warnings; warnings do not fail the script.
+- Config templates keep required values empty and scripts never hardcode
+  placeholder lists (`env-standards.md` §4). Compose forwards consumer-owned
+  values without required-value guards (`container-standards.md` §4).
+- The configuration checker is a development and CI contract check, not a
+  deployment preflight. It verifies files, templates, key placement, Compose
+  forwarding, and parser agreement against the current shape.
+
+## 7.2 Deployment Contract Checks
+
 - Add a configuration check for the deployment contract. It should verify:
   - required values are present when required;
   - unknown keys are rejected in toolkit-owned files and warned about in

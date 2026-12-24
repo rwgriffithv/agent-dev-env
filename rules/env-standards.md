@@ -104,7 +104,10 @@ Document each default in one place (the example file or a single table), not sev
 **Required values are empty, not placeholders.** A non-empty placeholder such as
 `yourdomain.com` or `your_cloudflare_tunnel_token` can pass a non-empty check and
 reach a service as if it were real configuration. An empty required value fails
-loudly on first use, which is the intended signal. Comments carry the guidance.
+loudly on first use by its consuming process, which owns required-value
+validation (`config-standards.md` §7). Comments carry the guidance. Scripts do
+not scan for placeholder strings or preflight consumer-owned required values;
+see `scripting-standards.md` §9.2.
 
 **Empty is unset.** An empty value is treated exactly like an absent variable. This is the canonical rule for every consumer, including container configuration and build args (`container-standards.md` §4).
 
@@ -199,7 +202,9 @@ override.
   interpolation or an explicit `environment:` entry. A shell export does not
   rewrite a service's `env_file`; values consumed only from `.env.<service>`
   must be changed in that file. The override is not the stored value and must
-  not be relied on by later commands.
+  not be relied on by later commands. Scripts must not reject an override
+  because it differs from the env-file value, including for generated service
+  secrets; pass the effective value through and leave the file untouched.
 - Scripts may export values to their child processes (for example Compose) for
   the duration of a command; that is process plumbing, not persistence.
 - To change a durable value, edit the file or run the script's explicit
