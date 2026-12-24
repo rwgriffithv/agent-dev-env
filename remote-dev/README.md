@@ -59,7 +59,7 @@ the perimeter.
 | Command | Effect |
 |---|---|
 | `./remote-dev.sh init` | Create `.env.remote-dev` from the example when absent (required values blank), generate missing auth and speech secrets, create the auth and speech data dirs and `.opencode-state`, and ensure the env file is ignored (adding a rule only when no existing pattern covers it). Idempotent; an existing file is never overwritten or blanked. |
-| `./remote-dev.sh up` | Validate the env, build images, start auth and speech, run the seed job, start (or restart) the stack, wait for health, print the URL. A seed failure leaves any previously running stack serving. |
+| `./remote-dev.sh up` | Require a non-empty `REMOTE_DEV_DOMAIN` for the Compose project identity, build images, start auth and speech, run the seed job, start (or restart) the stack, wait for health, print the URL. Consumer values pass through blank and are validated by the consuming process. A seed failure leaves any previously running stack serving. |
 | `./remote-dev.sh down` | Stop only this Compose project. Keeps the workspace, auth data, and speech configuration. |
 | `./remote-dev.sh logs [service]` | Follow logs (`tunnel`, `caddy`, `auth`, `speech`, `remote-dev`, `seed`). |
 | `./remote-dev.sh status` | Show container status (including stopped services) and the URL. |
@@ -67,8 +67,10 @@ the perimeter.
 | `./remote-dev.sh shell` | Open a shell in the project workspace inside the `remote-dev` container. |
 
 `validate` is a read-only diagnostic, not a lifecycle stage: it checks only the
-Compose model and is used by CI with blank required values. It does not validate
-the required values or start the stack; `up` performs the full readiness checks.
+Compose model and is used by CI with blank required values. Consumer-owned
+values forward empty without placeholder injection; `validate` does not
+validate configuration or start the stack, and `up` proceeds to the consuming
+processes for configuration validation and readiness.
 
 The script always passes `-p`, `-f`, and `--project-directory`, and passes
 `--env-file` when the file exists. It never reads the primary `.env`. The
@@ -81,12 +83,14 @@ Compose use, matching `deploy.sh`. **Run `./remote-dev.sh down` before changing
 the previous project.
 
 `validate`, `down`, `status`, `logs`, and `shell` do not require the secret
-values. Compose still interpolates the whole model, so the script supplies inert
-placeholders for a cleared tunnel token, auth or speech secret, domain, or
-username; the pinned project name keeps the command pointed at the right
-stack. `up` still rejects an incomplete configuration. If `.env.remote-dev` is lost, restore it
-before running stack commands. Do not run `init` to recover a running
-stack; it creates a new env file and new generated secrets.
+values. Consumer-owned Compose values are interpolated empty, so the script
+never synthesizes placeholders; the pinned project name keeps the commands
+pointed at the right stack. Only `up` checks that `REMOTE_DEV_DOMAIN` is
+non-empty because it derives the Compose project identity; domain format,
+username/password rules, required tokens, and tunnel protocol are owned by the
+consuming process. If `.env.remote-dev` is lost, restore it before running
+stack commands. Do not run `init` to recover a running stack; it creates a new
+env file and new generated secrets.
 
 `up` uses the shared `wait_for_services` helper from `web-deploy-env`, which
 polls `docker compose ps --all`; an exited or created service fails the wait
@@ -107,11 +111,12 @@ root `.env.remote-dev` is the runtime file. Compose reads it for interpolation
 only: it is never passed as `env_file`, but it lives inside the read-write
 live-root mount, so the remote shell can read it (see [Security](#security)).
 
-Placeholder values are not special-cased. If an older `.env.remote-dev` still
-contains the example domain, tunnel token, username, or password, `up` passes it
-through: auth may accept the example password when it meets the length policy,
-and Cloudflare rejects the example domain or token. Replace every value before
-starting the stack; the seed does not try to detect a forgotten example.
+Placeholder values are not special-cased by scripts or Compose. If an older
+`.env.remote-dev` still contains the example domain, tunnel token, username, or
+password, `up` passes it through: auth may accept the example password when it
+meets the length policy, and Cloudflare rejects the example domain or token.
+Replace every value before starting the stack; the seed does not try to detect
+a forgotten example.
 
 The shared configuration model and format-selection rules are in
 [`../rules/config-standards.md`](../rules/config-standards.md).
@@ -125,6 +130,14 @@ Required:
 | `REMOTE_DEV_TUNNEL_TOKEN` | Cloudflare Tunnel token. Secret. |
 | `REMOTE_DEV_USERNAME` | The single account's username. |
 | `REMOTE_DEV_PASSWORD` | The account password. Long and unique. |
+
+Required values start empty and are validated by the consuming process:
+`LoadServe`/`LoadSeed` own the remote-dev app/seed inputs, auth and speech own
+their service configuration (an empty management token disables that
+management API and is reported by the service), and cloudflared owns the tunnel
+token and transport protocol. The lifecycle script only requires a non-empty
+`REMOTE_DEV_DOMAIN` in `up` to derive the Compose project name and never
+preflights consumer values or scans for placeholders.
 
 Generated by `init` when missing:
 
@@ -152,11 +165,12 @@ not a safe path segment, it falls back to `/workspaces/project`. Set
 `REMOTE_DEV_WORKSPACE_NAME` to override.
 
 `init` creates missing files from the example and generates missing auth and
-speech secrets in the file, like the `web-deploy-env` bootstrap. `up` reads
-both management tokens from the file and fails if either is missing or if an
-exported value differs; it never generates a token or starts a stack that does
-not match the file. For a stack created before the speech service existed, run
-`init` once to add the missing speech token.
+speech secrets in the file, like the `web-deploy-env` bootstrap. The env file
+is the durable owner of generated secrets; a shell export is a per-invocation
+override and is never persisted. `up` never generates a token: `LoadSeed`
+rejects missing seed tokens, while auth and speech report a disabled management
+API when their tokens are empty. For a stack created before the speech service
+existed, run `init` once to add the missing speech token.
 
 The env file path is fixed at the parent root: `<parent>/.env.remote-dev`.
 Stack commands do not accept a path override, so `init`, `up`, `status`,
@@ -167,10 +181,11 @@ contain spaces, `#`, or `$` (single quotes keep them literal); an unquoted `#`
 starts a comment.
 
 `REMOTE_DEV_TUNNEL_PROTOCOL` selects the cloudflared transport. The example file
-owns the default and the accepted values. QUIC is usually faster, but its
-long-lived tunnel connection can wedge on lossy or mobile/NAT paths, making the
-public URL intermittently unreachable while every container still reports
-healthy. Use QUIC only to test the faster transport.
+owns the default and the accepted values; cloudflared validates the passed
+value. QUIC is usually faster, but its long-lived tunnel connection can wedge on
+lossy or mobile/NAT paths, making the public URL intermittently unreachable
+while every container still reports healthy. Use QUIC only to test the faster
+transport.
 
 If you use local Ollama from the remote shell, `setup-host.sh --install-ollama`
 binds it to the Docker bridge gateway (the script prints the address, usually
@@ -946,7 +961,9 @@ after `./remote-dev.sh init`, before the required values are set — run:
 ./remote-dev.sh validate        # Compose model, including the seed profile
 ```
 
-It must print `Compose configuration is valid.`
+It must print `Compose configuration is valid.` This checks the Compose model
+only, not consumer configuration: blank values are forwarded as-is and fail in
+the consuming process when `up` starts the stack.
 
 Run the remaining checks on the Docker host; the live checks assume
 `./remote-dev.sh up` is running. They cover the pinned edge images, the live
@@ -1160,7 +1177,7 @@ In **Chrome on Android** (not only desktop emulation), verify:
 | `Base image` rebuilt but stack unchanged | `./remote-dev.sh up` rebuilds the derived image. |
 | Login says "temporarily unavailable" | `./remote-dev.sh logs auth`; confirm auth is healthy. |
 | Login works, terminal says unavailable | `./remote-dev.sh logs remote-dev`; confirm `tmux` is in the image and the workspace mount exists. |
-| `up` fails with a service not healthy, or a service exits right after start | `./remote-dev.sh status` lists stopped containers (`compose ps --all`), so an `exited` or `created` service is visible instead of hidden. Inspect it with `./remote-dev.sh logs <service>`. |
+| `up` fails with a service not healthy, or a service exits right after start | `./remote-dev.sh status` lists stopped containers (`compose ps --all`), so an `exited` or `created` service is visible instead of hidden. Inspect it with `./remote-dev.sh logs <service>`. Missing or invalid consumer config (username, password, tokens, protocol) fails in that consumer rather than in the lifecycle script; fix `.env.remote-dev` and rerun `up`. |
 | Tunnel hostname returns 502 | `./remote-dev.sh logs caddy tunnel`; confirm the dashboard service is `http://caddy:80`. |
 | Tunnel URL returns 530/524 or intermittently times out while the stack is healthy | Cloudflare reached the edge but could not complete the request through the tunnel; the app logs stay silent because the request never arrives. Confirm the app locally (`./remote-dev.sh shell`, then `curl -m 5 -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/login`) and Caddy→app (`docker exec <caddy> wget -qO- -T 5 http://remote-dev:8080/login`). Restart the tunnel container (`docker restart <tunnel>`). If you opted into `REMOTE_DEV_TUNNEL_PROTOCOL=quic`, a wedged QUIC connection can cause this; remove the override and recreate the tunnel. On the default HTTP/2 path, check the tunnel and edge configuration instead. |
 | Cannot write the workspace | The container runs as UID 1000. Check `stat -c %u .` and make the bind mount writable by that UID. |

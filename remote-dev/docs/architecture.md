@@ -338,17 +338,26 @@ Compose cannot auto-merge it into the primary stack.
 `remote-dev.sh` owns the speech env defaults (`REMOTE_DEV_SPEECH_PORT`,
 `REMOTE_DEV_SPEECH_URL`, `REMOTE_DEV_SPEECH_INTERRUPT_PROFILE`,
 `REMOTE_DEV_SPEECH_DATA_DIR`), creates the speech data directory, and generates
-a missing `REMOTE_DEV_SPEECH_API_TOKEN` on `init`. `up` requires the persisted
-token and fails if it is missing or differs from an exported value. The speech
-service is attached only to the internal `backend` network with a 2 GB / 2 CPU
-profile, read-only root, and a 90-second health start period for model
-warm-up; there are no host ports.
+missing `REMOTE_DEV_AUTH_API_TOKEN` and `REMOTE_DEV_SPEECH_API_TOKEN` in
+`.env.remote-dev` on `init`. The env file is durable; a shell export overrides
+it for one invocation and is never persisted. Missing required values are
+reported by the consuming process: `LoadSeed` requires username, password, and
+both seed tokens, `LoadServe` validates remote-dev inputs, and auth/speech
+report a disabled management API when their token is empty. Compose forwards
+consumer-owned values empty and reserves `:?` for script-owned project/workspace/
+data-directory invariants, so `validate` and teardown need no synthetic
+placeholders. The only script-level value guard is a non-empty
+`REMOTE_DEV_DOMAIN` in `up` for project identity. The speech service is
+attached only to the internal `backend` network with a 2 GB / 2 CPU profile,
+read-only root, and a 90-second health start period for model warm-up; there
+are no host ports.
 
 `REMOTE_DEV_TUNNEL_PROTOCOL` selects the cloudflared transport. The default and
 accepted values are owned by `.env.remote-dev.example` and the component
-README. The default favors reliability on lossy or mobile/NAT paths over QUIC
-throughput, because a wedged long-lived QUIC connection makes the public URL
-intermittently unreachable while every container still reports healthy.
+README, and cloudflared validates the passed value. The default favors
+reliability on lossy or mobile/NAT paths over QUIC throughput, because a wedged
+long-lived QUIC connection makes the public URL intermittently unreachable
+while every container still reports healthy.
 
 ## Compliance
 
@@ -364,16 +373,19 @@ intermittently unreachable while every container still reports healthy.
   The speech container is on the internal backend network, read-only, 2 GB /
   2 CPU, and serves the shared client assets from the Go binary.
 - `env-standards.md`: one `REMOTE_DEV_*` env file, mode 600, generated secrets,
-  `:-` Compose defaults, template committed and real file ignored. It is never
-  passed as a service `env_file`, but the live-root mount still makes it
-  readable by the shell. The speech management token is seed-only; the app
-  receives only the speech URL and interrupt phrase profile.
+  `:-` Compose defaults, template committed and real file ignored; required
+  values ship empty and consumers own validation, while a shell export is a
+  per-invocation override that is never persisted. It is never passed as a
+  service `env_file`, but the live-root mount still makes it readable by the
+  shell. The speech management token is seed-only; the app receives only the
+  speech URL and interrupt phrase profile.
 - `client-ip-standards.md`: Caddy strips client-supplied `X-Client-IP` and
   `X-Forwarded-For` and preserves `CF-Connecting-IP` from the trusted edge. The
   app reads that header only from a private peer, validates it, and asserts
   `X-Client-IP` toward auth. `X-Forwarded-For` is never read.
 - `scripting-standards.md`: `set -euo pipefail`, idempotent `init`, shared
-  `web-deploy-env` libs, host-only guard, narrow path guards, ShellCheck.
+  `web-deploy-env` libs, host-only guard, script-owned identity/path guards
+  only, consumer config pass-through without preflight, ShellCheck.
 - `documentation-standards.md`: component README is the usage source of truth;
   this record links rather than duplicates; no real domains, tokens,
   passwords, host paths, or logs.
