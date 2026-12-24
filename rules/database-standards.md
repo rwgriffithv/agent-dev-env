@@ -2,11 +2,11 @@
 
 Baseline rules for schema design, naming, and data access. They apply to SQLite by default and generalize to server databases.
 
-A good schema is explicitly typed and constrained, consistently named,
-migrated in versioned steps, accessed through one mapping layer, and backed
-up consistently. Keep it boring and explicit: prefer the simplest design a
-future maintainer can read in five minutes. Clever schemas are harder to
-migrate, back up, and reason about than clever application code.
+A good schema is explicitly typed and constrained, consistently named, designed
+for the current data shape, accessed through one mapping layer, and backed up
+consistently. Keep it boring and explicit: prefer the simplest design a future
+maintainer can read in five minutes. Clever schemas are harder to change, back
+up, and reason about than clever application code.
 
 ---
 
@@ -57,18 +57,20 @@ If a field is `original_name` in SQL, it is `originalName` in the domain type, a
 
 ---
 
-# 4. Migrations
+# 4. Schema Changes
 
-Migration is temporary tooling outside the application lifecycle; see `migration-standards.md`. In short:
+Schema changes are normal, encouraged improvements when they make the model
+more principled and consistent; apply `migration-standards.md` to every change.
+In this rule:
 
-- Never run migrations from the application, bootstrap/deploy scripts, or containers.
-- Version schema changes; every change is reproducible from an empty database.
-- Prefer forward-only migrations with a recorded version/table.
-- `CREATE TABLE IF NOT EXISTS` is acceptable for bootstrap; it is not a migration strategy.
-- Test migrations against a copy of production-shaped data.
-- Destructive changes (drop/rename) require a backup and a rollback plan.
-- Never edit a migration that has already run in an environment.
-- Do not keep compatibility shims or legacy-schema handling in the application.
+- Never add or run migration, auto-upgrade, schema-version, or compatibility
+  logic in application code or scripts.
+- Every schema is reproducible from an empty database. `CREATE TABLE IF NOT EXISTS`
+  initializes the current schema; it is not a migration strategy.
+- Do not keep old columns, fields, dual reads/writes, legacy-schema handling, or
+  compatibility shims in the application.
+- Update schema, queries, mappings, tests, and documentation to the current
+  shape in the same change.
 
 ---
 
@@ -107,8 +109,10 @@ PRAGMA busy_timeout = 5000;     -- wait for locks instead of failing immediately
 - Never copy a live SQLite file with `cp`. Use `sqlite3 .backup` or `VACUUM INTO`.
 - If file copy is unavoidable, include `-wal` and `-shm` and accept the risk.
 - Back up every database in the deployment, not just the primary one.
+- Backups cover the current shape for same-shape disaster recovery only; never use
+  restore as a migration or rollback path (`migration-standards.md`).
 - Run `PRAGMA integrity_check` after restore.
-- Test restores; an untested backup is a guess.
+- Test restores of current-shape backups; an untested backup is a guess.
 
 ---
 
@@ -129,10 +133,8 @@ is missing or empty. The schema/settings bootstrap pattern is:
   the environment; once a row exists, the database is authoritative and env
   changes never rewrite it.
 - **Empty is valid:** a fresh, empty data directory must be a functioning
-  state (health checks pass, first account creatable). Schema changes are
-  breaking changes handled by recreating data or by separate operator
-  migration tooling - never by startup upgrade logic (§4,
-  `migration-standards.md`).
+  state (health checks pass, first account creatable). Schema changes follow §4
+  and `migration-standards.md`; never add startup upgrade logic.
 
 Initial accounts, reference content, one-shot seed jobs, and their credential
 and failure rules follow `seeding-standards.md`. Keep this section limited to
@@ -156,6 +158,6 @@ owns only the initialization mechanics.
 # 10. Testing
 
 - Give each test its own temporary database (or `:memory:` where the driver supports sharing).
-- Run the real schema/migrations in tests, not a hand-written subset.
+- Run the real schema bootstrap in tests, not a hand-written subset.
 - Test constraint behavior (duplicates, foreign keys, cascades), not only happy paths.
 - Clean up temporary files.

@@ -7,6 +7,8 @@ description: Audit a change against its plan and rules until a fresh audit leave
 - Audit the delivered change, its area, or the current project state for defects, drift, and
   incoherence.
 - Check plan adherence when a plan exists, architecture, documentation, and test coverage.
+- Verify changes against `agent-dev-env/rules/migration-standards.md`, including recorded
+  breaking changes and absence of migration or compatibility logic.
 - Verify CI coverage across every affected repository and submodule: workflow triggers,
   path filters, job equivalents, and local or operator execution results.
 - Run the project's static analysis and verification commands.
@@ -67,7 +69,9 @@ structural decision.
   creep, and docs and tests are updated.
 - **Code coherence:** one implementation per concept; consistent validation, errors, and
   return shapes; respected boundaries; no dead or unreachable paths.
-- **Lifecycle:** no migration logic, legacy-schema handling, or compatibility shims.
+- **Migration and lifecycle:** apply `agent-dev-env/rules/migration-standards.md`. Do not
+  report recorded intentional breaking changes as findings; verify current-shape consumers,
+  docs, and tests are updated and report any forbidden lifecycle logic as a finding.
 - **Documentation:** one source of truth; no contradictions with behavior; stale paths,
   names, and examples flagged.
 - **Host verification:** host checks that need the target host or host-only tooling
@@ -125,7 +129,8 @@ structural decision.
 
 ### Phase 6: Report and Host Verification
 - Write `docs/tmp/YYYY-MM-DD-audit-report.md` with scope, plan reference when present, rules,
-  commands, loop count, findings with severity and disposition, an `E2E` row with command,
+  commands, loop count, findings with severity and disposition, recorded breaking changes
+  (or none), an `E2E` row with command,
   result, and waiver reason, a CI coverage matrix for every affected repository and workflow
   job (trigger/path-filter check, local equivalent command and result, remote CI result,
   or `Operator` pending execution), the commit-history pass result (`Passed` or
@@ -149,6 +154,8 @@ structural decision.
 - The audit report exists with scope, rules, commands, findings, commit-history result, and
   next steps.
 - Every finding has a severity and a disposition.
+- Migration policy is satisfied; intentional breaking changes are not findings by
+  themselves.
 - High, Medium, and Low findings are resolved or explicitly accepted; the final fresh audit
   leaves only a few Nits.
 - Architectural findings are handed to `design-change`.

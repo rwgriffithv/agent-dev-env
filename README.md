@@ -319,8 +319,8 @@ As the operator:
 Use the reduced flow only when all of these hold:
 
 - one logical change with a small, localized diff, typically one or two files;
-- no public API, schema, auth or security, deployment, infrastructure, dependency, migration,
-  or cross-service change;
+- no breaking public API, schema, data/configuration, auth or security, deployment,
+  infrastructure, dependency, or cross-service change;
 - no material design trade-off; the change is obvious and reversible;
 - existing checks cover the behavior and no new test harness is needed;
 - requirements are clear;

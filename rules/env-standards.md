@@ -20,7 +20,9 @@ missing value that fails loudly over a placeholder that silently works.
 - Load each long-running service with only its own `.env.<service>` file through `env_file`. A one-shot job may load the service file plus its narrow job file. `.env` is Compose interpolation input, not a service env file; forward the shared values a service needs explicitly under `environment:` (see `container-standards.md` §4). Never inject another service's private secrets or the tunnel token; shared service tokens go only to the services that need them.
 - Add real env files to `.gitignore`.
 - Create real env files with mode `600`.
-- Load only current variable names. Do not add legacy aliases, dual-format parsing, or migration logic to environment handling (see `migration-standards.md`).
+- Load only current variable names. Breaking renames and removals update examples,
+  templates, and docs in the same change; never add legacy aliases or migration logic
+  (`migration-standards.md`).
 
 ## 1.1 Owner table
 
@@ -161,7 +163,9 @@ the data contract.
 
 - Generate machine-generatable secrets (session keys, signing secrets, service tokens) in the bootstrap script.
 - Be idempotent: generate only when the value is missing or empty; never overwrite a non-empty value.
-- Bootstrap is not a migration script. Never move or delete values to repair an old layout; consumers migrate when they adopt the new toolkit.
+- Bootstrap is not a migration script. Never move, delete, merge, or repair values for
+  an old layout; update the env file to the current shape outside bootstrap
+  (`migration-standards.md`).
 - Leave required secrets empty rather than shipping plausible placeholders (`changeme`, `replace-with-...`).
 - Never bake secrets into images; inject them at runtime.
 

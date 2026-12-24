@@ -14,8 +14,8 @@ Stop and ask when any of these applies:
 - Two or more viable designs have material trade-offs.
 - Structure or ownership is unclear: module boundaries, file placement, public naming, or
   which repository owns the change.
-- The change touches a high-impact boundary: public API, schema or data model, auth or
-  security, deployment, destructive migration, or a major dependency.
+- The change touches a high-impact boundary: public API, schema or data model, breaking
+  data/configuration shape, auth or security, deployment, or a major dependency.
 - A rule must be bent, or two rules conflict.
 - The action would discard, revert, or overwrite user work.
 - The audit cannot reach a final pass with only a few Nits without a structural change, or a

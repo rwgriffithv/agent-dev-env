@@ -51,8 +51,8 @@ Idempotency ensures scripts are safe in CI, containers, and bootstrap environmen
 
 Operational tools such as backup and restore are repeatable but not necessarily
 convergent: a backup creates a new archive on every run, and a restore is a
-one-way action guarded by explicit safety checks. Classify them with §12 rather
-than forcing stage-script semantics on them.
+one-way action guarded by explicit safety checks for current-shape recovery.
+Classify them with §12 rather than forcing stage-script semantics on them.
 
 ---
 
@@ -181,14 +181,13 @@ Document either exception in the script; do not create a third logging style.
 
 In automated environments (CI, containers, dev tooling):
 
-* scripts must remain backward-compatible when possible
-* changes should be additive rather than breaking
-* avoid assumptions about prior state unless explicitly validated
-* do not run schema or data migrations from scripts; migration tooling is separate (see `migration-standards.md`)
-
-An intentional breaking change is allowed when it follows
-`migration-standards.md` §3: update the affected callers, configuration, and
-documentation in the same change, and do not add a compatibility shim.
+* target the current interface and data/configuration shape; breaking script changes
+  are normal when they improve safety or clarity
+* update every affected caller, configuration, and documentation in the same change;
+  never keep compatibility, version-safety, or fallback paths
+* avoid assumptions about prior state unless explicitly validated against the current contract
+* never run migration or old-backup-restore logic from scripts
+  (`migration-standards.md`)
 
 ## 9.1 Lifecycle State vs. Shell Overrides
 
@@ -293,7 +292,7 @@ Classify a script before changing it:
 | Shape | Contract | Repeatability |
 |---|---|---|
 | **Stage script** | One lifecycle stage. Callable by an orchestrator, CI, or a human. No hidden ordering. | Convergent: a second run makes no unintended state change. |
-| **Operational tool** | Explicit operator action with its own safety guards. Not part of setup/deploy. | Repeatable but not convergent: backup creates a new archive; restore is one-way and requires guarded, empty targets. |
+| **Operational tool** | Explicit operator action with its own safety guards. Not part of setup/deploy. | Repeatable but not convergent: backup creates a new archive; restore is one-way current-shape recovery and requires guarded, empty targets. |
 | **Stack facade** | One optional, self-contained stack with a multi-command UX. Delegates work to libraries and stage scripts. | Command-specific; state-changing commands converge, read-only commands do not change state. |
 | **Orchestrator** | Ordered delegation only. Resolves entry points and invokes them in dependency order. | Convergent by delegation; never reimplements idempotency. |
 

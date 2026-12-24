@@ -6,8 +6,10 @@ infrastructure toolkit for AI-assisted software development.
 This repository defines the shared agent runtime, capabilities, and baseline engineering
 standards used across multiple downstream projects via Git submodules.
 
-Your goal is to evolve this system safely without breaking downstream compatibility or
-increasing setup complexity.
+Your goal is to evolve this system deliberately and safely without destructive bootstrap
+behavior or increasing setup complexity. Breaking changes to the toolkit's rules and skills
+are expected when they improve clarity and coherence; preserve idempotency and
+non-destructive bootstrap behavior (see `migration-standards.md`).
 
 The system is optimized for minimal context injection, local LLM efficiency
 (Ollama-class models), deterministic bootstrap behavior, and clean separation
@@ -21,7 +23,7 @@ constraint network.
 
 When modifying this repository, you must ensure:
 
-- downstream projects remain functional after `git submodule update`
+- downstream projects remain bootstrappable after `git submodule update`
 - bootstrap remains idempotent and non-destructive
 - shared Skills remain reusable across projects
 - shared Rules remain project-agnostic; they may encode standards for the shared substrate

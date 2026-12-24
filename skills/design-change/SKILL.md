@@ -7,13 +7,16 @@ description: Design a change and produce an operator-approved blueprint before i
 - Frame the problem, goals, non-goals, acceptance criteria, and constraints.
 - Research existing patterns and external unknowns only when they affect the design.
 - Compare at least two viable options with trade-offs and select one.
-- Map affected files, data and API changes, risks, validation, rollback, and host verification.
+- Map affected files, breaking data and API changes, risks, validation, recovery, and host
+  verification.
+- Apply `agent-dev-env/rules/migration-standards.md`: record breaking changes and never
+  design around migration, backwards compatibility, or version safety.
 - Write the working blueprint in `docs/tmp/PLAN-<title>.md` with an `Operator Approval Required`
   section.
 - Stop for operator approval; hand complex plans to `review-council`.
 
 ## When to use me
-Use before a feature, refactor, migration, or infrastructure change that needs a design
+Use before a feature, schema change, refactor, or infrastructure change that needs a design
 decision and an approved blueprint. Do not use for trivial edits or when an approved plan
 already exists.
 
@@ -26,7 +29,9 @@ already exists.
 - **Approval triggers:** apply `operator-approval.md` when a design choice is controversial,
   structure or ownership is unclear, or the change touches a high-impact boundary.
 - **Rule routing:** start from `agent-dev-env/rules/rules.md`; load only the rules the
-  routing policy selects for the task type and scope. List the selected rules in the plan.
+  routing policy selects for the task type and scope, including
+  `agent-dev-env/rules/migration-standards.md` when the change touches schema, data,
+  configuration, or API shape. List the selected rules in the plan.
 - **Research:** use `explore-code` when existing patterns or boundaries matter. Use
   `web-research` only for external APIs, versions, or unknowns that change the design.
 - **Substrate:** the shared rule router and the `docs/tmp/` plan; name any shared tooling,
@@ -34,7 +39,10 @@ already exists.
 
 ### Phase 2: Compare Options
 - **Options:** for any non-trivial change, present at least two viable approaches with
-  trade-offs, cost, risk, and reversibility.
+  trade-offs, cost, risk, and operational recovery.
+- **No compatibility bias:** do not make compatibility, migration, or version-safety
+  machinery a design requirement; prefer principled designs that reduce future breakage
+  without speculative complexity.
 - **YAGNI:** remove speculative mechanisms; prefer the smallest design that meets the
   acceptance criteria.
 - **Decision:** select one option and record why the alternatives were rejected.
@@ -46,8 +54,11 @@ already exists.
 ### Phase 3: Write the Blueprint
 - **Path:** `docs/tmp/PLAN-<title>.md`; this is working material, not published documentation.
 - **Required sections:** context; goals and non-goals; acceptance criteria; options;
-  decision; file map; data and API changes; risks; validation plan; rollback; host
-  verification; rules applied; `Operator Approval Required`.
+  decision; file map; data, configuration, and API changes (mark breaking changes
+  explicitly); risks; validation plan; rollback; host verification; rules applied;
+  `Operator Approval Required`.
+- **Breaking changes:** record each breaking change and update current-shape consumers,
+  tests, and documentation in the same change.
 - **File map:** use relevant source paths; identify the owning repository or working tree
   for each path and likely logical concerns, but leave exact commit boundaries and commit
   count to `implement-change` as work evolves. Never assume a framework layout such as
@@ -55,7 +66,8 @@ already exists.
 - **Host verification:** when the change affects deployment, runtime configuration,
   containers, services, or behavior not observable in the dev environment, define the
   operator-run checks on the target host (prerequisites, build/deploy/run commands, expected
-  results, rollback, environment differences). Mark it not applicable with a reason otherwise.
+  results, rollback, environment differences). Rollback or recovery uses the current shape
+  or a revert. Mark it not applicable with a reason otherwise.
 - **Approval record:** apply `operator-approval.md`; record every item needing direction with
   options, recommendation, impact, and `Pending` status.
 - **Model role:** use the primary reasoning model; prefer deep reasoning and large context
@@ -78,6 +90,7 @@ already exists.
 
 **Validation and completion**
 - The blueprint contains every required section and lists the selected rules.
+- Migration policy is satisfied.
 - At least two options were compared, or the reduced-flow criteria are met.
 - Every required approval item has a status and an operator answer, or is explicitly deferred.
 - The host-verification plan is present or marked not applicable.

@@ -9,14 +9,16 @@ description: Run multi-model adversarial blueprint critiques and adjudicate trad
 - Persist each critic's review under the parent project's `docs/tmp/` so reviews survive
   devcontainer restarts and rebuilds.
 - Separate convergent defects from contested trade-offs without merging incompatible designs.
+- Apply `agent-dev-env/rules/migration-standards.md` as a review criterion: validate
+  recorded breaking changes and flag migration or compatibility machinery as overengineering.
 - Synthesize the critiques, update the plan with proposed decisions, and record pending
   operator-approval items.
 - Stop for operator approval before implementation.
 
 ## When to use me
-Use after `design-change` produces a blueprint for a complex feature, refactor, migration, or
-cross-boundary change. Do not use for trivial edits, for the reduced flow, or to re-review a
-plan whose structural decisions are settled.
+Use after `design-change` produces a blueprint for a complex feature, schema change,
+refactor, or cross-boundary change. Do not use for trivial edits, for the reduced flow, or to
+re-review a plan whose structural decisions are settled.
 
 ## Execution Rules
 
@@ -25,7 +27,9 @@ plan whose structural decisions are settled.
 - **Freshness:** confirm the blueprint reflects the latest `design-change` output before
   dispatching critiques.
 - **Rules:** start from `agent-dev-env/rules/rules.md`; load only the rules the routing policy
-  selects for the blueprint's task type and scope.
+  selects for the blueprint's task type and scope, including
+  `agent-dev-env/rules/migration-standards.md` when the blueprint touches schema, data,
+  configuration, or API shape.
 - **Substrate:** subagent dispatch with read-only reviews; the shared rule router.
 - **Models:** fill three critic roles with available models that meet the characteristics
   below. Default examples are suggestions, not requirements:
@@ -51,6 +55,10 @@ plan whose structural decisions are settled.
   cannot enforce that, state that the critiques are read-only by instruction.
 - Require each critic to return findings with severity, evidence, the affected blueprint
   section, a recommendation, and whether the finding is a defect or a trade-off.
+- **Migration-policy lens:** instruct critics to apply
+  `agent-dev-env/rules/migration-standards.md`; flag compatibility or migration machinery
+  as overengineering and flag only undocumented breaking changes or incomplete current-shape
+  updates.
 - **Persist on completion:** the orchestrator writes each critique verbatim, one at a time as
   that critic completes, to
   `docs/tmp/REVIEW-<plan-title>-<YYYYMMDDTHHMMSSZ>-<role>.md`. `<plan-title>` is the blueprint
@@ -70,6 +78,8 @@ plan whose structural decisions are settled.
   failure-mode pass. Do not name or hardcode an adjudicator model.
 - Check each finding against the selected rules, the actual failure mode, and the cost of the
   proposed mechanism.
+- Reject proposed migration, version-safety, compatibility, or old-backup-restore machinery
+  per `agent-dev-env/rules/migration-standards.md`.
 - Update the working blueprint with proposed decisions, rejected alternatives, and rationale.
 - Record every item needing operator direction in `Operator Approval Required` using
   `operator-approval.md`; leave required items `Pending`.
@@ -89,6 +99,7 @@ plan whose structural decisions are settled.
 - The selected rules were checked.
 - Each critic's review was persisted verbatim under `docs/tmp/` before synthesis.
 - The primary model's synthesis and the proposed decisions are recorded.
+- Migration policy is satisfied.
 - The `Operator Approval Required` section lists every pending item with options,
   recommendation, impact, and status.
 - The operator's answers and approval are recorded, and the plan is marked approved.

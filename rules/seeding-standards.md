@@ -5,8 +5,8 @@ Initial content is part of the service, not the deployment script.
 This rule defines how a service creates the data it needs on a fresh database:
 the current schema, default settings, and initial accounts or reference
 content. It is a general database/service standard, not an auth-specific one.
-It does not cover migrations (see `migration-standards.md`) or application
-data imports.
+It does not cover migration or compatibility logic (see `migration-standards.md`)
+or application data imports.
 
 ---
 
@@ -90,14 +90,13 @@ Schema and settings self-initialization details belong to
 
 ---
 
-# 6. No Migration
+# 6. No Migration Logic
 
-- Old databases and configs are wiped when the shape changes. The current
-  schema is created fresh.
-- Do not add legacy-schema detection, table rebuilds, backfills, dual reads or
-  writes, or compatibility shims to seeding code.
-- Migration is temporary operator tooling outside the application lifecycle
-  (`migration-standards.md`); it is never part of seeding.
+- Old databases and configs are wiped when the shape changes; create the current
+  schema fresh.
+- Seeding code never adds migration or compatibility logic
+  (`migration-standards.md`); "no migration" does not prohibit schema or API
+  changes.
 
 ---
 

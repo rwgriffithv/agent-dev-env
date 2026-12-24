@@ -44,6 +44,8 @@ proven to work.
 - Documentation must not contradict the current implementation.
 - Describe what the system does today, not what it used to do or might do later.
 - Do not document removed behavior, old layouts, or backwards compatibility the code no longer provides.
+- Record breaking changes in the plan or report (`migration-standards.md`); do not add
+  migration or compatibility guides.
 - Plan and future-design documents are the only exception. Mark them explicitly as plans and keep them separate from current-behavior documentation.
 - When documentation and implementation differ, fix the documentation or the implementation in the same change.
 - Incorrect documentation is worse than missing documentation.

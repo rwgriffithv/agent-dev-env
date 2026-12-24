@@ -110,8 +110,8 @@ Example:
 # 6. Lifecycle and Verification
 
 - Change markup and CSS in the same change. When a class or element is removed,
-  delete its selectors; keep a compatibility class only for a named external
-  consumer with a migration path.
+  delete its selectors; do not keep compatibility classes or legacy selectors
+  (`migration-standards.md`).
 - Reuse existing component and slot hooks before adding wrappers or ad hoc
   classes.
 - Verify affected contexts, responsive sizes, and stateful selectors (including

@@ -133,7 +133,10 @@ Deployment scripts that wait for readiness must use `docker compose ps --all` (o
 
 ---
 
-# 10. Migration-Free Lifecycle
+# 10. No Runtime Migration Logic
 
-- Containers start into the current schema. Never run schema or data migrations from an entrypoint, `CMD`, startup hook, or image build step.
-- Migration tooling is separate operator tooling; see `migration-standards.md`.
+- Containers start into the current schema. Never run migration, upgrade, version-safety,
+  or compatibility logic from an entrypoint, `CMD`, startup hook, or image build step
+  (`migration-standards.md`).
+- Containers do not handle breaking schema changes; reset or reinitialize current-shape
+  data outside the image.

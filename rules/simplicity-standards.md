@@ -61,10 +61,11 @@ platform requirement.
 - Remove unused functions, exports, constants, styles, and test-only wrappers.
   Tests are not consumers; a test that only exercises an unused API keeps the
   dead code alive.
-- Keep a compatibility wrapper only for a named external consumer with a
-  migration plan. "It might be useful" is not a consumer.
-- Migrate the meaningful assertions to the live API before deleting a wrapper,
-  so behavior coverage does not shrink.
+- Remove compatibility wrappers, legacy branches, and old-interface shims
+  (`migration-standards.md`). Update current consumers and delete the old path.
+  "It might be useful" is not a consumer.
+- Move the meaningful assertions to the live API before deleting a wrapper, so behavior
+  coverage does not shrink.
 - Remove stale comments and docs that describe the deleted path; do not leave a
   comment that claims a caller that no longer exists.
 - Promote a helper to a shared module on the second real use. Do not create a
@@ -109,11 +110,11 @@ This rule is not a mandate to remove necessary complexity. The following are
 not bloat and must not be removed under this rule:
 
 - security checks, authorization, and untrusted-input validation;
-- protocol handshakes, framing, and compatibility with a documented external
+- protocol handshakes, framing, and current requirements of a documented external
   contract;
 - resource bounds that prevent unbounded memory, CPU, or connection growth;
 - documented platform quirks and browser-specific workarounds;
 - observability and error reporting needed to operate the service;
-- migrations and one-shot jobs explicitly required by another rule.
+- one-shot jobs explicitly required by another rule.
 
 When in doubt, keep the safety check and document why it exists.
