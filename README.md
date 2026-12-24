@@ -293,9 +293,9 @@ The full flow is the default. The sequence is
 [`implement-change`](skills/implement-change/SKILL.md),
 [`audit-change`](skills/audit-change/SKILL.md), host verification, and the operator's final
 push. Each stage hands its artifact to the next: the plan is reviewed and approved, then
-implemented with local incremental commits, then audited (including the conditional
-un-pushed commit-history pass), then verified on the host, then pushed by the operator
-after approval.
+implemented with local incremental commits, then audited (including repository CI coverage
+and the conditional un-pushed commit-history pass), then verified on the host, then pushed
+by the operator after approval.
 
 As the operator:
 
@@ -306,9 +306,10 @@ As the operator:
 3. Review the handoff from `implement-change`; local incremental commits follow
    [`rules/git-workflow.md`](rules/git-workflow.md) unless the operator opted out and are
    never pushed. Stop if scope or design drifted.
-4. Review the audit report from `audit-change`, including findings, the commit-history pass
-   result, and the final local commit series; dispose of findings per that skill and approve
-   the report when all audit passes are complete.
+4. Review the audit report from `audit-change`, including findings, the CI coverage matrix
+   and local or operator check results, the commit-history pass result, and the final local
+   commit series; dispose of findings per that skill and approve the report when all audit
+   passes are complete.
 5. Run the host verification using `implement-change`'s handoff; record the result per
    `audit-change`.
 6. Push the approved local commits in the handed-off order. The agent never pushes.
@@ -337,8 +338,9 @@ As the operator:
 2. Answer the approval items and confirm the reduced flow is still appropriate.
 3. Review the handoff from `implement-change`; local incremental commits remain unpushed.
    Stop if the diff outgrows the reduced flow.
-4. Review the single audit pass per `audit-change`, including the commit-history pass result;
-   decide whether to run another pass or promote to the full flow, and approve when ready.
+4. Review the single audit pass per `audit-change`, including the CI coverage matrix and
+   the commit-history pass result; decide whether to run another pass or promote to the
+   full flow, and approve when ready.
 5. Run the host verification as in the full flow.
 6. Push the approved local commits in the handed-off order. The agent never pushes.
 

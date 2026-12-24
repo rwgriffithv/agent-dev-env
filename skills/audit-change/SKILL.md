@@ -7,6 +7,8 @@ description: Audit a change against its plan and rules until a fresh audit leave
 - Audit the delivered change, its area, or the current project state for defects, drift, and
   incoherence.
 - Check plan adherence when a plan exists, architecture, documentation, and test coverage.
+- Verify CI coverage across every affected repository and submodule: workflow triggers,
+  path filters, job equivalents, and local or operator execution results.
 - Run the project's static analysis and verification commands.
 - Review the unpushed workflow commit series when present and consolidate noisy commits into
   their owning logical commits.
@@ -36,7 +38,7 @@ structural decision.
   (200k+). Mechanical fixes may be delegated to the code-optimized model, but the primary
   re-audits.
 - **Substrate:** the shared rule router (including `git-workflow.md`), the `docs/tmp/` audit
-  report, and the project's configured checks.
+  report, and the project's configured checks and CI workflows.
 
 ### Phase 2: Static and Coherence Audit
 - Run the project's configured lint, type-check, security, and test commands; discover them
@@ -51,6 +53,16 @@ structural decision.
 - **E2E failure handling:** a failing or unrun E2E suite is a finding. If the environment
   cannot run it (for example, no browser and no install path), the audit records the exact
   failure and asks the operator whether to waive it; it does not silently skip.
+- **CI coverage:** discover every CI workflow in each affected repository, including
+  parent and submodule repositories. Record per-repository and per-job triggers, path
+  filters, the local equivalent command, and whether the job applies to the audited change.
+  Verify path filters route changed files to the required jobs; a filter gap, missing
+  local-equivalent coverage, or unrun required job is a finding. Run each applicable local
+  equivalent with the CI command, build tags, and environment where possible, and record
+  it verbatim. Jobs requiring Docker, host-only, or otherwise unavailable tooling are
+  recorded as `Operator` pending host or CI execution with the exact workflow/job
+  reference; never mark them passed or omit them. Reconcile any failing remote CI run on
+  the audited commits as a finding until fixed or explicitly waived by the operator.
 - **Plan adherence:** when a plan exists, every plan item is implemented, with no scope
   creep, and docs and tests are updated.
 - **Code coherence:** one implementation per concept; consistent validation, errors, and
@@ -114,10 +126,12 @@ structural decision.
 ### Phase 6: Report and Host Verification
 - Write `docs/tmp/YYYY-MM-DD-audit-report.md` with scope, plan reference when present, rules,
   commands, loop count, findings with severity and disposition, an `E2E` row with command,
-  result, and waiver reason, the commit-history pass result (`Passed` or `Not applicable` with
-  reason), the final local commit series and push order when applicable, the
-  host-verification result (including the operator checklist/package link when host checks
-  remain), and next steps.
+  result, and waiver reason, a CI coverage matrix for every affected repository and workflow
+  job (trigger/path-filter check, local equivalent command and result, remote CI result,
+  or `Operator` pending execution), the commit-history pass result (`Passed` or
+  `Not applicable` with reason), the final local commit series and push order when
+  applicable, the host-verification result (including the operator checklist/package link
+  when host checks remain), and next steps.
 - **Operator approval and push gate:** present the report, findings, residual Nits,
   commit-history result, final local commit series, push order, and host-verification
   handoff. Stop for operator approval after all audit passes are complete, then hand off the
@@ -139,6 +153,9 @@ structural decision.
   leaves only a few Nits.
 - Architectural findings are handed to `design-change`.
 - E2E is `Passed` or explicitly `Waived` with a reason; a required `Failed` blocks completion.
+- The CI coverage matrix covers every affected repository, workflow, and job; applicable
+  local equivalents are `Passed` or `Waived` with a reason, unrun host/CI-only jobs are
+  `Operator` pending execution, and no required job is silently omitted.
 - The commit-history pass is `Passed` or `Not applicable` with a reason. When passed,
   consolidation complied with `agent-dev-env/rules/git-workflow.md`, the final tree matches
   the audited tree, and the final local commit series and push order are recorded.
