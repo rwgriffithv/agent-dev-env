@@ -225,27 +225,9 @@ validate_workspace_name() {
 
 # The shell owns only the checks it needs to build a safe Compose invocation and
 # protect host paths. Domain and username shape, ports, idle minutes, log level,
-# password rules, and placeholder/default values are owned by the app/auth
-# config or the external service and fail there, so they are not duplicated
-# here.
-validate_required() {
-    local domain="${REMOTE_DEV_DOMAIN:-}"
-    local token="${REMOTE_DEV_TUNNEL_TOKEN:-}"
-    local username="${REMOTE_DEV_USERNAME:-}"
-    local password="${REMOTE_DEV_PASSWORD:-}"
-    local protocol="${REMOTE_DEV_TUNNEL_PROTOCOL:-http2}"
-
-    [[ -n "$domain" ]] || fail "REMOTE_DEV_DOMAIN is required in $ENV_FILE."
-    [[ -n "$token" ]] || fail "REMOTE_DEV_TUNNEL_TOKEN is required."
-    [[ -n "$username" ]] || fail "REMOTE_DEV_USERNAME is required."
-    [[ -n "$password" ]] || fail "REMOTE_DEV_PASSWORD is required."
-
-    validate_workspace_name
-    case "$protocol" in
-        http2|quic|auto) ;;
-        *) fail "REMOTE_DEV_TUNNEL_PROTOCOL must be http2, quic, or auto." ;;
-    esac
-}
+# password rules, placeholder/default values, tunnel protocol, and required
+# service/tunnel values are owned by the app/auth/speech config or the external
+# service and fail there, so they are not duplicated here.
 
 validate_data_dir() {
     local name="$1" value="$2" resolved project home allowed_root
@@ -370,29 +352,13 @@ compose() {
     "${compose_cmd[@]}" "$@"
 }
 
-# Teardown and read-only commands must still run when a secret or identity
-# value was cleared after the stack started. Compose interpolates the whole
-# model even for `down`, `ps`, and `logs`; these placeholders satisfy the `:?`
-# guards without changing the project identity, which `-p` pins. `up` keeps
-# validating the real values first.
-allow_incomplete_env() {
-    export REMOTE_DEV_DOMAIN="${REMOTE_DEV_DOMAIN:-unconfigured.invalid}"
-    export REMOTE_DEV_TUNNEL_TOKEN="${REMOTE_DEV_TUNNEL_TOKEN:-unconfigured}"
-    export REMOTE_DEV_USERNAME="${REMOTE_DEV_USERNAME:-unconfigured}"
-    export REMOTE_DEV_AUTH_API_TOKEN="${REMOTE_DEV_AUTH_API_TOKEN:-unconfigured}"
-    export REMOTE_DEV_SPEECH_API_TOKEN="${REMOTE_DEV_SPEECH_API_TOKEN:-unconfigured}"
-    export REMOTE_DEV_AUTH_CLIENT_ID="${REMOTE_DEV_AUTH_CLIENT_ID:-remote-dev}"
-}
-
-# Shared preflight for commands that read or tear down the stack. `up` keeps
-# its stricter required-value, image, and directory checks and never uses the
-# inert placeholders.
+# Shared preflight for commands that read or tear down the stack. Consumer
+# values are forwarded empty; the consuming process owns their validation.
 require_stack_tools() {
     require_compose_file
     validate_workspace_name
     require_docker
     require_compose
-    allow_incomplete_env
 }
 
 require_stack_preflight() {
@@ -418,34 +384,20 @@ cmd_init() {
     info "Then run: ./remote-dev.sh up"
 }
 
-# Management tokens are durable service secrets: the running stack must keep
-# the value stored in $ENV_FILE. `init` is the only generator, matching
-# bootstrap.sh for media/auth/speech. A shell export is not persisted and must
-# not silently start a stack that later commands cannot reproduce.
-require_file_secret() {
-    local key="$1" file_value shell_value
-    file_value="$(env_value "$ENV_FILE" "$key" || true)"
-    [[ -n "$file_value" ]] ||
-        fail "$key is missing from $ENV_FILE. Run ./remote-dev.sh init to generate missing secrets."
-    shell_value="${!key:-}"
-    if [[ -n "$shell_value" && "$shell_value" != "$file_value" ]]; then
-        fail "$key is exported and differs from $ENV_FILE. Unset it or edit the file; the running stack must match the file."
-    fi
-    export "$key=$file_value"
-}
-
+# Management tokens are durable service secrets owned by $ENV_FILE: `init` is
+# the only generator, matching bootstrap.sh for media/auth/speech. A shell
+# export is a per-invocation override and is never written back to the file;
+# consumers report missing required tokens.
 cmd_up() {
     require_no_args "$@"
     require_env_file
     require_compose_file
-    validate_required
+    validate_workspace_name
     derive_project_name
     validate_auth_data_dir
     validate_speech_data_dir
     require_docker
     require_compose
-    require_file_secret REMOTE_DEV_AUTH_API_TOKEN
-    require_file_secret REMOTE_DEV_SPEECH_API_TOKEN
     ensure_base_image
     ensure_dirs
     warn_uid_mismatch
@@ -497,7 +449,6 @@ cmd_logs() {
 
 cmd_status() {
     require_no_args "$@"
-    # Capture the display value before the preflight supplies placeholders.
     local display_domain="${REMOTE_DEV_DOMAIN:-<unconfigured>}"
     require_stack_preflight
     # Include stopped containers: a crashed service must stay visible, matching
@@ -508,9 +459,8 @@ cmd_status() {
 
 cmd_validate() {
     require_no_args "$@"
-    # Validate the Compose model, not the operator's values: the preflight
-    # supplies inert placeholders, and both `up` and `validate` interpolate the
-    # seed-only password non-fatally, so this works immediately after `init`.
+    # Validate the Compose model only, not the operator's values. Consumer
+    # values forward empty; `up` and runtime consumers own their validation.
     require_stack_preflight
     compose --profile seed config -q
     success "Compose configuration is valid."
@@ -518,8 +468,8 @@ cmd_validate() {
 
 cmd_shell() {
     require_no_args "$@"
-    # `exec` interpolates the whole model, like down/status/logs. The preflight
-    # tolerates cleared secrets so a running stack remains reachable after cleanup.
+    # `exec` interpolates the whole model, like down/status/logs. Consumer
+    # values forward empty so a running stack remains reachable after cleanup.
     require_stack_preflight
     # Start in the project workspace so project-scoped commands (for example
     # `opencode session list`) see the same project as the tmux shell.

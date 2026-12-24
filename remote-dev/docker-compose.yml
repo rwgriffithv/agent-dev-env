@@ -42,7 +42,7 @@ services:
       <<: *remote-dev-labels
       com.agent-dev-env.role: tunnel
     environment:
-      - TUNNEL_TOKEN=${REMOTE_DEV_TUNNEL_TOKEN:?REMOTE_DEV_TUNNEL_TOKEN is required}
+      - TUNNEL_TOKEN=${REMOTE_DEV_TUNNEL_TOKEN:-}
       # HTTP/2 is the default because QUIC tunnel connections can wedge on
       # lossy or mobile/NAT paths and leave the public URL intermittently
       # unreachable. Set REMOTE_DEV_TUNNEL_PROTOCOL=quic to opt back in.
@@ -71,7 +71,7 @@ services:
       <<: *remote-dev-labels
       com.agent-dev-env.role: caddy
     environment:
-      - REMOTE_DEV_DOMAIN=${REMOTE_DEV_DOMAIN:?REMOTE_DEV_DOMAIN is required}
+      - REMOTE_DEV_DOMAIN=${REMOTE_DEV_DOMAIN:-}
       - REMOTE_DEV_APP_PORT=${REMOTE_DEV_APP_PORT:-8080}
       - AUTH_PORT=${REMOTE_DEV_AUTH_PORT:-8082}
       - REMOTE_DEV_SPEECH_PORT=${REMOTE_DEV_SPEECH_PORT:-8083}
@@ -127,9 +127,9 @@ services:
       - AUTH_PORT=${REMOTE_DEV_AUTH_PORT:-8082}
       - AUTH_DATA_DIR=/app/data/auth
       - AUTH_DB_PATH=/app/data/auth/db/auth.db
-      - AUTH_ISSUER=https://${REMOTE_DEV_DOMAIN:?REMOTE_DEV_DOMAIN is required}
+      - AUTH_ISSUER=https://${REMOTE_DEV_DOMAIN:-}
       - AUTH_KEY_DIR=/app/data/auth/keys
-      - AUTH_API_TOKEN=${REMOTE_DEV_AUTH_API_TOKEN:?REMOTE_DEV_AUTH_API_TOKEN is required}
+      - AUTH_API_TOKEN=${REMOTE_DEV_AUTH_API_TOKEN:-}
     volumes:
       # Project-local under agent-dev-env/data, deconflicted from the primary
       # app's ./data. Own SQLite DB; never joined to a non-internal network.
@@ -172,7 +172,7 @@ services:
       com.agent-dev-env.role: speech
     environment:
       - SPEECH_PORT=${REMOTE_DEV_SPEECH_PORT:-8083}
-      - PUBLIC_ORIGIN=https://${REMOTE_DEV_DOMAIN:?REMOTE_DEV_DOMAIN is required}
+      - PUBLIC_ORIGIN=https://${REMOTE_DEV_DOMAIN:-}
       - SPEECH_AUTH_SERVICE_URL=http://auth:${REMOTE_DEV_AUTH_PORT:-8082}
       - SPEECH_API_TOKEN=${REMOTE_DEV_SPEECH_API_TOKEN:-}
       - SPEECH_DATA_DIR=/app/data/speech
@@ -235,8 +235,8 @@ services:
       # No password, management token, signing key, or tunnel token in this
       # process environment. The mounted .env.remote-dev is still readable by
       # the app process; this is not a confidentiality boundary.
-      - REMOTE_DEV_DOMAIN=${REMOTE_DEV_DOMAIN:?REMOTE_DEV_DOMAIN is required}
-      - REMOTE_DEV_USERNAME=${REMOTE_DEV_USERNAME:?REMOTE_DEV_USERNAME is required}
+      - REMOTE_DEV_DOMAIN=${REMOTE_DEV_DOMAIN:-}
+      - REMOTE_DEV_USERNAME=${REMOTE_DEV_USERNAME:-}
       - REMOTE_DEV_AUTH_CLIENT_ID=${REMOTE_DEV_AUTH_CLIENT_ID:-remote-dev}
       - REMOTE_DEV_PORT=${REMOTE_DEV_APP_PORT:-8080}
       - REMOTE_DEV_WORKDIR=/workspaces/${REMOTE_DEV_WORKSPACE_NAME:-project}
@@ -291,15 +291,13 @@ services:
       com.agent-dev-env.role: seed
     environment:
       - AUTH_URL=http://auth:${REMOTE_DEV_AUTH_PORT:-8082}
-      - AUTH_API_TOKEN=${REMOTE_DEV_AUTH_API_TOKEN:?REMOTE_DEV_AUTH_API_TOKEN is required}
-      - REMOTE_DEV_USERNAME=${REMOTE_DEV_USERNAME:?REMOTE_DEV_USERNAME is required}
+      - AUTH_API_TOKEN=${REMOTE_DEV_AUTH_API_TOKEN:-}
+      - REMOTE_DEV_USERNAME=${REMOTE_DEV_USERNAME:-}
       - REMOTE_DEV_AUTH_CLIENT_ID=${REMOTE_DEV_AUTH_CLIENT_ID:-remote-dev}
-      # Non-fatal here so `down`, `status`, and `logs` can parse the model
-      # before the password is set. `validate_required` gates `up`, and
-      # LoadSeed rejects an empty password with its own message.
+      # Consumer-owned values forward empty; `LoadSeed` rejects missing or
+      # invalid username, password, and seed tokens with its own message.
       - REMOTE_DEV_PASSWORD=${REMOTE_DEV_PASSWORD:-}
       - REMOTE_DEV_SPEECH_URL=${REMOTE_DEV_SPEECH_URL:-http://speech:8083}
-      # Non-fatal here for down/status/logs; `up` generates or requires it.
       - REMOTE_DEV_SPEECH_API_TOKEN=${REMOTE_DEV_SPEECH_API_TOKEN:-}
       - REMOTE_DEV_SPEECH_INTERRUPT_PROFILE=${REMOTE_DEV_SPEECH_INTERRUPT_PROFILE:-interrupt}
       - LOG_LEVEL=${REMOTE_DEV_LOG_LEVEL:-info}
