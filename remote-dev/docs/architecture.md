@@ -123,9 +123,9 @@ immediately. That means the remote shell can read `.env*`, `data/`, and
 deployment config, including this stack's own secrets. This is the accepted
 trust model: the account is equivalent to a trusted local shell, not a
 sandboxed multi-tenant user. `.env.remote-dev` lives at the parent root for
-consistency with the other env files. The remote-dev auth database defaults to
-`agent-dev-env/data/auth`, a project-local, gitignored root deconflicted from
-the primary app's `./data`; the script allows project-local paths only under
+consistency with the other env files. The auth database defaults to the project-local
+`agent-dev-env/data/auth` path, deconflicted from the primary app's
+`./data`; the script allows project-local paths only under
 `agent-dev-env/data/<subdir>` and still accepts a dedicated absolute path
 outside the project (never an ancestor of the project or HOME). The speech
 configuration database defaults to `agent-dev-env/data/speech` and holds
@@ -139,12 +139,6 @@ The placement is backup/reset hygiene, not a shell-compromise boundary.
 Primary `data/auth` is separate and untouched. The app process shares the
 shell's UID and mount, so the seed-job split keeps secrets out of its process
 environment, not out of its filesystem.
-
-The previous default, `$HOME/.local/share/agent-dev-env/remote-dev/auth`, is
-retired and is not read. Delete the old directory deliberately after any
-needed backup, and update or remove an explicit `REMOTE_DEV_AUTH_DATA_DIR` that
-still points there. No migration or old-data detection is added; the next `up`
-starts from the new path.
 
 ### Shared session data, per-container runtime state
 

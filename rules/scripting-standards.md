@@ -396,14 +396,14 @@ behavior. The parent additive step in §15.1 is the only exception to
 copy-on-create.
 
 * Toolkit bootstrap: copy the matching `<file>.example` only when the real file
-  is absent. Never overwrite, blank, merge, migrate, or repair an existing real
-  file.
+  is absent. Never overwrite, modify, merge, migrate, or repair an existing
+  real file.
 * An active (uncommented) assignment in an example is required and ships
   empty. Never put a plausible placeholder in a required assignment: it can
   pass a non-empty check and reach a service as if it were real configuration.
-  Blank any active value defensively when creating the real file; keep
-  full-line comments and commented examples. Optional and generated values stay
-  commented.
+  Copy the example bytes verbatim into the new file; the script does not
+  rewrite, blank, or filter active values. Full-line comments and commented
+  examples are preserved. Optional and generated values stay commented.
 * The write helpers are `random_hex`, `persist_env_value`, `ensure_env_secret`,
   `init_env_file_from_example`, and `append_missing_env_keys` in `env-init.sh`;
   `env.sh` stays the read-only parser/loader.
@@ -412,7 +412,7 @@ copy-on-create.
   otherwise append.
 * Create the file atomically in the same directory, enforce mode `600`, and
   fail loudly if the mode cannot be enforced.
-* `--force` never overwrites, blanks, or deletes an env file. It may replace
+* `--force` never overwrites, modifies, or deletes an env file. It may replace
   project-owned templates and rebuild images.
 * Machine-generated single-line values (hex secrets, slugs) are the expected
   input to the writer. Values needing spaces, `#`, or `$` are quoted by the

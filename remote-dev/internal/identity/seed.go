@@ -131,10 +131,9 @@ func SeedReconcile(ctx context.Context, client *Client, cfg SeedConfig, logger *
 			return fmt.Errorf("auth has %d accounts (%s); remote-dev seeds exactly one. Soft-delete or purge the extra account deliberately, then rerun", total, describeUsers(all, total))
 		}
 	} else {
-		// An extra account can be left behind by an older seed that created a
-		// new account on a username change. It cannot sign in because the app
-		// only accepts the configured username, but surface it for deliberate
-		// cleanup rather than hiding it.
+		// Additional accounts cannot sign in because the app accepts only the
+		// configured username; surface them for deliberate cleanup rather than
+		// hiding them.
 		all, total, listErr := client.ListUsers(ctx, "", false)
 		if listErr == nil && total > 1 {
 			logger.Warn("auth has multiple accounts; the app only accepts the configured username", "accounts", total, "sample", describeUsers(all, total))

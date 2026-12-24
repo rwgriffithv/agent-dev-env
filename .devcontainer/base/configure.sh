@@ -41,10 +41,10 @@ SOURCE_CONFIG="./agent-dev-env/.devcontainer/base/opencode.json"
 ########################################
 
 # The devcontainer bind-mounts the workspace `.opencode-state` onto both XDG
-# directories. If the mount is missing (for example, an old container definition
-# or a failed initializeCommand), OpenCode writes to the container layer and the
-# next rebuild silently discards every session. Compare device/inode with the
-# workspace source so that failure is explicit instead of silent.
+# directories. If the mount is missing (for example, a failed initializeCommand),
+# OpenCode writes to the container layer and the next rebuild silently discards
+# every session. Compare device/inode with the workspace source so that failure
+# is explicit instead of silent.
 check_state_mount() {
     local target="$1" source="$2"
     [[ -d "$source" ]] ||

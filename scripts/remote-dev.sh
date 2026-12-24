@@ -225,7 +225,7 @@ validate_workspace_name() {
 
 # The shell owns only the checks it needs to build a safe Compose invocation and
 # protect host paths. Domain and username shape, ports, idle minutes, log level,
-# password rules, placeholder/default values, tunnel protocol, and required
+# password rules, default values, tunnel protocol, and required
 # service/tunnel values are owned by the app/auth/speech config or the external
 # service and fail there, so they are not duplicated here.
 

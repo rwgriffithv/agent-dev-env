@@ -125,18 +125,22 @@ see `scripting-standards.md` §9.2.
 ## 4.1 Initialization
 
 - **Active means required.** An active (uncommented) assignment in an example
-  is required and ships with an empty value. The real file is created with
-  those values empty; any active value is blanked defensively so a legacy
-  placeholder cannot be copied in. Full-line comments and commented examples
-  are preserved. Optional and generated values stay commented.
+  is required and ships with an empty value. When the real file is absent, it
+  is created as a verbatim byte copy of the example; the copying script does
+  not rewrite, blank, or filter active assignments. Full-line comments and
+  commented examples are preserved. Optional and generated values stay
+  commented.
 - **Copy on create.** Create the real file from its matching `<file>.example`
-  only when the real file is absent. Never overwrite, blank, merge, migrate, or
-  repair an existing real file. `--force` may replace project-owned templates
-  and rebuild images, but never touches env files.
+  only when the real file is absent. Never overwrite, modify, merge, migrate,
+  or repair an existing real file. `--force` may replace project-owned
+  templates and rebuild images, but never touches env files.
 - Create the file atomically in the same directory and enforce mode `600`; fail
   loudly if the mode cannot be enforced.
-- Required values start empty in a newly created real file (for example
-  `DOMAIN`, `TUNNEL_TOKEN`, and the four `REMOTE_DEV_*` connection values).
+- Required values start empty in a newly created real file because the
+  template's active assignments ship empty (for example `DOMAIN`,
+  `TUNNEL_TOKEN`, and the four `REMOTE_DEV_*` connection values). A template
+  with a non-empty active value violates this contract; scripts do not repair
+  it.
 
 ## 4.2 Parent Env Bootstrap
 

@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 #
 # Regression tests for remote-dev validation ownership: consumer-owned values
-# pass through blank, script-owned identity/path guards stay in place, Compose
+# pass through empty, script-owned identity/path guards stay in place, Compose
 # reserves `:?` for script-owned invariants, and lifecycle commands still work
-# after a blank-value init without injecting synthetic placeholders.
+# after an init with empty required values without injecting synthetic
+# placeholders.
 #
 set -euo pipefail
 
@@ -77,7 +78,7 @@ done
 assert_no_grep 'validate_required|allow_incomplete_env|unconfigured\.invalid' "$compose" 'remote-dev Compose'
 assert_grep 'LoadSeed' "$compose" 'remote-dev Compose consumer-validation comment'
 
-# Behavioral fixture: init with blank required values, then verify blank-domain
+# Behavioral fixture: init with empty required values, then verify empty-domain
 # up fails at identity derivation and validate works with a Docker stub.
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
@@ -102,7 +103,7 @@ clean_env=(env
     -u REMOTE_DEV_IMAGE_REGISTRY)
 
 "${clean_env[@]}" "${fixture}/remote-dev.sh" init >"${tmp}/init.log" 2>&1 ||
-    fail_test "init failed with blank values: $(cat "${tmp}/init.log")"
+    fail_test "init failed with empty required values: $(cat "${tmp}/init.log")"
 
 env_file="${fixture}/.env.remote-dev"
 [[ -f "$env_file" ]] || fail_test 'init did not create .env.remote-dev'
@@ -155,7 +156,7 @@ capture_args="${tmp}/capture.args"
 "${clean_env[@]}" PATH="${tmp}/bin:${PATH}" \
     DOCKER_CAPTURE_ENV="$capture_env" DOCKER_CAPTURE_ARGS="$capture_args" \
     "${fixture}/remote-dev.sh" validate >"${tmp}/validate.log" 2>&1 ||
-    fail_test "validate failed with blank consumer values: $(cat "${tmp}/validate.log")"
+    fail_test "validate failed with empty consumer values: $(cat "${tmp}/validate.log")"
 
 grep -Fq -- '--profile seed config -q' "$capture_args" ||
     fail_test 'validate must invoke docker compose config for the seed profile'

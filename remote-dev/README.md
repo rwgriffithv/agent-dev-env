@@ -58,8 +58,8 @@ the perimeter.
 
 | Command | Effect |
 |---|---|
-| `./remote-dev.sh init` | Create `.env.remote-dev` from the example when absent (required values blank), generate missing auth and speech secrets, create the auth and speech data dirs and `.opencode-state`, and ensure the env file is ignored (adding a rule only when no existing pattern covers it). Idempotent; an existing file is never overwritten or blanked. |
-| `./remote-dev.sh up` | Require a non-empty `REMOTE_DEV_DOMAIN` for the Compose project identity, build images, start auth and speech, run the seed job, start (or restart) the stack, wait for health, print the URL. Consumer values pass through blank and are validated by the consuming process. A seed failure leaves any previously running stack serving. |
+| `./remote-dev.sh init` | Create `.env.remote-dev` from the example when absent (active required values ship empty), generate missing auth and speech secrets, create the auth and speech data dirs and `.opencode-state`, and ensure the env file is ignored (adding a rule only when no existing pattern covers it). Idempotent; an existing file is never overwritten or modified. |
+| `./remote-dev.sh up` | Require a non-empty `REMOTE_DEV_DOMAIN` for the Compose project identity, build images, start auth and speech, run the seed job, start (or restart) the stack, wait for health, print the URL. Consumer values pass through empty and are validated by the consuming process. A seed failure leaves any previously running stack serving. |
 | `./remote-dev.sh down` | Stop only this Compose project. Keeps the workspace, auth data, and speech configuration. |
 | `./remote-dev.sh logs [service]` | Follow logs (`tunnel`, `caddy`, `auth`, `speech`, `remote-dev`, `seed`). |
 | `./remote-dev.sh status` | Show container status (including stopped services) and the URL. |
@@ -67,7 +67,7 @@ the perimeter.
 | `./remote-dev.sh shell` | Open a shell in the project workspace inside the `remote-dev` container. |
 
 `validate` is a read-only diagnostic, not a lifecycle stage: it checks only the
-Compose model and is used by CI with blank required values. Consumer-owned
+Compose model and is used by CI with empty required values. Consumer-owned
 values forward empty without placeholder injection; `validate` does not
 validate configuration or start the stack, and `up` proceeds to the consuming
 processes for configuration validation and readiness.
@@ -104,19 +104,17 @@ gone before the long-running stack is checked.
 
 The committed template is [`.env.remote-dev.example`](.env.remote-dev.example).
 `./remote-dev.sh init` is the supported way to create the parent root
-`.env.remote-dev`; required values start empty in the real file, so there are no
-placeholders to blank. Existing files are never
-overwritten, blanked, merged, or migrated. It documents every value; the parent
-root `.env.remote-dev` is the runtime file. Compose reads it for interpolation
-only: it is never passed as `env_file`, but it lives inside the read-write
-live-root mount, so the remote shell can read it (see [Security](#security)).
+`.env.remote-dev`; it copies the example bytes verbatim, so active required
+values start empty. Existing files are never overwritten, modified, merged, or
+migrated. It documents every value; the parent root `.env.remote-dev` is the
+runtime file. Compose reads it for interpolation only: it is never passed as
+`env_file`, but it lives inside the read-write live-root mount, so the remote
+shell can read it (see [Security](#security)).
 
-Placeholder values are not special-cased by scripts or Compose. If an older
-`.env.remote-dev` still contains the example domain, tunnel token, username, or
-password, `up` passes it through: auth may accept the example password when it
-meets the length policy, and Cloudflare rejects the example domain or token.
-Replace every value before starting the stack; the seed does not try to detect
-a forgotten example.
+Scripts and Compose do not preflight consumer values or scan for placeholders.
+`up` forwards values to the consuming processes; invalid or missing
+configuration fails in that consumer, and a tunnel token or hostname rejected
+by Cloudflare fails in the tunnel container.
 
 The shared configuration model and format-selection rules are in
 [`../rules/config-standards.md`](../rules/config-standards.md).
@@ -169,8 +167,7 @@ speech secrets in the file, like the `web-deploy-env` bootstrap. The env file
 is the durable owner of generated secrets; a shell export is a per-invocation
 override and is never persisted. `up` never generates a token: `LoadSeed`
 rejects missing seed tokens, while auth and speech report a disabled management
-API when their tokens are empty. For a stack created before the speech service
-existed, run `init` once to add the missing speech token.
+API when their tokens are empty.
 
 The env file path is fixed at the parent root: `<parent>/.env.remote-dev`.
 Stack commands do not accept a path override, so `init`, `up`, `status`,
@@ -230,12 +227,12 @@ reconciles and the app reads the new configuration in the same start:
   API while the app runs still ends live sessions at the next revalidation
   tick.
 
-#### Extra accounts left by an older seed
+#### Extra accounts
 
 The seed refuses to guess when `REMOTE_DEV_USERNAME` is absent and auth holds
-more than one non-deleted account, and the error lists them. An older seed or a
-manual test can leave an extra account. Remove the extra deliberately, then run
-`up` again:
+more than one non-deleted account, and the error lists them. Extra accounts
+alongside the configured one are also warned about and left untouched. Remove
+an extra account deliberately, then run `up` again:
 
 ```bash
 # Use the same parser as remote-dev.sh; sourcing the env file would expand
@@ -880,13 +877,6 @@ discard a broken or ambiguous account state (for example, extra accounts that
 make a rename refuse). The next `up` creates one account with a new `sub`, so
 any state keyed by the old `sub` is orphaned and all sessions are gone.
 
-Commits before the project-local move defaulted to
-`$HOME/.local/share/agent-dev-env/remote-dev/auth`. That default is retired and
-is no longer read. After any needed backup, delete the old directory
-deliberately; if `.env.remote-dev` contains an explicit
-`REMOTE_DEV_AUTH_DATA_DIR` pointing there, remove or update it. No migration or
-old-data detection is performed.
-
 To back it up manually, stop the stack so the SQLite file and keys are
 consistent, then archive both:
 
@@ -962,7 +952,7 @@ after `./remote-dev.sh init`, before the required values are set — run:
 ```
 
 It must print `Compose configuration is valid.` This checks the Compose model
-only, not consumer configuration: blank values are forwarded as-is and fail in
+only, not consumer configuration: empty values are forwarded as-is and fail in
 the consuming process when `up` starts the stack.
 
 Run the remaining checks on the Docker host; the live checks assume
@@ -1183,14 +1173,14 @@ In **Chrome on Android** (not only desktop emulation), verify:
 | Cannot write the workspace | The container runs as UID 1000. Check `stat -c %u .` and make the bind mount writable by that UID. |
 | Account says banned or soft-deleted | The seed refuses to launder a deliberate ban or deletion. Resolve it in auth deliberately. |
 | Terminal says "scroll copy mode could not be cancelled" | The app-owned scroll copy mode outlived its cancel budget. Typing retries the cancel; if the retry also fails the socket closes with `4006`. Reconnect to resume input. A manual tmux copy mode is user-owned; leave it with `q` or `Escape`. |
-| `up` says `auth has N accounts` | More than one non-deleted account exists and the configured name is absent. The error lists them; remove the extra deliberately with [Extra accounts](#extra-accounts-left-by-an-older-seed), then rerun `up`. |
+| `up` says `auth has N accounts` | More than one non-deleted account exists and the configured name is absent. The error lists them; remove the extra deliberately with [Extra accounts](#extra-accounts), then rerun `up`. |
 | `remote-dev.sh` refuses to run | It is host-only; unset `REMOTE_CONTAINERS`/`CODESPACES`. |
 | Playwright browsers are missing | The entrypoint sets `REMOTE_DEV_NO_PLAYWRIGHT=1` to avoid re-downloading on every recreate. Run `npx playwright install chromium` inside the shell when needed. |
 | OpenCode repeatedly says "Restarting service…" | Another container is sharing `~/.local/state/opencode` (the managed-service registration in `service.json`). Keep runtime state per-container; only `.opencode-state` data may be shared. |
 | A session from the other container is missing | Confirm both containers mount the same `.opencode-state` and use `/workspaces/<project-directory-name>`; compare `opencode debug paths db` and `opencode session list` in each. |
 | `remote-dev` exits with "persistent OpenCode state is not mounted" | The `.opencode-state` bind mount is missing or does not resolve to the workspace source. Recreate the container with `./remote-dev.sh up`; do not run it with ephemeral state. |
-| Sessions disappeared after a cleanup or rebuild | Check that the host `.opencode-state/opencode.db` still exists. Never delete `.opencode-state` or `~/.local/share/opencode` as cleanup; they are the same bind-mounted database. The local devcontainer's `configure.sh` now fails instead of silently running with ephemeral state. A stopped older container may still hold the previous database; copy it out with `docker cp` before removing the container. |
-| All local sessions are missing after a devcontainer rebuild | The session database was deleted or the container started without the `.opencode-state` bind mounts. `configure.sh` now fails instead of silently using the container layer. Never run `rm -rf .opencode-state` or clean it as a test fixture; use `/tmp/opencode/` for disposable state. |
+| Sessions disappeared after a cleanup or rebuild | Check that the host `.opencode-state/opencode.db` still exists. Never delete `.opencode-state` or `~/.local/share/opencode` as cleanup; they are the same bind-mounted database. The local devcontainer's `configure.sh` fails instead of silently running with ephemeral state. Rebuild the container with the current configuration when the mount is missing. |
+| All local sessions are missing after a devcontainer rebuild | The session database was deleted or the container started without the `.opencode-state` bind mounts. `configure.sh` fails instead of silently using the container layer. Never run `rm -rf .opencode-state` or clean it as a test fixture; use `/tmp/opencode/` for disposable state. |
 | `opencode session list` is empty | Sessions are project-scoped. Run it from `/workspaces/<project-directory-name>`; `./remote-dev.sh shell` starts there. |
 | Phone drag scrolls the page, not the TUI | The touch-to-wheel bridge is in `static/mobile.js`; reload once so the page gets the current content-hashed asset URLs, and confirm `#terminal` has `touch-action: none`. In a shell the drag uses the server-side tmux scroll path; in the TUI it uses the touch-to-wheel bridge. Use the key bar PgUp/PgDn as a fallback. |
 | Scrolling still runs old code after a rebuild | Static assets whose URL carries the current `?v=` are cached for a year; unversioned or stale-version requests revalidate. The app owns the header and sends `no-store` for a missing asset, so a transient 404 is not pinned. The HTML is `no-store`, so one reload picks up the new URLs. |
