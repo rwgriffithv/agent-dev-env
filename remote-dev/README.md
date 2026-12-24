@@ -995,8 +995,9 @@ tunnel, browser behavior, and the host-side guards. Supported browsers are
   `REMOTE_DEV_AUTH_DATA_DIR=/tmp ./remote-dev.sh init`; it must refuse the
   existing `1777` directory instead of re-moding it. Also run
   `REMOTE_DEV_AUTH_DATA_DIR=./data/auth ./remote-dev.sh init`; it must refuse a
-  project-local path outside `agent-dev-env/data`. Do not point the real stack
-  at `/tmp`.
+  project-local path outside `agent-dev-env/data`, and
+  `REMOTE_DEV_AUTH_DATA_DIR=.. ./remote-dev.sh init` must refuse an ancestor of
+  the project. Do not point the real stack at `/tmp`.
 - **UID/GID:** `id -u` and `id -g` should be `1000`; otherwise `up` warns and
   the bind mounts must still be writable by UID 1000 inside the container.
 - **Image pins:** re-check with `docker buildx imagetools inspect` (or

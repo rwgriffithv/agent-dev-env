@@ -255,7 +255,9 @@ validate_data_dir() {
     allowed_root="$project/agent-dev-env/data"
 
     [[ "$resolved" != "/" ]] || fail "$name must not be the filesystem root."
-    [[ "$resolved" != "$project" ]] || fail "$name must not be the project root."
+    if [[ "$resolved" == "$project" || "$project" == "$resolved"/* ]]; then
+        fail "$name must not be the project root or one of its ancestors."
+    fi
     [[ "$resolved" != "$allowed_root" ]] ||
         fail "$name must be a subdirectory of agent-dev-env/data, not agent-dev-env/data itself."
     if [[ "$resolved" == "$project"/* && "$resolved" != "$allowed_root"/* ]]; then

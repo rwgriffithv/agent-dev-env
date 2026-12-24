@@ -127,18 +127,18 @@ consistency with the other env files. The remote-dev auth database defaults to
 `agent-dev-env/data/auth`, a project-local, gitignored root deconflicted from
 the primary app's `./data`; the script allows project-local paths only under
 `agent-dev-env/data/<subdir>` and still accepts a dedicated absolute path
-outside the project. The speech configuration database defaults to
-`agent-dev-env/data/speech` and holds configuration only — no audio,
-transcripts, or TTS output. The live-root shell can read both databases, but
-that is accepted: the remote-dev container shares the internal `backend`
-network with auth and speech, and `.env.remote-dev` already contains both
-management tokens while the auth data directory contains the generated signing
-keys, so a shell compromise can manage accounts or speech configuration through
-the APIs or forge tokens without reading the DB files. The placement is
-backup/reset hygiene, not a shell-compromise boundary. Primary `data/auth` is
-separate and untouched. The app process shares the shell's UID and mount, so
-the seed-job split keeps secrets out of its process environment, not out of its
-filesystem.
+outside the project (never an ancestor of the project or HOME). The speech
+configuration database defaults to `agent-dev-env/data/speech` and holds
+configuration only — no audio, transcripts, or TTS output. The live-root shell
+can read both databases, but that is accepted: the remote-dev container shares
+the internal `backend` network with auth and speech, and `.env.remote-dev`
+already contains both management tokens while the auth data directory contains
+the generated signing keys, so a shell compromise can manage accounts or speech
+configuration through the APIs or forge tokens without reading the DB files.
+The placement is backup/reset hygiene, not a shell-compromise boundary.
+Primary `data/auth` is separate and untouched. The app process shares the
+shell's UID and mount, so the seed-job split keeps secrets out of its process
+environment, not out of its filesystem.
 
 The previous default, `$HOME/.local/share/agent-dev-env/remote-dev/auth`, is
 retired and is not read. Delete the old directory deliberately after any
