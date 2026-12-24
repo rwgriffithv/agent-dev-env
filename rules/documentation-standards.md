@@ -3,21 +3,21 @@
 These rules define how documentation is written, scoped, verified, and maintained.
 
 Documentation is part of the system it describes. It must be accurate,
-scoped, verified, and non-redundant: one source of truth per fact, references
-instead of repetition, a description of the repository it belongs to, no
-contradictions with the implementation, and examples and links that are
-proven to work.
+scoped, verified, and non-redundant: a description of the repository it
+belongs to, no contradictions with the implementation, and examples and links
+that are proven to work.
 
 ---
 
 # 1. Single Source of Truth
 
-- Every fact has exactly one authoritative document.
-- Link to the source of truth instead of repeating it.
-- If a fact changes, only its source should need editing.
-- Code, schemas, and configuration are authoritative for the behavior they define; documentation explains them and points to them.
-- Keep sources nearby and unique: no overlapping documents maintain the same information.
-- When two documents disagree, reconcile them in the same change: at least one is wrong.
+Apply `source-of-truth-standards.md` to every documentation claim. In
+documentation:
+
+- Keep documentation sources nearby and unique: no overlapping documents maintain
+  the same information.
+- When two documents disagree, reconcile them in the same change: at least one is
+  wrong.
 - **Configuration tables:** the `.env*.example` files own variable names and
   their defaults; Compose files and Dockerfiles own build args and
   interpolation. READMEs and architecture docs link to those files instead of

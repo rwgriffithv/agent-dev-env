@@ -31,7 +31,9 @@ already exists.
 - **Rule routing:** start from `agent-dev-env/rules/rules.md`; load only the rules the
   routing policy selects for the task type and scope, including
   `agent-dev-env/rules/migration-standards.md` when the change touches schema, data,
-  configuration, or API shape. List the selected rules in the plan.
+  configuration, or API shape, and `source-of-truth-standards.md` when it defines or
+  changes facts, contracts, rules, skills, or documentation. List the selected rules in
+  the plan.
 - **Research:** use `explore-code` when existing patterns or boundaries matter. Use
   `web-research` only for external APIs, versions, or unknowns that change the design.
 - **Substrate:** the shared rule router and the `docs/tmp/` plan; name any shared tooling,
@@ -59,6 +61,9 @@ already exists.
   `Operator Approval Required`.
 - **Breaking changes:** record each breaking change and update current-shape consumers,
   tests, and documentation in the same change.
+- **Owning sources:** name the authoritative owner for each changed fact, contract,
+  configuration shape, schema, rule, or documentation claim, and update that owner;
+  other places link to it (`agent-dev-env/rules/source-of-truth-standards.md`).
 - **File map:** use relevant source paths; identify the owning repository or working tree
   for each path and likely logical concerns, but leave exact commit boundaries and commit
   count to `implement-change` as work evolves. Never assume a framework layout such as
@@ -91,6 +96,7 @@ already exists.
 **Validation and completion**
 - The blueprint contains every required section and lists the selected rules.
 - Migration policy is satisfied.
+- Source-of-truth requirements are satisfied.
 - At least two options were compared, or the reduced-flow criteria are met.
 - Every required approval item has a status and an operator answer, or is explicitly deferred.
 - The host-verification plan is present or marked not applicable.

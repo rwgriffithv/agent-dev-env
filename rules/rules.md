@@ -80,6 +80,9 @@ When working:
    - use `agent-dev-env/rules/` for infrastructure, general principles, and work on submodule files
    - use `rules/` for parent-project application work
    - when work spans parent and submodules, apply each set to the files it governs; neither overrides the other
+   - when work defines, changes, or repeats a fact, contract, schema,
+     configuration shape, rule, skill, or documentation claim, include
+     `source-of-truth-standards.md`
    - relax repository conventions (layout, docs, commits, tests) for temporary work; safety, secrets, and destructive-operation rules always apply
 
 4. Apply only the selected rules.
@@ -98,7 +101,7 @@ The shared rules directory contains:
 | `container-standards.md` | Container images and Compose: users, layers, privileges, filesystem, network exposure, Dockerfile vs. Compose responsibilities, healthchecks, dev-only agent state |
 | `css-standards.md` | Stylesheet ownership and scoping: component internals vs. parent slot hooks, semantic naming and state attributes, selector specificity, tokens, layout/media, lifecycle cleanup |
 | `database-standards.md` | Schema design, naming, current-shape changes, queries, SQLite pragmas, service initialization, backups |
-| `documentation-standards.md` | Documentation scope and accuracy: single source of truth, submodule ownership, consistency with implementation, Quick Start first |
+| `documentation-standards.md` | Documentation scope and accuracy: documentation ownership, submodule ownership, consistency with implementation, Quick Start first |
 | `env-standards.md` | Environment files: ownership split, naming, required/optional/generated/first-boot values, empty-is-unset, secrets, initialization |
 | `git-workflow.md` | Branch, atomic incremental local commit series, unpushed-history squash safety, operator push gate, ignore-pattern, and review conventions |
 | `go-standards.md` | Go backend services: stdlib-first, explicit error wrapping, context propagation, dependency injection, package design, concurrency and shutdown, table-driven tests |
@@ -109,6 +112,7 @@ The shared rules directory contains:
 | `scripting-standards.md` | Shell scripts: strict mode, ShellCheck, idempotency, safety guards |
 | `seeding-standards.md` | General service initialization: schema/settings self-init, initial content/accounts, idempotency, one-shot jobs, credentials, failure semantics, no migration logic in seeding, storage, testing |
 | `simplicity-standards.md` | Simplicity and lifecycle: match guarantees to teardown, best-effort operations, one owner per cleanup, dead code and compatibility shims, speculative machinery, defensive-check boundaries |
+| `source-of-truth-standards.md` | Cross-cutting ownership: one authoritative owner per fact, contract, rule, or document claim; references instead of restatements; generated-copy verification; conflict resolution; design, review, and audit enforcement |
 | `typescript-standards.md` | TypeScript web applications: strict compiler settings, runtime validation at boundaries, bounded external calls, discriminated unions, thin handlers with pure domain logic, testability |
 
 Project rules live in the project's own `rules/` directory; its `AGENTS.md` is the index.

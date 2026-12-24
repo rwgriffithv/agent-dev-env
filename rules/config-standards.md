@@ -13,7 +13,8 @@ that own each layer:
   Dockerfile/Compose split, and Compose forwarding.
 - `database-standards.md` §8 — schema and settings self-initialization.
 - `seeding-standards.md` — first-boot content, accounts, and seed execution.
-- `documentation-standards.md` §1 — single source of truth and configuration
+- `source-of-truth-standards.md` — ownership and reference discipline.
+- `documentation-standards.md` §1 — documentation sources and configuration
   tables.
 
 Service-specific rules and project documentation define their concrete keys and
@@ -161,8 +162,8 @@ owns lifecycle and shell-override behavior.
 
 # 8. Documentation
 
-- Follow `documentation-standards.md` §1 and, for env files,
-  `env-standards.md` §8.
+- Follow `source-of-truth-standards.md` and `documentation-standards.md` §1
+  and, for env files, `env-standards.md` §8.
 - Document the project-specific application: which service loads which file,
   the resolution order, and how to change a durable value.
 - When configuration changes, update the example, the consumer, the checker,

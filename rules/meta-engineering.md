@@ -232,6 +232,8 @@ same shape so rules stay skimmable and cross-referenceable:
   because every downstream project builds on them.
 * When a rule file is added, renamed, or gains a major section, update
   its line in `rules.md`.
+* Keep each principle in its owning rule or skill; other rules and skills
+  reference it instead of restating it (`source-of-truth-standards.md`).
 
 ---
 

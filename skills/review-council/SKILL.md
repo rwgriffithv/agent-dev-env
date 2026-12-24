@@ -29,7 +29,8 @@ re-review a plan whose structural decisions are settled.
 - **Rules:** start from `agent-dev-env/rules/rules.md`; load only the rules the routing policy
   selects for the blueprint's task type and scope, including
   `agent-dev-env/rules/migration-standards.md` when the blueprint touches schema, data,
-  configuration, or API shape.
+  configuration, or API shape, and `source-of-truth-standards.md` when it defines or
+  changes facts, contracts, rules, skills, or documentation.
 - **Substrate:** subagent dispatch with read-only reviews; the shared rule router.
 - **Models:** fill three critic roles with available models that meet the characteristics
   below. Default examples are suggestions, not requirements:
@@ -59,6 +60,9 @@ re-review a plan whose structural decisions are settled.
   `agent-dev-env/rules/migration-standards.md`; flag compatibility or migration machinery
   as overengineering and flag only undocumented breaking changes or incomplete current-shape
   updates.
+- **Ownership lens:** instruct critics to apply
+  `agent-dev-env/rules/source-of-truth-standards.md`; flag parallel definitions, copied
+  policy, stale references, and unverified generated copies as defects or overengineering.
 - **Persist on completion:** the orchestrator writes each critique verbatim, one at a time as
   that critic completes, to
   `docs/tmp/REVIEW-<plan-title>-<YYYYMMDDTHHMMSSZ>-<role>.md`. `<plan-title>` is the blueprint
@@ -80,6 +84,8 @@ re-review a plan whose structural decisions are settled.
   proposed mechanism.
 - Reject proposed migration, version-safety, compatibility, or old-backup-restore machinery
   per `agent-dev-env/rules/migration-standards.md`.
+- Reject proposed parallel definitions or duplicate owners; require references to the
+  owning source (`agent-dev-env/rules/source-of-truth-standards.md`).
 - Update the working blueprint with proposed decisions, rejected alternatives, and rationale.
 - Record every item needing operator direction in `Operator Approval Required` using
   `operator-approval.md`; leave required items `Pending`.
@@ -100,6 +106,7 @@ re-review a plan whose structural decisions are settled.
 - Each critic's review was persisted verbatim under `docs/tmp/` before synthesis.
 - The primary model's synthesis and the proposed decisions are recorded.
 - Migration policy is satisfied.
+- Source-of-truth requirements are satisfied.
 - The `Operator Approval Required` section lists every pending item with options,
   recommendation, impact, and status.
 - The operator's answers and approval are recorded, and the plan is marked approved.

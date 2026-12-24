@@ -32,7 +32,7 @@ Use when:
 - the information belongs to the project and should already be documented
 - continuing prior work
 
-Prefer the source of truth over a summary.
+Prefer the source of truth over a summary (`source-of-truth-standards.md`).
 
 ---
 

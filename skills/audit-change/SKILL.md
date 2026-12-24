@@ -29,7 +29,9 @@ structural decision.
 - **Entry:** begin directly from the `implement-change` handoff when no approval item is
   pending; a separate operator prompt is not needed to start the audit.
 - Read `agent-dev-env/rules/rules.md` and the project's `rules/`; load only the rules relevant
-  to the change and the area being audited.
+  to the change and the area being audited, including
+  `agent-dev-env/rules/source-of-truth-standards.md` when auditing facts, contracts, rules,
+  skills, or documentation.
 - Read the approved plan and implementation handoff when present; confirm the audit scope.
   For periodic or current-state audits without a plan, define and record the audit scope
   directly in the report.
@@ -72,8 +74,10 @@ structural decision.
 - **Migration and lifecycle:** apply `agent-dev-env/rules/migration-standards.md`. Do not
   report recorded intentional breaking changes as findings; verify current-shape consumers,
   docs, and tests are updated and report any forbidden lifecycle logic as a finding.
-- **Documentation:** one source of truth; no contradictions with behavior; stale paths,
-  names, and examples flagged.
+- **Source ownership and documentation:** apply
+  `agent-dev-env/rules/source-of-truth-standards.md`; flag parallel owners, copied policy,
+  stale references, unverified generated copies, contradictions with behavior, and stale
+  paths, names, or examples.
 - **Host verification:** host checks that need the target host or host-only tooling
   (Docker/Compose, Caddy, live SMTP/DNS, deployment, backup/restore) are the operator's
   responsibility and are run by the operator on the host, not by the agent in the
@@ -156,6 +160,7 @@ structural decision.
 - Every finding has a severity and a disposition.
 - Migration policy is satisfied; intentional breaking changes are not findings by
   themselves.
+- Source-of-truth requirements are satisfied.
 - High, Medium, and Low findings are resolved or explicitly accepted; the final fresh audit
   leaves only a few Nits.
 - Architectural findings are handed to `design-change`.
