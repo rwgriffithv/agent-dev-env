@@ -64,8 +64,10 @@ in `/tmp`, and do not use the repository tree as scratch space.
 - `docs/tmp/` lives in the workspace, so these documents persist across
   devcontainer launches and rebuilds. Projects gitignore it; treat it as local
   working material, not published documentation.
-- The skill that creates the document owns its exact filename and template. This table
-  delegates to the owner; follow the skill:
+- Every persisted working-document filename starts with the UTC timestamp
+  `YYYY-MM-DDTHHMMSSZ-` (for example `2026-12-25T013600Z-`). The creating skill owns
+  the artifact name after that prefix and its template. This table delegates to the
+  owner; follow the skill:
 
 | Artifact | Owner |
 |---|---|
@@ -78,7 +80,7 @@ in `/tmp`, and do not use the repository tree as scratch space.
 `review-council` owns its review record filenames and `implement-change` works from the
 existing plan; see their skills for how they record decisions and implementation status.
 Other persisted notes use `docs/tmp/` or another gitignored directory, preferring
-`docs/tmp/`.
+`docs/tmp/`, and follow the timestamp prefix above.
 
 - Permanent documentation (architecture, decisions, reference) does not belong
   in `docs/tmp/`. Follow `documentation-standards.md` and the project's own

@@ -11,8 +11,8 @@ description: Design a change and produce an operator-approved blueprint before i
   verification.
 - Apply `agent-dev-env/rules/migration-standards.md`: record breaking changes and never
   design around migration, backwards compatibility, or version safety.
-- Write the working blueprint in `docs/tmp/PLAN-<title>.md` with an `Operator Approval Required`
-  section.
+- Write the working blueprint in `docs/tmp/YYYY-MM-DDTHHMMSSZ-PLAN-<title>.md` with an
+  `Operator Approval Required` section.
 - Stop for operator approval; hand complex plans to `review-council`.
 
 ## When to use me
@@ -54,7 +54,8 @@ already exists.
   fails, use the full flow.
 
 ### Phase 3: Write the Blueprint
-- **Path:** `docs/tmp/PLAN-<title>.md`; this is working material, not published documentation.
+- **Path:** `docs/tmp/YYYY-MM-DDTHHMMSSZ-PLAN-<title>.md`; this is working material, not
+  published documentation.
 - **Required sections:** context; goals and non-goals; acceptance criteria; options;
   decision; file map; data, configuration, and API changes (mark breaking changes
   explicitly); risks; validation plan; rollback; host verification; rules applied;

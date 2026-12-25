@@ -132,9 +132,9 @@ structural decision.
   history findings and dispositions, and push order for the report.
 
 ### Phase 6: Report and Host Verification
-- Write `docs/tmp/YYYY-MM-DD-audit-report.md` with scope, plan reference when present, rules,
-  commands, loop count, findings with severity and disposition, recorded breaking changes
-  (or none), an `E2E` row with command,
+- Write `docs/tmp/YYYY-MM-DDTHHMMSSZ-audit-report.md` with scope, plan reference when present,
+  rules, commands, loop count, findings with severity and disposition, recorded breaking
+  changes (or none), an `E2E` row with command,
   result, and waiver reason, a CI coverage matrix for every affected repository and workflow
   job (trigger/path-filter check, local equivalent command and result, remote CI result,
   or `Operator` pending execution), the commit-history pass result (`Passed` or

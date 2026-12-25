@@ -54,8 +54,9 @@ Do not use to change application behavior or update unrelated tooling.
 
 ### Phase 4: Report
 - List updated packages and versions, checks run, commits created, and anything deferred.
-- Record durable notes in `docs/tmp/` or another gitignored directory, preferring `docs/tmp/`;
-  update the project's changelog only for release-facing changes.
+- Record durable notes using the timestamped working-document convention in
+  `agent-artifacts.md` §4 (prefer `docs/tmp/`); update the project's changelog only for
+  release-facing changes.
 - Do not push.
 
 **Validation and completion**

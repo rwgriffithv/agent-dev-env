@@ -47,7 +47,7 @@ analysis instead of a guessed fix.
 ### Phase 4: Fix and Post-Mortem
 - Apply the smallest fix that addresses the root cause; do not fold in unrelated cleanup.
 - Re-run the reproduction and the relevant project checks.
-- Write `docs/tmp/YYYY-MM-DD-<issue-summary>-post-mortem.md` with:
+- Write `docs/tmp/YYYY-MM-DDTHHMMSSZ-<issue-summary>-post-mortem.md` with:
   - Issue and impact.
   - Symptoms and environment.
   - Evidence and reproduction commands.

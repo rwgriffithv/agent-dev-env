@@ -42,8 +42,8 @@ of a critical flow such as login or checkout.
 ### Phase 4: Cleanup and Report
 - Close the browser context and leave the dev server in a clean state.
 - Report the scenario, steps, assertions, result, and evidence.
-- Record durable selector or flakiness findings in `docs/tmp/` or another gitignored
-  directory, preferring `docs/tmp/`.
+- Record durable selector or flakiness findings using the timestamped working-document
+  convention in `agent-artifacts.md` §4 (prefer `docs/tmp/`).
 
 **Validation and completion**
 - The scenario names the route, steps, and expected results.

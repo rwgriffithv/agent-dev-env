@@ -36,12 +36,12 @@ that are not present in the local codebase.
 - **Conflict:** when external guidance conflicts with local standards, state the conflict and
   the trade-off instead of silently choosing one.
 - **Persistence:** if the result must survive the session, write a research note at
-  `docs/tmp/YYYY-MM-DD-<topic>-research.md` with the question, sources, findings, conflicts,
-  and remaining uncertainty; otherwise keep it in the response.
+  `docs/tmp/YYYY-MM-DDTHHMMSSZ-<topic>-research.md` with the question, sources, findings,
+  conflicts, and remaining uncertainty; otherwise keep it in the response.
 
 **Validation and completion**
 - Each material claim cites a source with URL and version or date.
 - Conflicts with local rules are explicit.
 - The answer states what is still uncertain.
-- Any persisted note uses `docs/tmp/YYYY-MM-DD-<topic>-research.md` and does not live in a
-  rule or skill.
+- Any persisted note uses `docs/tmp/YYYY-MM-DDTHHMMSSZ-<topic>-research.md` and does not live
+  in a rule or skill.

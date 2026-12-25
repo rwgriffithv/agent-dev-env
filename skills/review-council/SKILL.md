@@ -4,7 +4,8 @@ description: Run multi-model adversarial blueprint critiques and adjudicate trad
 ---
 
 ## What I do
-- Review an existing working blueprint (`docs/tmp/PLAN-<title>.md`) before implementation.
+- Review an existing working blueprint (`docs/tmp/YYYY-MM-DDTHHMMSSZ-PLAN-<title>.md`) before
+  implementation.
 - Dispatch parallel, read-only critiques from three models with distinct adversarial lenses.
 - Persist each critic's review under the parent project's `docs/tmp/` so reviews survive
   devcontainer restarts and rebuilds.
@@ -65,11 +66,12 @@ re-review a plan whose structural decisions are settled.
   policy, stale references, and unverified generated copies as defects or overengineering.
 - **Persist on completion:** the orchestrator writes each critique verbatim, one at a time as
   that critic completes, to
-  `docs/tmp/REVIEW-<plan-title>-<YYYYMMDDTHHMMSSZ>-<role>.md`. `<plan-title>` is the blueprint
-  filename without `PLAN-` and `.md`, sanitized to `[a-z0-9-]`; the roles are `architecture`,
-  `edge-cases`, and `systemic`. Each file records the plan path, critic model, UTC date,
-  lens, and the returned text. Create `docs/tmp` if needed. Critics stay read-only; never
-  give them the write.
+  `docs/tmp/YYYY-MM-DDTHHMMSSZ-REVIEW-<plan-title>-<role>.md`. `<plan-title>` is the
+  blueprint title after the leading timestamp and `PLAN-` and before `.md`, sanitized to
+  `[a-z0-9-]`; the roles are `architecture`, `edge-cases`, and `systemic`. Each file uses
+  the completion time for its leading UTC timestamp and records the plan path, critic
+  model, UTC date, lens, and the returned text. Create `docs/tmp` if needed. Critics stay
+  read-only; never give them the write.
 
 ### Phase 3: Conflict Extraction
 - Group findings into Convergent Defects (flagged by multiple critics) and Contested

@@ -374,7 +374,7 @@ Agent artifacts follow `rules/agent-artifacts.md`:
 
 - **Session state and context** — the workspace `.opencode-state/` mount, managed by OpenCode; survives rebuilds.
 - **Disposable scratch** — `/tmp/opencode/`; container-local and discarded on rebuild.
-- **Working documents** — the project's `docs/tmp/`, named by the skill that creates them; survives rebuilds and is gitignored.
+- **Working documents** — the project's `docs/tmp/`, with UTC timestamp-prefixed names owned by the creating skill; survives rebuilds and is gitignored.
 
 ---
 
