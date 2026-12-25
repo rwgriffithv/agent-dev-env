@@ -105,6 +105,7 @@ The shared rules directory contains:
 | `env-standards.md` | Environment files: ownership split, naming, required/optional/generated/first-boot values, empty-is-unset, shell overrides, secrets, initialization |
 | `git-workflow.md` | Branch, atomic incremental local commit series, unpushed-history squash safety, operator push gate, ignore-pattern, and review conventions |
 | `go-standards.md` | Go backend services: stdlib-first, explicit error wrapping, context propagation, dependency injection, package design, concurrency and shutdown, table-driven tests |
+| `logging-standards.md` | Service logging: structured stdout output, generic `LOG_LEVEL`, access-log silence, stable fields, privacy, and logging tests |
 | `mcp-etiquette.md` | Using MCP tools and external tool servers |
 | `meta-engineering.md` | Maintaining the toolkit: rule-system architecture and rule-file format; Skills requirements and `SKILL.md` template; change lifecycle, operator approval, and model roles; OpenCode integration, bootstrap safety, and verification |
 | `migration-standards.md` | Migration policy: principled breaking changes; no lifecycle migration or compatibility logic; current-shape backups |

@@ -19,6 +19,7 @@ those belong in TypeScript web applications (see `typescript-standards.md`).
 - Prefer the standard library (`net/http`, `encoding/json`, `context`,
   `log/slog`, `sync`) before adding third-party packages. Add a dependency
   only when it provides clear, proven value.
+- Service logging uses the shared contract in `logging-standards.md`.
 - Handle every returned error. Wrap it with context using
   `fmt.Errorf("...: %w", err)`. Never ignore an error without an explicit,
   documented reason.
