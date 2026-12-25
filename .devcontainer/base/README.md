@@ -68,7 +68,7 @@ Only the data directory may be shared with another container. Sessions live in t
 - OpenCode configuration (`~/.config/opencode`) is intentionally not persisted: `configure.sh` owns it and regenerates it from the toolkit defaults.
 - The image pre-creates both XDG parents and owns them as `developer`, so a missing mount never leaves root-owned directories behind.
 - `configure.sh` verifies that the data directory is the workspace bind mount and, in the local devcontainer, that the runtime state directory is too. It also compares the running `node --version` with `web-deploy-env/Dockerfile.ts-base` and fails on a mismatch. The local devcontainer fails hard if a mount is missing or the runtime differs: continuing would silently write sessions to the container layer or run the wrong runtime. The remote-dev entrypoint runs the data-mount and Node-runtime checks before configuration and refuses to start if either fails; only the data mount is checked there because its runtime state is deliberately per-container.
-- `configure.sh` fails when the data directory does not resolve to the workspace bind mount, so session state is never silently written to the container layer. Rebuild the container with the current configuration when the mount is missing.
+- When `configure.sh` reports a missing mount, rebuild the container with the current configuration; sessions written to the container layer before that rebuild are not carried over.
 
 ### Scratch directory
 
