@@ -11,7 +11,7 @@ location from the artifact's lifetime, not its size or kind.
 |---|---|---|---|
 | Session state, history, and context | `.opencode-state/` in the workspace | OpenCode | yes |
 | Disposable scratch and temp scripts | `/tmp/opencode/` | agent | no |
-| Plans, audits, post-mortems, research notes | `docs/tmp/` in the workspace | agent | yes |
+| Plans, audits, dependency reports, post-mortems, research notes | `docs/tmp/` in the workspace | agent | yes |
 
 Never substitute one tier for another. In particular, do not keep durable work
 in `/tmp`, and do not use the repository tree as scratch space.
@@ -76,6 +76,7 @@ in `/tmp`, and do not use the repository tree as scratch space.
 | Post-mortem | [`diagnose-failure`](../skills/diagnose-failure/SKILL.md) |
 | Research note | [`web-research`](../skills/web-research/SKILL.md) |
 | Review record | [`review-council`](../skills/review-council/SKILL.md) |
+| Dependency audit and update report | [`update-dependencies`](../skills/update-dependencies/SKILL.md) |
 
 `review-council` owns its review record filenames and `implement-change` works from the
 existing plan; see their skills for how they record decisions and implementation status.

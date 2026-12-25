@@ -408,6 +408,29 @@ Projects automatically retain their own `rules/`, `AGENTS.md`, and application c
 
 ---
 
+# Dependency and Version Ownership
+
+The shared audit and update workflow is owned by
+[`skills/update-dependencies/SKILL.md`](skills/update-dependencies/SKILL.md).
+This map lists `agent-dev-env`-owned pin locations and checks; the owning files hold
+the version values. The devcontainer build is the source of truth for the tools it
+installs, and CI mirrors those pins. The devcontainer is intentionally Dockerless:
+image builds, bootstraps, deployments, and host checks run on the host.
+
+| Pin class | Authoritative owner(s) | Mirrors / references | Agent audit / operator verification |
+|---|---|---|---|
+| OpenCode CLI | `.devcontainer/base/Dockerfile` (`OPENCODE_VERSION`) | This README's tooling notes | Verify configuration compatibility in the rebuilt devcontainer; host rebuild with `./agent-dev-env/scripts/bootstrap.sh --force` from the parent project, then rebuild the devcontainer (operator). |
+| Go editor/agent tools (`gopls`, `staticcheck`, `golangci-lint`, `govulncheck`, `dlv`, `air`) | `.devcontainer/base/Dockerfile` | Staticcheck installs in `web-deploy-env/.github/workflows/ci.yml` (must match devcontainer) | Run Go checks and verify `go version`/tool paths in a login shell; host rebuild and devcontainer rebuild are operator-run. |
+| MCP servers | `.devcontainer/base/opencode.json` | This README's MCP note | Validate the OpenCode configuration in the rebuilt devcontainer; host rebuild is operator-run. |
+| Remote-dev Go toolchain | `remote-dev/go.mod`; `remote-dev/Dockerfile` (`GO_VERSION`, `GO_IMAGE`) | `web-deploy-env` Go toolchain pins (see web-deploy map); remote-dev README references | Run `go test -race ./...`, `go build ./...`, `go vet ./...`, JavaScript tests, and E2E in the devcontainer; image build/rebuild is operator-run. |
+| Remote-dev Go module dependencies | `remote-dev/go.mod`, `remote-dev/go.sum` | — | Audit with `go list -m -u all`/`govulncheck ./...` where available; run the Go checks above. |
+| Remote-dev E2E npm dependencies | `remote-dev/e2e/package.json`, `remote-dev/e2e/package-lock.json` | — | Run `npm ci`, browser install, and `npm test` in `remote-dev/e2e` in the devcontainer. |
+| Agent/remote-dev container images | `.devcontainer/base/Dockerfile`; `remote-dev/Dockerfile` | `remote-dev/docker-compose.yml` mirrors the primary `caddy`/`cloudflare/cloudflared` pins in `web-deploy-env/templates/docker-compose.yml`; inherited Node/Go bases come from `web-deploy-env/Dockerfile.ts-base` and `Dockerfile.dev-base` (see web-deploy map); remote-dev README docs | Host build/rebuild and remote-dev checks follow the toolkit and remote-dev READMEs (operator); never run Docker from the devcontainer. |
+| Agent CI mirrors and actions | `.github/workflows/ci.yml` (Node mirror and `ludeeus/action-shellcheck` pin) | Parent `.nvmrc` owns the consuming project's Node pin; devcontainer owns its tool pins | Run the workflow's local equivalents in the devcontainer; remote CI runs after operator push. |
+| Unpinned system packages (ShellCheck, Chrome, libraries) | `.devcontainer/base/Dockerfile` apt installs and inherited `web-deploy-dev-base` | — | Report as base-image refresh items only; ShellCheck follows the Debian package. Operator rebuilds images with `bootstrap.sh --force`. |
+
+---
+
 # Design Philosophy
 
 `agent-dev-env` separates **agent infrastructure** from **application development**.
