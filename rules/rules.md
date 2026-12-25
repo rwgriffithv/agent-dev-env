@@ -110,6 +110,7 @@ The shared rules directory contains:
 | `meta-engineering.md` | Maintaining the toolkit: rule-system architecture and rule-file format; Skills requirements and `SKILL.md` template; change lifecycle, operator approval, and model roles; OpenCode integration, bootstrap safety, and verification |
 | `migration-standards.md` | Migration policy: principled breaking changes; no lifecycle migration or compatibility logic; current-shape backups |
 | `operator-approval.md` | Operator approval gates: stop conditions, question format, approval records, and statuses for design, review, implementation, and audit |
+| `resource-protection-standards.md` | Server-owned rate limiting and capacity protection: authority, key selection, bounded state, HTTP/WebSocket response contracts, ownership, and verification |
 | `scripting-standards.md` | Shell scripts: strict mode, ShellCheck, idempotency, safety guards, consumer-config pass-through |
 | `seeding-standards.md` | General service initialization: schema/settings self-init, initial content/accounts, idempotency, one-shot jobs, credentials, failure semantics, no migration logic in seeding, storage, testing |
 | `simplicity-standards.md` | Simplicity and lifecycle: match guarantees to teardown, best-effort operations, one owner per cleanup, dead code and compatibility shims, speculative machinery, defensive-check boundaries |
