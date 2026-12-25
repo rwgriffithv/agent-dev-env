@@ -130,6 +130,7 @@ services:
       - AUTH_ISSUER=https://${REMOTE_DEV_DOMAIN:-}
       - AUTH_KEY_DIR=/app/data/auth/keys
       - AUTH_API_TOKEN=${REMOTE_DEV_AUTH_API_TOKEN:-}
+      - LOG_LEVEL=${REMOTE_DEV_LOG_LEVEL:-info}
     volumes:
       # Project-local under agent-dev-env/data, deconflicted from the primary
       # app's ./data. Own SQLite DB; never joined to a non-internal network.
@@ -177,7 +178,7 @@ services:
       - SPEECH_API_TOKEN=${REMOTE_DEV_SPEECH_API_TOKEN:-}
       - SPEECH_DATA_DIR=/app/data/speech
       - SPEECH_DB_PATH=/app/data/speech/db/speech.db
-      - SPEECH_LOG_LEVEL=${REMOTE_DEV_LOG_LEVEL:-info}
+      - LOG_LEVEL=${REMOTE_DEV_LOG_LEVEL:-info}
     volumes:
       - ${REMOTE_DEV_SPEECH_DATA_DIR:?REMOTE_DEV_SPEECH_DATA_DIR is required}:/app/data/speech
     networks:
