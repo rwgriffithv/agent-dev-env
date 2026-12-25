@@ -95,7 +95,8 @@ The base dev container is responsible for providing the shared runtime used by e
   development base, available in login and non-login shells
 * ShellCheck for static analysis of shell scripts
 * Google Chrome (stable) for the Playwright MCP
-* Playwright browser sync from each project's `@playwright/test` (run by `configure.sh`)
+* Playwright Chromium installed from each project's local Playwright CLI when
+  dependencies are present (`configure.sh`); project wrappers may manage their own cache
 * connectivity to a locally running Ollama instance (models are user-supplied; none are bundled)
 * shared MCP server configuration
 * the default OpenCode runtime configuration

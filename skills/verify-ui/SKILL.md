@@ -4,7 +4,8 @@ description: Verify UI behavior and interactions with explicit post-action asser
 ---
 
 ## What I do
-- Verify a UI scenario end to end: navigation, interaction, and post-action state.
+- Verify a UI scenario end to end against the project's local deployment or isolated E2E
+  stack: navigation, interaction, and post-action state.
 - Prefer stable, accessible selectors and assert observable results.
 - Capture evidence for each assertion and clean up the browser session.
 - Prevent action hallucination: an interaction without a verified result is a failure.
@@ -21,15 +22,19 @@ of a critical flow such as login or checkout.
 - **Substrate:** Playwright is the default shared adapter. Follow project rules when the
   project uses another runner.
 - **Environment:** confirm the app and its dependencies are running; use the project's
-  documented start command.
+  documented local deployment or isolated E2E command. Local process stacks run inside the
+  devcontainer without Docker; do not require a host deployment or host Docker daemon for
+  browser verification. Ensure the project's Playwright browser is installed using its
+  documented command when needed.
 - **Rules:** route through `agent-dev-env/rules/rules.md`; load rules that govern the UI and
   the test layer.
 
 ### Phase 2: Locate and Interact
 - **Selector order:** `getByTestId`, then `getByRole`, then `getByLabel`, then `getByText`.
-- Use the project's real test or CLI invocation; do not invent a tool-call syntax. For the
-  shared Playwright adapter, an example is `npx playwright test <spec>`; use the project's
-  actual command.
+- Use the project's real test or CLI invocation; do not invent a tool-call syntax. Prefer
+  the project's isolated E2E wrapper when it owns stack setup, environment, or browser
+  cache; do not bypass it with a bare Playwright command. A direct `npx playwright test
+  <spec>` example applies only when the project documents it as its actual command.
 - Perform one interaction at a time and assert the post-action state immediately.
 
 ### Phase 3: Assert and Verify
@@ -50,3 +55,5 @@ of a critical flow such as login or checkout.
 - Every interaction has a post-action assertion.
 - The result is pass or fail with evidence.
 - The browser context is closed and no stray process remains.
+- The project's local deployment or isolated E2E command ran in the devcontainer without
+  relying on host-only Docker.

@@ -128,7 +128,7 @@ The setup and bootstrap processes are idempotent.
 - MCP server versions are pinned in `.devcontainer/base/opencode.json`; update pins intentionally.
 - The devcontainer image includes `shellcheck`. Validate shell scripts with `shellcheck -x` locally; CI runs plain `shellcheck` on every script (no `-x`, because CI checkouts have no operator `.env` to follow), so scripts must pass both invocations - see `rules/scripting-standards.md` §10.
 - The Go toolchain and native build dependencies (C compiler, `pkg-config`, libvips and Opus headers, `ffmpeg`) come from the `web-deploy-env` development base. This image adds editor/agent-facing Go tooling (`gopls`, `staticcheck`, `golangci-lint`, `govulncheck`, `delve`, `air`) alongside Node.js. Go is for backend services; the web app stays TypeScript. The development base installs `/etc/profile.d/go.sh` so login shells (tmux, VS Code terminals) keep the Go paths after Debian `/etc/profile` resets `PATH`; `configure.sh` reports the detected Go toolset in its summary.
-- The image installs Google Chrome (for the Playwright MCP). It intentionally ships no Playwright Chromium: `configure.sh` installs the browser from the project's local `@playwright/test`, so browsers always match the project version after dependency bumps.
+- The image installs Google Chrome (for the Playwright MCP). It intentionally ships no Playwright Chromium: during container creation, `configure.sh` installs Chromium from the project's local Playwright CLI when dependencies are already present, so the browser matches the installed Playwright version. Project E2E wrappers may manage their own browser cache; after dependency changes, rerun the project's browser install command or rebuild the container.
 - The devcontainer intentionally does **not** mount `/var/run/docker.sock`; host setup/deploy/backup run on the host (the scripts refuse to run inside a container).
 - Dev Containers CLI >= 0.92.0 is recommended; older versions print a benign `InvalidDefaultArgInFrom` warning while building their own `updateUID.Dockerfile`.
 
@@ -358,7 +358,9 @@ For a typical project:
 3. Run each submodule's setup-host and bootstrap scripts (host machine only).
 4. Open the project in VS Code.
 5. Reopen in the Dev Container.
-6. Launch OpenCode.
+6. Install the project's dependencies in the container with its lockfile command, then
+   use the project's local deployment and E2E commands for feature testing.
+7. Launch OpenCode.
 
 > Steps 3-5 are intentionally separate: setup/bootstrap prepare the host, the
 > devcontainer provides the isolated runtime. The scripts include a safety guard
