@@ -8,6 +8,6 @@
     "e2e:install": "node scripts/ensure-playwright.mjs"
   },
   "devDependencies": {
-    "@playwright/test": "1.66.0"
+    "@playwright/test": "1.66.1"
   }
 }
