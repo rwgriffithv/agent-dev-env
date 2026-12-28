@@ -69,12 +69,12 @@ RUN npm install -g "@opencode/cli@${OPENCODE_VERSION}" \
 # One `go install` per tool: a combined invocation fails when two requested
 # tools resolve the same module to different versions (gopls embeds
 # honnef.co/go/tools, so `staticcheck@v0.8.2` conflicts with it).
-RUN GOBIN=/usr/local/bin go install golang.org/x/tools/gopls@v0.24.0 \
+RUN GOBIN=/usr/local/bin go install golang.org/x/tools/gopls@v0.25.0 \
     && GOBIN=/usr/local/bin go install honnef.co/go/tools/cmd/staticcheck@v0.8.2 \
-    && GOBIN=/usr/local/bin go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 \
-    && GOBIN=/usr/local/bin go install golang.org/x/vuln/cmd/govulncheck@v1.10.0 \
-    && GOBIN=/usr/local/bin go install github.com/go-delve/delve/cmd/dlv@v1.27.2 \
-    && GOBIN=/usr/local/bin go install github.com/air-verse/air@v1.67.4 \
+    && GOBIN=/usr/local/bin go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0 \
+    && GOBIN=/usr/local/bin go install golang.org/x/vuln/cmd/govulncheck@v1.11.0 \
+    && GOBIN=/usr/local/bin go install github.com/go-delve/delve/cmd/dlv@v1.28.0 \
+    && GOBIN=/usr/local/bin go install github.com/air-verse/air@v1.68.0 \
     && go version \
     && rm -rf "$(go env GOCACHE)" "$(go env GOMODCACHE)" \
     && chown -R developer:developer "$(go env GOPATH)"
