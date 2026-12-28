@@ -52,7 +52,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           # Keep in step with the consuming project's .nvmrc.
-          node-version: 26.15.0
+          node-version: 26.15.1
       - name: Format
         run: test -z "$(gofmt -l .)"
       - name: Vet
