@@ -9,6 +9,9 @@ description: Audit and update code, toolchain, tool, and image pins with verific
 - Report external data artifacts such as model archives or datasets as potential
   updates only; never modify them.
 - Write a timestamped dependency report for every run, including audit-only runs.
+- Explicitly ask the operator for approval of protected pin candidates using the
+  `Operator Approval Required` table, or direct them to review those items in the report
+  when updates are held.
 - Apply approved updates one logical dependency group at a time with verification and
   targeted rollback.
 - Create local atomic commits per repository and one combined parent submodule-gitlink
@@ -75,8 +78,12 @@ data artifacts; those require a separate `design-change`.
 - **Approval:** apply `operator-approval.md` before editing any runtime or toolchain
   pin, dev/agent/CI tool or action pin, container base image, deployment or
   infrastructure image, major or breaking package update, dependency swap, or lockfile
-  policy change. Package patch/minor updates may proceed only when non-breaking and
-  within existing project policy.
+  policy change. For each protected candidate, record an `Operator Approval Required`
+  item with stable ID, decision, options/recommendation, impact, `Pending` status, and a
+  blank operator answer, then **explicitly ask the operator to approve, reject, or defer
+  it before editing it**. Do not rely only on a final report mention or assume a pending
+  item is rejected or approved. Package patch/minor updates may proceed only when
+  non-breaking and within existing project policy.
 - **Grouping:** handle one logical dependency group at a time — one dependency/version
   set plus all coupled owners, mirrors, docs, and tests across repositories. Related
   cross-ecosystem pins move together and the commit body explains the coupling.
@@ -115,12 +122,17 @@ data artifacts; those require a separate `design-change`.
 - Always write `docs/tmp/YYYY-MM-DDTHHMMSSZ-dependencies-report.md` (owned by this
   skill; registered in `agent-artifacts.md` §4), even when no update is applied.
 - Include the scope and classes; an audit table with current pin → candidate →
-  decision/reason → approval/commit; approval answers and breaking changes; external
-  data artifact candidates marked `separate design-change required` and never changed;
-  unpinned system-package refresh notes; checks run verbatim with results; the
-  operator host-verification package (prerequisites, commands, expected results,
-  rollback) marked `Operator` pending; local commit series with workflow bases, the
-  combined parent gitlink commit, push order, deferred updates, and "not pushed".
+  decision/reason → approval/commit; an `Operator Approval Required` table covering
+  every protected candidate with options/recommendation, impact, status, and operator
+  answer; approval answers and breaking changes; external data artifact candidates
+  marked `separate design-change required` and never changed; unpinned system-package
+  refresh notes; checks run verbatim with results; the operator host-verification
+  package (prerequisites, commands, expected results, rollback) marked `Operator`
+  pending; local commit series with workflow bases, the combined parent gitlink commit,
+  push order, deferred updates, and "not pushed".
+- In the handoff message, explicitly ask the operator to review the report and answer
+  every `Pending` item in `Operator Approval Required`. Never describe a pending item
+  as approved or applied.
 - Update a project changelog only for release-facing changes when project docs
   require it.
 - Stop after the report and handoff. The operator runs host verification and owns the
@@ -132,8 +144,11 @@ data artifacts; those require a separate `design-change`.
   the dependency report exists with all required sections.
 - External data artifacts are reported only and remain unchanged; any actual update
   points to a separate `design-change`.
-- Required approvals were recorded before edits; unrelated work and pre-existing files
-  were preserved.
+- Required approvals were explicitly requested and recorded before edits; no pending or
+  rejected protected item was edited; unrelated work and pre-existing files were
+  preserved.
+- The handoff explicitly directs the operator to review and answer every pending item
+  in `Operator Approval Required`.
 - All owners, mirrors, docs, and required tests were updated together; the development
   environment remains the source of truth and CI mirrors it.
 - Every update group passed all available agent checks or was rolled back;
