@@ -34,7 +34,7 @@ networks:
 
 services:
   tunnel:
-    image: cloudflare/cloudflared:2026.12.0
+    image: cloudflare/cloudflared:2026.12.2
     command: tunnel --no-autoupdate run
     restart: unless-stopped
     logging: *default-logging
