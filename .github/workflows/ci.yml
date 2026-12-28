@@ -63,8 +63,12 @@ jobs:
         run: |
           node --check internal/web/static/app.js
           node --check internal/web/static/mobile.js
+          node --check internal/web/static/clipboard.js
           node --check internal/web/static/voice.js
           node --check internal/web/static/voice-text.js
+          node --check internal/web/static/voice-core.js
+          node --check internal/web/static/opencode-voice-logic.js
+          node --check internal/web/static/opencode-voice.js
           node --check internal/web/static/client-logic.js
       - name: JavaScript tests
         run: node --test internal/web/testdata/*.test.js

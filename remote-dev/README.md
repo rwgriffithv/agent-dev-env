@@ -289,7 +289,8 @@ Services: `tunnel`, `caddy`, `auth`, `speech`, `remote-dev`, plus a one-shot
 APIs), and `backend` (internal; auth and speech only, reached by Caddy, the
 app's BFF for auth, and the seed). There are no host ports. The speech service
 has a 2 GB memory / 2 CPU profile matching the accepted G2 deployment; its
-models are baked into the image and its volume holds configuration only.
+models are baked into the image and its volume holds configuration and schema
+initialization metadata only.
 
 The browser mints its short-lived speech capabilities through
 `POST /api/speech/capability` (session cookie, same-origin `Origin`, CSRF).
@@ -803,8 +804,9 @@ contract, and buffer lifetimes.
   shell-compromise boundary. The primary `data/auth` is separate and untouched.
 - The app environment contains no password, management token, signing key, or
   tunnel token. It receives only the domain, username, auth client ID, auth
-  URL, speech URL and interrupt phrase profile, and terminal settings. The
-  mounted env file still exposes those secrets to the app process.
+  URL, speech URL and interrupt phrase profile, log level, and terminal
+  settings. The mounted env file still exposes those secrets to the app
+  process.
 - The tunnel token is in `.env.remote-dev` and `cloudflared`; the password is in
   `.env.remote-dev` and the one-shot `seed`; the auth management token is in
   `.env.remote-dev`, `auth`, and `seed`; the speech management token is in
@@ -867,7 +869,8 @@ contains password hashes and session rows; it is project-local under
 disposable because the seed reconciles the account from
 `REMOTE_DEV_USERNAME` and `REMOTE_DEV_PASSWORD`. It is not part of
 `backup.sh`. The speech data directory (`agent-dev-env/data/speech`, also
-gitignored) holds only settings and phrase profiles; deleting it while the
+gitignored) holds settings, phrase profiles, and single-row schema metadata
+recording initialization and the one-time seed gate; deleting it while the
 stack is down resets them to first-boot defaults on the next `up`. It stores
 no audio, transcripts, or TTS output.
 

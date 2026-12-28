@@ -627,11 +627,7 @@ func (c *scrollController) close() {
 	ctx, cancel := context.WithTimeout(context.Background(), closeCancelBudget)
 	defer cancel()
 	if c.possibleCopyMode || c.pane.InMode {
-		paneID := c.cachePaneID
-		if paneID == "" {
-			paneID = ""
-		}
-		if err := c.server.Terminal.CancelCopyMode(ctx, paneID); err != nil {
+		if err := c.server.Terminal.CancelCopyMode(ctx, c.cachePaneID); err != nil {
 			c.logger.Debug("close copy-mode cancel failed", "err", err)
 		}
 	}

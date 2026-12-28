@@ -129,7 +129,8 @@ consistency with the other env files. The auth database defaults to the project-
 `agent-dev-env/data/<subdir>` and still accepts a dedicated absolute path
 outside the project (never an ancestor of the project or HOME). The speech
 configuration database defaults to `agent-dev-env/data/speech` and holds
-configuration only — no audio, transcripts, or TTS output. The live-root shell
+configuration and schema initialization metadata only — no audio,
+transcripts, or TTS output. The live-root shell
 can read both databases, but that is accepted: the remote-dev container shares
 the internal `backend` network with auth and speech, and `.env.remote-dev`
 already contains both management tokens while the auth data directory contains

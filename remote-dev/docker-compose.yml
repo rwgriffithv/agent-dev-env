@@ -157,8 +157,8 @@ services:
   # recognition, synthesis, and client-asset routes; management stays
   # backend-only, and the seed reads the management contract. Models are baked
   # into the image, so the service never downloads at runtime. The volume holds
-  # configuration and phrase profiles only; no audio, transcripts, or TTS
-  # output is persisted.
+  # configuration, phrase profiles, and schema initialization metadata only; no
+  # audio, transcripts, or TTS output is persisted.
   speech:
     build:
       context: ./web-deploy-env
