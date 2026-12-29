@@ -99,7 +99,7 @@ The shared rules directory contains:
 | `client-ip-standards.md` | Real client IP behind proxies/tunnels: private-peer trust, CF-Connecting-IP at the edge (never X-Forwarded-For), X-Client-IP only for backend-only services, validation |
 | `config-standards.md` | Configuration layering, format selection, precedence, secrets, first-boot seeds, validation ownership, contract checks |
 | `container-standards.md` | Container images and Compose: users, layers, privileges, filesystem, network exposure, Dockerfile vs. Compose responsibilities, Compose interpolation guards, healthchecks, dev-only agent state |
-| `css-standards.md` | Stylesheet ownership and scoping: component internals vs. parent slot hooks, semantic naming and state attributes, selector specificity, tokens, layout/media, lifecycle cleanup |
+| `css-standards.md` | Frontend visual standards: visual hierarchy and shared primitives, form/control layout and states, stylesheet ownership and slot hooks, naming, specificity, tokens, responsive layout/media, rendered verification |
 | `database-standards.md` | Schema design, naming, current-shape changes, queries, SQLite pragmas, service initialization, backups |
 | `documentation-standards.md` | Documentation scope and accuracy: documentation ownership, submodule ownership, consistency with implementation, Quick Start first |
 | `env-standards.md` | Environment files: ownership split, naming, required/optional/generated/first-boot values, empty-is-unset, shell overrides, secrets, initialization |
@@ -115,7 +115,7 @@ The shared rules directory contains:
 | `seeding-standards.md` | General service initialization: schema/settings self-init, initial content/accounts, idempotency, one-shot jobs, credentials, failure semantics, no migration logic in seeding, storage, testing |
 | `simplicity-standards.md` | Simplicity and lifecycle: match guarantees to teardown, best-effort operations, one owner per cleanup, dead code and compatibility shims, speculative machinery, defensive-check boundaries |
 | `source-of-truth-standards.md` | Cross-cutting ownership: one authoritative owner per fact, contract, rule, or document claim; references instead of restatements; generated-copy verification; conflict resolution; design, review, and audit enforcement |
-| `typescript-standards.md` | TypeScript web applications: strict compiler settings, runtime validation at boundaries, bounded external calls, discriminated unions, thin handlers with pure domain logic, testability |
-| `vue-standards.md` | Vue 3 SPAs (Vite, Pinia, Vue Router): SFC structure, explicit imports, feature/API/store boundaries, Pinia setup stores, router guard patterns, async lifecycle cleanup, accessibility and CSS references |
+| `typescript-standards.md` | TypeScript web applications: strict types, runtime boundary validation and mapping, explicit UI state and form contracts, code structure/readability, bounded external calls, unit/boundary testability |
+| `vue-standards.md` | Vue 3 SPAs (Vite, Pinia, Vue Router): SFC structure, view/form composition and UI state rendering, feature/API/store boundaries, Pinia setup stores, router guards, accessibility, async lifecycle, component/E2E testing |
 
 Project rules live in the project's own `rules/` directory; its `AGENTS.md` is the index.

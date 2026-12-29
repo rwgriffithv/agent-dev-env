@@ -1,8 +1,14 @@
 # Vue Standards
 
 Baseline rules for Vue 3 single-page applications built with Vite, Vue Router,
-and Pinia: component structure, feature boundaries, state, routing, and
-accessibility.
+and Pinia: component structure, view composition, forms and UI states, feature
+boundaries, routing, and accessibility.
+
+These rules own Vue component and view behavior. Visual design, layout, and
+styling details are owned by `css-standards.md`; type contracts, validation, and
+code structure are owned by `typescript-standards.md`. A view is not complete
+until it is readable, semantically structured, responsive, and explicit in
+every UI state.
 
 These rules apply alongside `typescript-standards.md` and `css-standards.md`.
 Vite build configuration, route policy, and framework version pins are
@@ -23,12 +29,50 @@ project-owned.
 - Keep components focused on presentation and interaction. Data fetching and
   transport concerns belong in a feature API module; domain rules stay in pure
   helpers or the server tier.
-- Give interactive controls semantic markup, labels, keyboard access, visible
-  focus, and appropriate ARIA state; honor reduced-motion preferences.
+- Keep templates shallow and readable. Extract repeated markup, complex
+  conditionals, or form/state handling into child components, composables, or
+  pure helpers instead of growing a view into a dense template.
+- Reuse shared layout, page-header, form, feedback, action, and table
+  components before creating a page-specific equivalent; compose views from
+  primitives rather than restyling controls locally.
+- Give interactive controls semantic markup, labels, keyboard access, and
+  appropriate ARIA state; focus visibility and reduced-motion styling are owned
+  by `css-standards.md`. Prefer native buttons, links, inputs, selects,
+  fieldsets, and labels over clickable `div` or `span` elements.
 
 ---
 
-# 2. Feature Boundaries
+# 2. Views, Forms, and UI States
+
+- Give every view a clear semantic structure: a page heading, ordered section
+  headings, landmarks where appropriate, and grouped actions. Do not skip
+  heading levels to change text size. Visual hierarchy and action emphasis are
+  owned by `css-standards.md`.
+- Render every state modeled for the view (see UI State and Form Contracts in
+  `typescript-standards.md`) with readable feedback and a recovery path where
+  one exists. Never leave a blank or stale screen while loading or after an
+  action fails.
+- Forms use persistent visible labels for every control, except intentionally
+  compact controls that still have an accessible name. Use `fieldset` and
+  `legend` for related groups, native `form` submission with an explicit submit
+  button, and the shared label/control/hint/error and action-row patterns from
+  `css-standards.md`.
+- Render field- and action-scoped validation feedback from structured results
+  (owned by `typescript-standards.md`), and do not discard user input when
+  validation or submission fails. Do not use placeholders as labels.
+- Disable submit actions only while an action is pending or genuinely
+  unavailable, and indicate pending work in the control label so duplicate
+  submissions are prevented without hiding why the action is unavailable.
+- Give compact row or toolbar controls (filters, search, inline actions)
+  accessible names and the same validation and feedback behavior as full-page
+  forms; follow `css-standards.md` for their visual alignment and wrapping.
+- Compose views from the shared responsive layout primitives rather than
+  assuming a wide viewport or suppressing overflow at the page level; layout
+  behavior is owned by `css-standards.md`.
+
+---
+
+# 3. Feature Boundaries
 
 - Group application code by feature or domain. Each feature owns its API module,
   types, components, and views; shared UI primitives and utilities live in
@@ -37,14 +81,13 @@ project-owned.
   feature modules plus shared modules; features never import another feature's
   internals.
 - A single shared API client is the only module that performs raw network I/O.
-  Feature API modules call that client and own their payload validation and
-  mapping; components and stores consume the resulting domain types.
-- Validate every external payload at the boundary and map it once into domain
-  types. Do not pass raw transport shapes through components or stores.
+  Feature API modules call that client and own boundary validation and mapping
+  per `typescript-standards.md`; components and stores consume only mapped
+  domain types.
 
 ---
 
-# 3. State Management
+# 4. State Management
 
 - Use Pinia setup-store syntax (`defineStore(id, () => { ... })`) for genuine
   cross-route state only. Component-local state stays in `ref`/`computed`.
@@ -59,7 +102,7 @@ project-owned.
 
 ---
 
-# 4. Routing and Guards
+# 5. Routing and Guards
 
 - Define routes in one explicit table with lazy view imports and route metadata
   (title, robots/noindex, layout, authorization needs).
@@ -75,15 +118,15 @@ project-owned.
 
 ---
 
-# 5. Async Work and Lifecycle
+# 6. Async Work and Lifecycle
 
 - Handle every promise: await it, return it, or attach an explicit rejection
   handler. Never leave floating promises or unhandled rejections.
 - Cancel or ignore stale work when a component unmounts or route parameters
   change; release timers, listeners, observers, and polling when no longer
   needed.
-- Model loading, empty, error, and ready states explicitly in views; preserve
-  accessible error recovery.
+- Couple async lifecycle with the view state model owned in
+  `typescript-standards.md` and rendered under Views, Forms, and UI States.
 - Make external script loaders idempotent and failure-aware: reuse an already
   loaded script, expose a retry path, and do not request when the feature is
   unavailable.
@@ -92,11 +135,16 @@ project-owned.
 
 ---
 
-# 6. Testing
+# 7. Testing
 
-- Unit-test pure domain helpers, API validation, and store actions directly.
+- Unit-test Pinia store actions directly; pure domain helpers, state
+  transitions, and boundary parsers are tested under `typescript-standards.md`.
 - Mount views and components with Vue Test Utils using real Pinia and a memory
-  Vue Router; assert user-visible states and interactions rather than internals.
-- Cover route guards, signed-out/admin matrices, loading/error/not-found states,
-  and critical browser flows (uploads, streaming, encryption) in end-to-end
-  tests where unit tests cannot prove the integration.
+  Vue Router; assert user-visible states and accessible roles/labels rather
+  than internals.
+- Cover route guards, signed-out/admin matrices, loading/empty/error/not-found
+  states, form validation and pending states, and critical browser flows
+  (uploads, streaming, encryption) in end-to-end tests where unit tests cannot
+  prove the integration.
+- Verify functional browser flows here; verify rendered responsive layout and
+  visual states as required by `css-standards.md`.

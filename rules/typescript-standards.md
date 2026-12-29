@@ -1,7 +1,13 @@
 # TypeScript Standards
 
 Baseline rules for TypeScript in web applications: the type system, runtime
-boundaries, code structure, and testability.
+boundaries, UI state and form contracts, code structure, and testability.
+
+These rules own type-level contracts, validation, state modeling, and general
+code quality. Vue component/view behavior is owned by `vue-standards.md`; visual
+design and styling are owned by `css-standards.md`. Correct types are necessary
+but not sufficient: code must be clear, explicit about user-facing states, and
+easy to test and maintain.
 
 Use TypeScript for browser applications and shared client-side tooling, plus
 application-layer orchestration where a JavaScript runtime is required. Do not
@@ -25,6 +31,11 @@ validate at the boundary, and keep the runtime honest.
   booleans.
 - Prefer clear types, shallow nesting, and early returns over complex
   conditional types, deep generics, or heavy metaprogramming.
+- Do not use non-null assertions or type assertions to silence uncertainty;
+  narrow with an explicit check instead. Use `readonly` for contracts that must
+  not be mutated.
+- Exhaustively handle discriminated unions so a new state cannot silently fall
+  through an unhandled branch.
 
 ---
 
@@ -34,44 +45,86 @@ Static types do not exist at runtime. Validate incoming requests, external
 API responses, and untrusted payloads against a runtime schema before using
 them.
 
-Database rows, `JSON.parse` results, and form values are `unknown` until
-validated.
+- Database rows, `JSON.parse` results, storage entries, URL/query parameters,
+  and raw form values are `unknown` until validated.
+- Map each external source once into domain types at the boundary; components,
+  stores, and views consume only the mapped domain shapes.
+- Convert failures at every boundary into typed, user-safe results; never let
+  raw exceptions, stack traces, or service internals reach the UI.
 
 ---
 
-# 3. Code Structure
+# 3. UI State and Form Contracts
 
-- Keep application code framework-neutral at its boundaries: UI code consumes a typed API client and domain types, never server internals, database drivers, or service secrets.
-- Route entrypoints (views, route guards, API handlers, or service callers) parse and validate input at the boundary, then orchestrate domain calls. Invariants and business rules live in named functions or domain modules, never inline in the entrypoint.
-- Keep domain rules as pure functions in framework-independent modules, unit-testable without rendering.
-- One mapping layer per external source (API payload, message, storage record) into domain types; no other module sees the raw shape.
-- Return structured results (discriminated unions) across async and client-server boundaries; never throw raw errors into the UI.
-- Colocate feature-specific modules, components, and tests with the feature; promote a module to a shared directory only when a second consumer exists.
-- Keep server-only concerns (database access, privileged service clients, secrets) out of browser import graphs; privileged logic belongs in the service tier.
-- Group modules by feature or domain responsibility, with clean public exports and minimal cross-module coupling.
-- Give every external call a runtime boundary: validate payloads at the client entrypoint and keep transport details out of views and stores.
-- Treat project toolchain packages (compiler, linter, formatter, test runner, framework) as project dependencies pinned in the project manifest and lockfile, not global installs; invoke them from the project's local dependency tree.
-
----
-
-# 4. Readability
-
-Write straightforward, traceable control flow. Avoid hidden side effects
-inside getters, type assertions, or module-level code.
+- Model asynchronous and action state explicitly: separate discriminated
+  states for loading, ready, empty, error, unavailable, pending, success, and
+  failure instead of ambiguous boolean combinations that permit impossible
+  states.
+- Separate raw form drafts from validated domain values. Keep parsing,
+  normalization, and validation in pure functions that return structured
+  results with field- or action-scoped messages; never validate by type
+  assertion.
+- Preserve user input when validation or submission fails, and expose the
+  structured result for the UI to render as required by `vue-standards.md`.
+- Model component props and emits as explicit contracts with narrowed types
+  and typed event payloads; SFC declaration syntax belongs to
+  `vue-standards.md`.
+- Keep display formatting, labels, and derived values in pure helpers or
+  `computed` properties rather than duplicating logic in templates.
 
 ---
 
-# 5. Testing
+# 4. Code Structure
 
-- Unit-test domain helpers, state transitions, and boundary parsers
-  directly.
+- Keep application code framework-neutral at its boundaries: UI code consumes a
+  typed API client and domain types, never server internals, database drivers,
+  or service secrets.
+- Route entrypoints (views, route guards, API handlers, or service callers)
+  parse input through the runtime boundary, then orchestrate named domain
+  calls. Invariants and business rules live in domain functions or modules,
+  never inline in the entrypoint.
+- Keep domain rules as pure functions in framework-independent modules,
+  unit-testable without rendering.
+- Return structured results (discriminated unions) from async domain
+  operations so callers handle every outcome explicitly.
+- Colocate feature-specific modules, components, and tests with the feature;
+  promote a module to a shared directory only when a second consumer exists.
+- Keep server-only concerns (database access, privileged service clients,
+  secrets) out of browser import graphs; privileged logic belongs in the service
+  tier.
+- Group modules by feature or domain responsibility, with clean public exports
+  and minimal cross-module coupling.
+- Treat project toolchain packages (compiler, linter, formatter, test runner,
+  framework) as project dependencies pinned in the project manifest and
+  lockfile, not global installs; invoke them from the project's local dependency
+  tree.
+
+---
+
+# 5. Readability
+
+- Write straightforward, traceable control flow with early returns, small named
+  functions, and names that express intent. Avoid hidden side effects inside
+  getters, type assertions, or module-level code.
+- Delete dead code, commented-out implementations, and obsolete compatibility
+  branches rather than keeping them alongside the current shape
+  (`migration-standards.md`).
+- Prefer one clear implementation over speculative abstractions or parallel
+  helpers. Comments explain local intent or constraints, not restate code.
+
+---
+
+# 6. Testing
+
+- Unit-test domain helpers, state transitions, and boundary parsers directly,
+  including each discriminated state and failure result.
 - Cover request/response paths with integration tests.
 - Test the edge cases the types cannot express at runtime: missing fields,
   wrong shapes, boundary values, and malformed input.
 
 ---
 
-# 6. Bounded External Calls
+# 7. Bounded External Calls
 
 - Give every call to an external service a finite time budget appropriate to
   the operation. A hung dependency must fail; it must not block the request or
