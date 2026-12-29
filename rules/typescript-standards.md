@@ -3,10 +3,10 @@
 Baseline rules for TypeScript in web applications: the type system, runtime
 boundaries, code structure, and testability.
 
-Use TypeScript for web applications, frontend interfaces, server-rendered
-routes and actions, and application-layer orchestration. Do not use it for
-general-purpose backend services, where Go is preferred for its lower
-baseline memory footprint, single-binary builds, and straightforward
+Use TypeScript for browser applications and shared client-side tooling, plus
+application-layer orchestration where a JavaScript runtime is required. Do not
+use it for general-purpose backend services, where Go is preferred for its
+lower baseline memory footprint, single-binary builds, and straightforward
 concurrency (see `go-standards.md`).
 
 Types are a design tool, not decoration: make illegal states unrepresentable,
@@ -41,14 +41,16 @@ validated.
 
 # 3. Code Structure
 
-- Server-first: default to server-rendered code; client components are leaves that own interactivity only, never data access or secrets.
-- Route entrypoints (pages, route handlers, server actions) parse and validate input at the boundary, then orchestrate domain calls. Invariants and business rules live in named functions or domain modules, never inline in the entrypoint.
+- Keep application code framework-neutral at its boundaries: UI code consumes a typed API client and domain types, never server internals, database drivers, or service secrets.
+- Route entrypoints (views, route guards, API handlers, or service callers) parse and validate input at the boundary, then orchestrate domain calls. Invariants and business rules live in named functions or domain modules, never inline in the entrypoint.
 - Keep domain rules as pure functions in framework-independent modules, unit-testable without rendering.
-- One mapping layer per external source (database row, API payload) into domain types; no other module sees the raw shape.
-- Return structured results (discriminated unions) across the server-to-client boundary; never throw raw errors at the client.
-- Colocate route-specific components, actions, and tests with the route; promote a module to a shared directory only when a second consumer exists.
-- Keep server-only modules (database access, service clients, secrets) out of client component import graphs.
+- One mapping layer per external source (API payload, message, storage record) into domain types; no other module sees the raw shape.
+- Return structured results (discriminated unions) across async and client-server boundaries; never throw raw errors into the UI.
+- Colocate feature-specific modules, components, and tests with the feature; promote a module to a shared directory only when a second consumer exists.
+- Keep server-only concerns (database access, privileged service clients, secrets) out of browser import graphs; privileged logic belongs in the service tier.
 - Group modules by feature or domain responsibility, with clean public exports and minimal cross-module coupling.
+- Give every external call a runtime boundary: validate payloads at the client entrypoint and keep transport details out of views and stores.
+- Treat project toolchain packages (compiler, linter, formatter, test runner, framework) as project dependencies pinned in the project manifest and lockfile, not global installs; invoke them from the project's local dependency tree.
 
 ---
 

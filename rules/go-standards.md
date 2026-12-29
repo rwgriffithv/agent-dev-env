@@ -106,13 +106,14 @@ Choose the owner before choosing the language:
 - An **application UI** owns routing, components, or domain state. Build it in
   TypeScript inside the application; do not host application UI from a Go
   service, and do not copy a service-owned client into the application bundle.
-- Use a full TypeScript application (Next.js or another framework, per
-  `typescript-standards.md`) when the UI has nontrivial state, routing,
-  reusable components, or a team that benefits from type checking and a build
-  pipeline. Do not add a Node build pipeline to a Go service just to serve a
-  small buildless asset; if it needs a build step or type checking, it belongs
-  in a TypeScript application. Do not let a static-asset directory grow into
-  an untyped single-page application; move it to a TypeScript project instead.
+- Use a full TypeScript application (a Vue/Vite single-page application or
+  another framework, per `typescript-standards.md` and `vue-standards.md`) when
+  the UI has nontrivial state, routing, reusable components, or a team that
+  benefits from type checking and a build pipeline. Do not add a Node build
+  pipeline to a Go service just to serve a small buildless asset; if it needs a
+  build step or type checking, it belongs in a TypeScript application. Do not
+  let a static-asset directory grow into an untyped single-page application;
+  move it to a TypeScript project instead.
 
 A browser terminal is a permitted exception to the size guidance above. It is
 one screen with no routing or reusable component tree, and the state it holds

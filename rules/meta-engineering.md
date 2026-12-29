@@ -294,7 +294,7 @@ All additional rule discovery is delegated to `rules.md`.
 Never report work as complete without running the checks that apply to the changed code:
 
 - shell scripts → `shellcheck -x`
-- TypeScript/JavaScript → linter and type checker (`tsc --noEmit`)
+- TypeScript/JavaScript → type checker, linter, and format check (`vue-tsc --noEmit`, `oxlint --type-aware`, `oxfmt --check`)
 - Markdown, skills, and rules → template, heading, link, and cross-reference checks
 - any language → its test suite and build step
 - dependencies → vulnerability audit
