@@ -19,6 +19,10 @@ re-plan, or fix unrelated issues.
 
 ## Execution Rules
 
+- **Operator announcement:** announce `Skill: implement-change | Rules: <selected-rules>` at
+  entry before substantive work, and announce every invoked or handed-off skill and its rules
+  the same way before it proceeds; list only rules selected for the task.
+
 ### Phase 1: Preflight
 - **Blueprint:** read the approved plan; confirm it exists and matches the approved scope.
 - **Gate:** confirm no required `Operator Approval Required` item is `Pending`.

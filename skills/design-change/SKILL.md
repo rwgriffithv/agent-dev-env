@@ -22,6 +22,10 @@ already exists.
 
 ## Execution Rules
 
+- **Operator announcement:** announce `Skill: design-change | Rules: <selected-rules>` at entry
+  before substantive work, and announce every invoked or handed-off skill and its rules the
+  same way before it proceeds; list only rules selected for the task.
+
 ### Phase 1: Frame and Research
 - **Input:** restate the problem, goals, non-goals, acceptance criteria, and constraints.
 - **Ambiguity:** if requirements are contradictory, incomplete, or unclear, apply

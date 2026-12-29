@@ -16,6 +16,10 @@ of a critical flow such as login or checkout.
 
 ## Execution Rules
 
+- **Operator announcement:** announce `Skill: verify-ui | Rules: <selected-rules>` at entry
+  before substantive work, and announce every invoked or handed-off skill and its rules the
+  same way before it proceeds; list only rules selected for the task.
+
 ### Phase 1: Prepare
 - **Model role:** operator-selected; use the primary reasoning model when interpreting
   failures or designing a new scenario.

@@ -261,8 +261,11 @@ in `web-deploy-env`, but project-specific conventions belong in the project's `r
 
 The operator-gated flow in [Operator Workflow](#operator-workflow) applies to the core
 lifecycle skills: `design-change`, `review-council`, `implement-change`, and `audit-change`.
-Supporting skills are used within a stage or independently. Agent obligations and model roles
-are in [`rules/meta-engineering.md`](rules/meta-engineering.md) §8.
+Supporting skills are used within a stage or independently. Every skill announces the active
+skill ID and selected rules to the operator on entry and at every skill invocation or
+handoff; the requirement is owned by
+[`rules/meta-engineering.md`](rules/meta-engineering.md) §3.1. Agent obligations and model
+roles are in [`rules/meta-engineering.md`](rules/meta-engineering.md) §8.
 
 Supporting skills: [`explore-code`](skills/explore-code/SKILL.md),
 [`web-research`](skills/web-research/SKILL.md),

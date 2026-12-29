@@ -59,6 +59,9 @@ Skills define reusable agent capabilities (SOPs) across repositories.
 - must use a lowercase kebab-case ID that matches its directory
 - must register new working-document artifacts in `agent-artifacts.md`
 - must not duplicate a rule; route to the owning rule through `rules.md`
+- must announce `Skill: <skill-id> | Rules: <selected-rules>` to the operator at entry
+  before substantive work, and must announce every invoked or handed-off skill and its
+  selected rules the same way before that skill proceeds
 - must clearly define:
   - purpose
   - execution steps
@@ -92,6 +95,9 @@ description: <one-line description of what the skill does>
 <one-to-two sentence guidance on when to invoke this skill>
 
 ## Execution Rules
+- **Operator announcement:** announce `Skill: <skill-id> | Rules: <selected-rules>` at entry
+  before substantive work, and announce every invoked or handed-off skill and its rules the
+  same way before it proceeds; list only rules selected for the task.
 - <specific operational constraints>
 - <validation criteria>
 - <completion conditions>

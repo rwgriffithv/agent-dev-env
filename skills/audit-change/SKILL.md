@@ -25,6 +25,10 @@ structural decision.
 
 ## Execution Rules
 
+- **Operator announcement:** announce `Skill: audit-change | Rules: <selected-rules>` at entry
+  before substantive work, and announce every invoked or handed-off skill and its rules the
+  same way before it proceeds; list only rules selected for the task.
+
 ### Phase 1: Rule and Plan Context
 - **Entry:** begin directly from the `implement-change` handoff when no approval item is
   pending; a separate operator prompt is not needed to start the audit.

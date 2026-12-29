@@ -15,6 +15,10 @@ analysis instead of a guessed fix.
 
 ## Execution Rules
 
+- **Operator announcement:** announce `Skill: diagnose-failure | Rules: <selected-rules>` at
+  entry before substantive work, and announce every invoked or handed-off skill and its rules
+  the same way before it proceeds; list only rules selected for the task.
+
 ### Phase 1: Contextualize
 - **Model role:** primary reasoning model; prefer deep reasoning and large context (200k+).
 - **Rule routing:** start from `agent-dev-env/rules/rules.md`; load only rules that govern the

@@ -15,6 +15,10 @@ that are not present in the local codebase.
 
 ## Execution Rules
 
+- **Operator announcement:** announce `Skill: web-research | Rules: <selected-rules>` at entry
+  before substantive work, and announce every invoked or handed-off skill and its rules the
+  same way before it proceeds; list only rules selected for the task.
+
 ### Phase 1: Targeted Discovery
 - **Model role:** primary reasoning model; prefer deep reasoning and large context (200k+).
 - **Tool discipline:** follow `mcp-etiquette.md` for search and fetch; do not restate it here.

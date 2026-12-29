@@ -26,6 +26,10 @@ data artifacts; those require a separate `design-change`.
 
 ## Execution Rules
 
+- **Operator announcement:** announce `Skill: update-dependencies | Rules: <selected-rules>` at
+  entry before substantive work, and announce every invoked or handed-off skill and its rules
+  the same way before it proceeds; list only rules selected for the task.
+
 ### Phase 1: Scope, Inventory, and Audit
 - **Rule routing:** start from `agent-dev-env/rules/rules.md`; load only relevant shared
   and project rules, including `operator-approval.md`, `agent-artifacts.md`,
