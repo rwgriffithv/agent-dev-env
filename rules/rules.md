@@ -116,6 +116,6 @@ The shared rules directory contains:
 | `simplicity-standards.md` | Simplicity and lifecycle: match guarantees to teardown, best-effort operations, one owner per cleanup, dead code and compatibility shims, speculative machinery, defensive-check boundaries |
 | `source-of-truth-standards.md` | Cross-cutting ownership: one authoritative owner per fact, contract, rule, or document claim; references instead of restatements; generated-copy verification; conflict resolution; design, review, and audit enforcement |
 | `typescript-standards.md` | TypeScript web applications: strict compiler settings, runtime validation at boundaries, bounded external calls, discriminated unions, thin handlers with pure domain logic, testability |
-| `vue-standards.md` | Vue 3 single-page applications: SFC structure, explicit imports, feature/API/store boundaries, setup stores, router guard patterns, async lifecycle cleanup, accessibility and CSS references |
+| `vue-standards.md` | Vue 3 SPAs (Vite, Pinia, Vue Router): SFC structure, explicit imports, feature/API/store boundaries, Pinia setup stores, router guard patterns, async lifecycle cleanup, accessibility and CSS references |
 
 Project rules live in the project's own `rules/` directory; its `AGENTS.md` is the index.

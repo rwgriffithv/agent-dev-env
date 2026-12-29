@@ -1,10 +1,12 @@
 # Vue Standards
 
-Baseline rules for Vue 3 single-page applications: component structure, feature
-boundaries, state, routing, and accessibility.
+Baseline rules for Vue 3 single-page applications built with Vite, Vue Router,
+and Pinia: component structure, feature boundaries, state, routing, and
+accessibility.
 
 These rules apply alongside `typescript-standards.md` and `css-standards.md`.
-Build configuration, route policy, and framework version pins are project-owned.
+Vite build configuration, route policy, and framework version pins are
+project-owned.
 
 ---
 
@@ -44,7 +46,7 @@ Build configuration, route policy, and framework version pins are project-owned.
 
 # 3. State Management
 
-- Use setup-store syntax (`defineStore(id, () => { ... })`) for genuine
+- Use Pinia setup-store syntax (`defineStore(id, () => { ... })`) for genuine
   cross-route state only. Component-local state stays in `ref`/`computed`.
 - Keep stores thin: state, derived values, and actions that call the feature API
   module. Do not put transport parsing or DOM work in a store.
@@ -94,7 +96,7 @@ Build configuration, route policy, and framework version pins are project-owned.
 
 - Unit-test pure domain helpers, API validation, and store actions directly.
 - Mount views and components with Vue Test Utils using real Pinia and a memory
-  router; assert user-visible states and interactions rather than internals.
+  Vue Router; assert user-visible states and interactions rather than internals.
 - Cover route guards, signed-out/admin matrices, loading/error/not-found states,
   and critical browser flows (uploads, streaming, encryption) in end-to-end
   tests where unit tests cannot prove the integration.
