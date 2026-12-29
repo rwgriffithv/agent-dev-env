@@ -89,16 +89,39 @@ project-owned.
 
 # 4. State Management
 
-- Use Pinia setup-store syntax (`defineStore(id, () => { ... })`) for genuine
-  cross-route state only. Component-local state stays in `ref`/`computed`.
-- Keep stores thin: state, derived values, and actions that call the feature API
-  module. Do not put transport parsing or DOM work in a store.
-- Never persist secrets, session tokens, or browser-only encryption keys in
-  stores or storage beyond what the security contract explicitly requires.
-- Clear user-scoped stores, pending requests, and upload state on logout or an
-  authoritative `401`/`403`.
+- Use Pinia setup-store syntax (`defineStore(id, () => { ... })`) for
+  API-backed domain state shared across routes, views, or a persistent layout
+  shell, including state read by a layout and mutated from a nested route. Give
+  each resource one feature store owner.
+- Keep Pinia out of component-local UI state: form drafts and validation,
+  pending/error/success messages, disclosure/drawer/breakpoint state, and
+  route-scoped page data stay in `ref`/`computed` or component-local
+  composables.
+- Keep transient transport and media state local so it tears down with the
+  component: uploads, progress, polling, streaming connections, playback, and
+  action submissions do not belong in a store.
+- Use props/emits or `provide`/`inject` for small presentation or
+  subtree-scoped context that does not need app-wide access. Do not build an
+  ad hoc reactive singleton or a fallback composable that duplicates shared
+  domain state; API-backed cross-route state belongs in a feature store.
+- Do not use Pinia as a persistence layer. Browser storage, session storage,
+  and IndexedDB remain explicit storage helpers; never persist secrets, session
+  tokens, or browser-only encryption keys in stores or storage beyond what the
+  security contract explicitly requires.
+- Keep stores thin: state, derived values, and actions that call the feature
+  API module. Do not put transport parsing, DOM work, or component lifecycle
+  hooks in a store; the owning component or layout coordinates mount, refresh,
+  and teardown.
 - Invalidate or refetch explicitly after mutations; do not rely on implicit
-  cache magic.
+  cache magic, event buses, or background polling. Fetch a fresh capability or
+  resource when the contract requires it rather than reusing stale state.
+- Guard overlapping loads with request generations or cancellation so an older
+  response cannot overwrite newer state, and abort or ignore in-flight work when
+  its owner unmounts.
+- Clear user-scoped or route-layout stores, pending requests, and private state
+  when the owning layout unmounts or on logout or an authoritative `401`/`403`.
+- Unit-test store actions directly for success, empty/error, stale-response,
+  and reset behavior.
 
 ---
 
