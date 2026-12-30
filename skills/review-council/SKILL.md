@@ -42,7 +42,7 @@ re-review a plan whose structural decisions are settled.
   - Architecture critic: systems design, boundaries, and failure modes; deep reasoning and
     large context (200k+ preferred). Example: `opencode/big-pickle`.
   - Edge-case critic: logic flaws, edge cases, and test gaps; fluent code reading and large
-    context (200k+ preferred). Example: `opencode/subq-savant-1.4-free`.
+    context (200k+ preferred). Example: `opencode/muse-ember-1.1-free`.
   - Systemic critic: cross-file coupling and over-engineering; large context (200k+
     preferred) and a different model family from the other critics. Example:
     `opencode/flint-v1.1-free`.
