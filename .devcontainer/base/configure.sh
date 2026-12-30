@@ -15,6 +15,10 @@ set +a
 
 ########################################
 # Logging
+#
+# Orchestrator/container-bootstrap exception to the shared logger:
+# configure.sh runs from the devcontainer base and may run before the toolkit
+# checkout is available (scripting-standards.md §8.1).
 ########################################
 
 GREEN="\033[0;32m"
@@ -25,8 +29,8 @@ NC="\033[0m"
 
 info() { echo -e "${BLUE}==>${NC} $*"; }
 success() { echo -e "${GREEN}*${NC} $*"; }
-warn() { echo -e "${YELLOW}*${NC} $*"; }
-fail() { echo -e "${RED}*${NC} $*"; exit 1; }
+warn() { echo -e "${YELLOW}*${NC} $*" >&2; }
+fail() { echo -e "${RED}*${NC} $*" >&2; exit 1; }
 
 ########################################
 # Pathing
