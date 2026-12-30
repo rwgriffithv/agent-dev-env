@@ -74,6 +74,8 @@ jobs:
         run: node --test internal/web/testdata/*.test.js
       - name: Test
         run: go test -race ./...
+      - name: Install tmux for the live terminal fixture
+        run: sudo apt-get update && sudo apt-get install -y tmux
       - name: Browser E2E
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/remote-dev/e2e/.cache/ms-playwright
@@ -82,3 +84,18 @@ jobs:
           npm ci
           npx playwright install --with-deps chromium
           npm test
+
+  remote-dev-scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          path: agent-dev-env
+      - name: Check out web-deploy-env dependency
+        uses: actions/checkout@v7.0.1
+        with:
+          repository: rwgriffithv/web-deploy-env
+          ref: main
+          path: web-deploy-env
+      - name: Remote-dev validation regression tests
+        run: bash agent-dev-env/scripts/tests/remote-dev_test.sh
