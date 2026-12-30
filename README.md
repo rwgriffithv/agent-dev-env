@@ -25,7 +25,7 @@ A project using `agent-dev-env` typically looks like this:
 ```text
 parent-project/
 │
-├── src/
+├── client/
 ├── package.json
 ├── AGENTS.md                 # Project-specific agent guidance
 ├── rules/                    # Project-specific rules
