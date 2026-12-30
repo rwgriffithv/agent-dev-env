@@ -200,12 +200,18 @@ fi
 ########################################
 
 mkdir -p .opencode
-if [[ -L .opencode/skills ]] && [[ "$(readlink .opencode/skills)" == "../${SUBMODULE_REL}/skills" ]]; then
-    success "Skills symlink already correct."
+skills_target="../${SUBMODULE_REL}/skills"
+if [[ -L .opencode/skills ]]; then
+    if [[ "$(readlink .opencode/skills)" == "$skills_target" ]]; then
+        success "Skills symlink already correct."
+    else
+        ln -sfn "$skills_target" .opencode/skills
+        success "Linked shared skills."
+    fi
 elif [[ -e .opencode/skills ]]; then
-    warn "Skipping .opencode/skills — not a symlink (custom skills detected)."
+    warn "Skipping .opencode/skills — existing directory or file is not a symlink (custom skills detected)."
 else
-    ln -sfn "../${SUBMODULE_REL}/skills" .opencode/skills
+    ln -sfn "$skills_target" .opencode/skills
     success "Linked shared skills."
 fi
 
@@ -224,6 +230,11 @@ fi
 ########################################
 
 touch .gitignore
+# Keep appended entries on their own lines even when an existing file lacks a
+# trailing newline.
+if [[ -s .gitignore && -n "$(tail -c 1 .gitignore)" ]]; then
+    printf '\n' >> .gitignore
+fi
 # Only symlinked templates are ignored; --copy output is project-owned content.
 if [[ "$MODE" == "symlink" ]]; then
     grep -qxF ".devcontainer/base" .gitignore || echo ".devcontainer/base" >> .gitignore
