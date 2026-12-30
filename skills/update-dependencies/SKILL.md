@@ -26,13 +26,13 @@ data artifacts; those require a separate `design-change`.
 
 ## Execution Rules
 
-- **Operator announcement:** announce `Skill: update-dependencies | Rules: <selected-rules>` at
-  entry before substantive work, and announce every invoked or handed-off skill and its rules
-  the same way before it proceeds; list only rules selected for the task.
-- **Working artifacts:** create and maintain the dependency report per
+- **Working artifacts:** create or open the dependency report before audit findings are
+  recorded and keep it current as pins, candidates, and decisions are verified, per
   `agent-dev-env/rules/agent-artifacts.md` §4.
 
 ### Phase 1: Scope, Inventory, and Audit
+- **Record:** open `docs/tmp/YYYY-MM-DDTHHMMSSZ-dependencies-report.md` and record verified
+  pins, candidates, and decisions as the audit proceeds.
 - **Rule routing:** start from `agent-dev-env/rules/rules.md`; load only relevant shared
   and project rules, including `operator-approval.md`, `agent-artifacts.md`,
   `git-workflow.md`, `source-of-truth-standards.md`, `documentation-standards.md`, and
@@ -125,8 +125,8 @@ data artifacts; those require a separate `design-change`.
 - **Report-only boundary:** external data artifacts remain unchanged in every phase.
 
 ### Phase 4: Report and Handoff
-- Always write `docs/tmp/YYYY-MM-DDTHHMMSSZ-dependencies-report.md` (owned by this
-  skill; registered in `agent-artifacts.md` §4), even when no update is applied.
+- Finalize `docs/tmp/YYYY-MM-DDTHHMMSSZ-dependencies-report.md` opened in Phase 1 (owned by
+  this skill; registered in `agent-artifacts.md` §4), even when no update is applied.
 - Include the scope and classes; an audit table with current pin → candidate →
   decision/reason → approval/commit; an `Operator Approval Required` table covering
   every protected candidate with options/recommendation, impact, status, and operator

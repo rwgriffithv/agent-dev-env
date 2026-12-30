@@ -35,6 +35,27 @@ jobs:
       - name: ShellCheck
         uses: ludeeus/action-shellcheck@2.0.0
 
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          path: agent-dev-env
+      - name: Check out web-deploy-env dependency
+        uses: actions/checkout@v7.0.1
+        with:
+          repository: rwgriffithv/web-deploy-env
+          ref: main
+          path: web-deploy-env
+      - uses: actions/setup-node@v7.2.0
+        with:
+          # Keep in step with the consuming project's .nvmrc.
+          node-version: 26.15.1
+      - name: Documentation, rules, and skill checks
+        run: |
+          node --test agent-dev-env/scripts/tests/check-docs.test.mjs
+          node agent-dev-env/scripts/check-docs.mjs --root .
+
   # remote-dev lives in this repository, so its Go and JavaScript tests must
   # run here. The parent workflow only sees the agent-dev-env gitlink and
   # cannot trigger on files inside this submodule.

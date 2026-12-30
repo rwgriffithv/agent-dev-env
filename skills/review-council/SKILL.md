@@ -6,7 +6,8 @@ description: Run multi-model adversarial blueprint critiques and adjudicate trad
 ## What I do
 - Review an existing working blueprint (`docs/tmp/YYYY-MM-DDTHHMMSSZ-PLAN-<title>.md`) before
   implementation.
-- Dispatch parallel, read-only critiques from three models with distinct adversarial lenses.
+- Dispatch parallel critiques from three models with distinct adversarial lenses, each bound
+  to an orchestrator-assigned review artifact.
 - Persist each critic's review under the parent project's `docs/tmp/` so reviews survive
   devcontainer restarts and rebuilds.
 - Separate convergent defects from contested trade-offs without merging incompatible designs.
@@ -23,11 +24,10 @@ re-review a plan whose structural decisions are settled.
 
 ## Execution Rules
 
-- **Operator announcement:** announce `Skill: review-council | Rules: <selected-rules>` at entry
-  before substantive work, and announce every invoked or handed-off skill and its rules the
-  same way before it proceeds; list only rules selected for the task.
-- **Working artifacts:** create and maintain the review records and updated blueprint per
-  `agent-dev-env/rules/agent-artifacts.md` §4.
+- **Working artifacts:** apply `agent-dev-env/rules/agent-artifacts.md` §4 to the assigned
+  review artifacts and the updated blueprint.
+- **Model role:** use the `critics` role for the three review lenses and the
+  `primary reasoning` role for synthesis and adjudication.
 
 ### Phase 1: Preflight
 - **Input:** read the target blueprint and treat it as the only design artifact under review.
@@ -38,31 +38,48 @@ re-review a plan whose structural decisions are settled.
   `agent-dev-env/rules/migration-standards.md` when the blueprint touches schema, data,
   configuration, or API shape, and `source-of-truth-standards.md` when it defines or
   changes facts, contracts, rules, skills, or documentation.
-- **Substrate:** subagent dispatch with read-only reviews; the shared rule router.
-- **Models:** fill three critic roles with available models that meet the characteristics
-  below. Default examples are suggestions, not requirements:
-  - Architecture critic: systems design, boundaries, and failure modes; deep reasoning and
-    large context (200k+ preferred). Example: `opencode/big-pickle`.
-  - Edge-case critic: logic flaws, edge cases, and test gaps; fluent code reading and large
-    context (200k+ preferred). Example: `opencode/muse-ember-1.1-free`.
-  - Systemic critic: cross-file coupling and over-engineering; large context (200k+
-    preferred) and a different model family from the other critics. Example:
+- **Substrate:** subagent dispatch; the shared rule router; the assigned review artifacts.
+- **Models:** fill three critic roles with available models that meet the `critics` role
+  characteristics in `agent-dev-env/rules/meta-engineering.md` §5. Default examples are
+  suggestions, not requirements:
+  - Architecture critic: systems design, boundaries, and failure modes. Example:
+    `opencode/big-pickle`.
+  - Edge-case critic: logic flaws, edge cases, and test gaps. Example:
+    `opencode/muse-ember-1.1-free`.
+  - Systemic critic: cross-file coupling and over-engineering. Example:
     `opencode/flint-v1.1-free`.
 - **Availability:** confirm the chosen models are available. If one is unavailable, stop and
-  ask the operator for an approved substitute that meets the same characteristics. Do not
-  substitute silently and do not use the primary model as a critic.
+  ask the operator for an approved substitute that meets the same role and follows the
+  substitution and diversity policy in `agent-dev-env/rules/meta-engineering.md` §5; record
+  every substitution explicitly.
 - **Privacy:** model providers may retain, log, or train on prompts. Check the data policy
   of every selected model before dispatch, and let the operator decide whether the exposure
   is acceptable. Redact or withhold secrets, credentials, customer data, and sensitive
   proprietary material; stop and ask if safe redaction is not possible.
 
 ### Phase 2: Parallel Critiques
-- Dispatch three independent, read-only subagents concurrently, one per critic role. Instruct
-  each to attack flaws and over-engineering; do not write implementation code or merge designs.
-- **Read-only:** prefer reviewers with edit and shell permissions denied. If the harness
-  cannot enforce that, state that the critiques are read-only by instruction.
-- Require each critic to return findings with severity, evidence, the affected blueprint
-  section, a recommendation, and whether the finding is a defect or a trade-off.
+- **Dispatch:** before dispatch, assign each critic a unique review-artifact path under the
+  parent project's `docs/tmp/`: `YYYY-MM-DDTHHMMSSZ-REVIEW-<plan-title>-<role>.md`, using
+  the assignment time for the leading UTC timestamp and creating `docs/tmp` if needed.
+  `<plan-title>` is the blueprint title after the leading timestamp and `PLAN-` and before
+  `.md`, sanitized to `[a-z0-9-]`; roles are `architecture`, `edge-cases`, and `systemic`.
+- **Write-scoped directives:** dispatch three independent general subagents concurrently,
+  one per critic role. Give each critic its assigned review-artifact path, task-specific
+  write restrictions, and an explicit binding to
+  `agent-dev-env/rules/agent-artifacts.md` §4 for maintaining that artifact; do not restate
+  the incremental-update contract in the dispatch prompt. Instruct each critic to write only
+  its assigned review artifact, never edit source, plans, configuration, or other artifacts,
+  and not run shell commands or launch child subagents. Instruct each to attack flaws and
+  over-engineering; do not write implementation code or merge designs. Require each critic
+  to return the final review text.
+- **Record format:** each critic's review artifact records the plan path, critic model, UTC
+  date, lens, and findings with severity, evidence, the affected blueprint section, a
+  recommendation, and whether the finding is a defect or a trade-off.
+- **Verification:** after each critic completes, verify that its assigned review artifact
+  contains the returned review and that no unrelated tracked files changed in the working
+  tree. If an unrelated tracked file changed, stop and report the scope violation to the
+  operator. Write scope is directive-enforced and verified after completion; no critic
+  profile is added to OpenCode configuration.
 - **Migration-policy lens:** instruct critics to apply
   `agent-dev-env/rules/migration-standards.md`; flag compatibility or migration machinery
   as overengineering and flag only undocumented breaking changes or incomplete current-shape
@@ -70,14 +87,10 @@ re-review a plan whose structural decisions are settled.
 - **Ownership lens:** instruct critics to apply
   `agent-dev-env/rules/source-of-truth-standards.md`; flag parallel definitions, copied
   policy, stale references, and unverified generated copies as defects or overengineering.
-- **Persist on completion:** the orchestrator writes each critique verbatim, one at a time as
-  that critic completes, to
-  `docs/tmp/YYYY-MM-DDTHHMMSSZ-REVIEW-<plan-title>-<role>.md`. `<plan-title>` is the
-  blueprint title after the leading timestamp and `PLAN-` and before `.md`, sanitized to
-  `[a-z0-9-]`; the roles are `architecture`, `edge-cases`, and `systemic`. Each file uses
-  the completion time for its leading UTC timestamp and records the plan path, critic
-  model, UTC date, lens, and the returned text. Create `docs/tmp` if needed. Critics stay
-  read-only; never give them the write.
+  Ask whether any rule, document, or plan claims a check or enforcement exists without
+  naming the concrete mechanism or file, and require an owner or removal of the claim.
+- **Persistence:** each critic maintains its own assigned review artifact; the orchestrator
+  verifies the completed record before synthesis.
 
 ### Phase 3: Conflict Extraction
 - Group findings into Convergent Defects (flagged by multiple critics) and Contested
@@ -86,8 +99,10 @@ re-review a plan whose structural decisions are settled.
   synthesis.
 
 ### Phase 4: Synthesis and Plan Update
-- **Model role:** the primary reasoning model performs the final adversarial, YAGNI, and
-  failure-mode pass. Do not name or hardcode an adjudicator model.
+- The primary reasoning model performs the final adversarial, YAGNI, and failure-mode pass;
+  do not name or hardcode an adjudicator model.
+- Maintain the working blueprint under `agent-dev-env/rules/agent-artifacts.md` §4 as
+  synthesis proceeds.
 - Check each finding against the selected rules, the actual failure mode, and the cost of the
   proposed mechanism.
 - Reject proposed migration, version-safety, compatibility, or old-backup-restore machinery
@@ -109,9 +124,15 @@ re-review a plan whose structural decisions are settled.
 
 **Validation and completion**
 - All three critic perspectives were evaluated.
-- Every critic-model substitution is recorded and meets the role characteristics.
+- Every critic-model substitution is recorded and meets the role in
+  `agent-dev-env/rules/meta-engineering.md` §5.
+- Each critic was assigned a unique review-artifact path before dispatch and returned the
+  final review text recorded in it.
+- The orchestrator verified each assigned artifact and that no unrelated tracked files
+  changed.
 - The selected rules were checked.
-- Each critic's review was persisted verbatim under `docs/tmp/` before synthesis.
+- Each critic's final review was persisted verbatim in its assigned artifact under
+  `docs/tmp/` before synthesis.
 - The primary model's synthesis and the proposed decisions are recorded.
 - Migration policy is satisfied.
 - Source-of-truth requirements are satisfied.

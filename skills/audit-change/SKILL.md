@@ -25,15 +25,15 @@ structural decision.
 
 ## Execution Rules
 
-- **Operator announcement:** announce `Skill: audit-change | Rules: <selected-rules>` at entry
-  before substantive work, and announce every invoked or handed-off skill and its rules the
-  same way before it proceeds; list only rules selected for the task.
-- **Working artifacts:** create and maintain the audit report per
+- **Working artifacts:** create or open the audit report before substantive audit work and
+  keep it current as findings, decisions, and progress are verified, per
   `agent-dev-env/rules/agent-artifacts.md` §4.
 
 ### Phase 1: Rule and Plan Context
 - **Entry:** begin directly from the `implement-change` handoff when no approval item is
-  pending; a separate operator prompt is not needed to start the audit.
+  pending; a separate operator prompt is not needed to start the audit. Open the audit
+  report path named in Phase 6 and record the scope and selected rules before substantive
+  audit work.
 - Read `agent-dev-env/rules/rules.md` and the project's `rules/`; load only the rules relevant
   to the change and the area being audited, including
   `agent-dev-env/rules/source-of-truth-standards.md` when auditing facts, contracts, rules,
@@ -44,9 +44,8 @@ structural decision.
 - **Commit-series provenance:** when the plan or handoff records each affected repository's
   workflow base and local commits, carry that range into the commit-history pass. Otherwise
   the history pass is not applicable unless the operator explicitly scopes commit cleanup.
-- **Model role:** use the primary reasoning model; prefer deep reasoning and large context
-  (200k+). Mechanical fixes may be delegated to the code-optimized model, but the primary
-  re-audits.
+- **Model role:** use the primary reasoning model; mechanical fixes may be delegated to the
+  code-optimized model, but the primary re-audits.
 - **Substrate:** the shared rule router (including `git-workflow.md`), the `docs/tmp/` audit
   report, and the project's configured checks and CI workflows.
 
@@ -63,6 +62,10 @@ structural decision.
 - **E2E failure handling:** a failing or unrun E2E suite is a finding. If the environment
   cannot run it (for example, no browser and no install path), the audit records the exact
   failure and asks the operator whether to waive it; it does not silently skip.
+- **Docs, rules, and skills checker:** when the change touches docs, rules, or skills, run
+  `node agent-dev-env/scripts/check-docs.mjs --root .` unconditionally from the workspace
+  root and record the command and result. When none changed, record
+  `Not applicable (no docs/rules/skills changed)`.
 - **CI coverage:** discover every CI workflow in each affected repository, including
   parent and submodule repositories. Record per-repository and per-job triggers, path
   filters, the local equivalent command, and whether the job applies to the audited change.
@@ -110,10 +113,10 @@ structural decision.
   operator asks. Do not mix unrelated fixes. Repeat with a fresh audit after each fix pass;
   continue until the final fresh audit leaves only a few Nits.
 - **Single-pass mode:** for a reduced-flow plan recorded in the approved plan, first re-check
-  the criteria in `agent-dev-env/rules/meta-engineering.md` §8.2; if any fails, stop and ask
-  the operator to promote. Otherwise audit once, apply only trivial in-scope Nits, report all
-  other findings, and stop. Do not auto-loop; the operator decides whether to run another
-  pass or promote to the full flow.
+  the criteria in [`README.md` §Reduced Flow](../../README.md#reduced-flow); if any fails,
+  stop and ask the operator to promote. Otherwise audit once, apply only trivial in-scope
+  Nits, report all other findings, and stop. Do not auto-loop; the operator decides whether
+  to run another pass or promote to the full flow.
 
 ### Phase 5: Conditional Un-pushed Commit History Pass
 - **Applicability:** run this pass only when the audit is part of a planned change with a
@@ -138,9 +141,10 @@ structural decision.
   history findings and dispositions, and push order for the report.
 
 ### Phase 6: Report and Host Verification
-- Write `docs/tmp/YYYY-MM-DDTHHMMSSZ-audit-report.md` with scope, plan reference when present,
-  rules, commands, loop count, findings with severity and disposition, recorded breaking
-  changes (or none), an `E2E` row with command,
+- Finalize the audit report at `docs/tmp/YYYY-MM-DDTHHMMSSZ-audit-report.md` opened in
+  Phase 1, with scope, plan reference when present, rules, commands, loop count, findings
+  with severity and disposition, recorded breaking changes (or none), an `E2E` row with
+  command,
   result, and waiver reason, a CI coverage matrix for every affected repository and workflow
   job (trigger/path-filter check, local equivalent command and result, remote CI result,
   or `Operator` pending execution), the commit-history pass result (`Passed` or
@@ -167,6 +171,8 @@ structural decision.
 - Migration policy is satisfied; intentional breaking changes are not findings by
   themselves.
 - Source-of-truth requirements are satisfied.
+- The docs/rules/skills checker passed, or the audit records
+  `Not applicable (no docs/rules/skills changed)`.
 - High, Medium, and Low findings are resolved or explicitly accepted; the final fresh audit
   leaves only a few Nits.
 - Architectural findings are handed to `design-change`.

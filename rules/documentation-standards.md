@@ -30,11 +30,15 @@ documentation:
 # 2. Scope and Ownership
 
 - Documentation stays within the scope of the repository that owns it.
-- Submodule documentation is the source of truth for that submodule: its implementation, configuration, interfaces, and general usage.
-- Parent repositories reference submodule documentation. They do not duplicate it, summarize it away, or override it.
-- If a parent document conflicts with submodule documentation, the submodule documentation wins for facts about the submodule.
+- Submodule documentation is the source of truth for that submodule: its implementation,
+  configuration, interfaces, and general usage.
+- Parent repositories reference submodule documentation. They do not duplicate it, summarize it
+  away, or override it.
+- If a parent document conflicts with submodule documentation, the submodule documentation wins for
+  facts about the submodule.
 - Parent documentation covers parent-specific integration, decisions, and usage only.
-- Follow the repository's existing structure and naming; do not introduce alternative canonical paths.
+- Follow the repository's existing structure and naming; do not introduce alternative canonical
+  paths.
 - Do not mix host, container, and service contexts without labeling each step.
 
 ---
@@ -43,11 +47,14 @@ documentation:
 
 - Documentation must not contradict the current implementation.
 - Describe what the system does today, not what it used to do or might do later.
-- Do not document removed behavior, old layouts, or backwards compatibility the code no longer provides.
+- Do not document removed behavior, old layouts, or backwards compatibility the code no longer
+  provides.
 - Record breaking changes in the plan or report (`migration-standards.md`); do not add
   migration or compatibility guides.
-- Plan and future-design documents are the only exception. Mark them explicitly as plans and keep them separate from current-behavior documentation.
-- When documentation and implementation differ, fix the documentation or the implementation in the same change.
+- Plan and future-design documents are the only exception. Mark them explicitly as plans and keep
+  them separate from current-behavior documentation.
+- When documentation and implementation differ, fix the documentation or the implementation in the
+  same change.
 - Incorrect documentation is worse than missing documentation.
 
 ---
@@ -61,22 +68,26 @@ Use one primary mode per document:
 - **Reference** - complete, factual description of interfaces, options, and behavior.
 - **Explanation** - background, rationale, and design decisions.
 
-This is the Diátaxis distinction. Do not mix modes without a clear reason; move unrelated content to the document that owns it.
+This is the Diátaxis distinction. Do not mix modes without a clear reason; move unrelated content to
+the document that owns it.
 
 ---
 
 # 5. User-Centric Structure
 
 - Answer "How do I start?" before explaining architecture.
-- Every primary document includes a Quick Start: minimal, executable steps that assume no prior context.
-- Make content skimmable: descriptive headings, meaningful link text, and the key concept first in each paragraph or list item.
+- Every primary document includes a Quick Start: minimal, executable steps that assume no prior
+  context.
+- Make content skimmable: descriptive headings, meaningful link text, and the key concept first in
+  each paragraph or list item.
 - Put background and design details after usage instructions.
 
 ---
 
 # 6. Copy-Paste Examples
 
-- Examples are complete, tagged, and real. Avoid pseudocode and partial snippets unless the context requires them.
+- Examples are complete, tagged, and real. Avoid pseudocode and partial snippets unless the context
+  requires them.
 - Every command is executable as written in the environment it claims.
 - Show expected output when it helps a reader confirm success.
 - Prefer a few common workflows over an example for everything.
@@ -110,12 +121,17 @@ Documentation is verified like code:
 
 - Run every command and example as written; fix or remove anything that fails.
 - Never document a workflow you have not executed or otherwise verified.
-- Resolve every link, anchor, and cross-reference.
-- Build or render the documentation and treat warnings as errors where possible.
-- Automate checks in CI: documentation build, link checking, prose/style linting, and executable code samples.
+- Resolve every link, anchor, and cross-reference. Run the shared checker from the
+  workspace root: `node agent-dev-env/scripts/check-docs.mjs --root .`. It checks
+  local links, anchors, section references, shared-rule format, skill templates,
+  and the canonical OpenCode instruction contract; CI and the lifecycle skills
+  run it when documentation, rules, or skills change.
 - Review documentation against the implementation in the same change that alters behavior.
-- Keep versioned documentation aligned with the version it describes; mark deprecated content explicitly.
-- If a claim cannot be verified, mark it as unverified or remove it. Do not present guesses as facts.
+- If a claim cannot be verified, mark it as unverified or remove it. Do not present guesses as
+  facts.
+- Check ownership and check maintenance belong to
+  `source-of-truth-standards.md` §4 and §5; update the checker or tests in the
+  same change when a machine-verifiable contract changes.
 
 ---
 

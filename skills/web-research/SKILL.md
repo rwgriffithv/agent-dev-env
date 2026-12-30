@@ -15,14 +15,12 @@ that are not present in the local codebase.
 
 ## Execution Rules
 
-- **Operator announcement:** announce `Skill: web-research | Rules: <selected-rules>` at entry
-  before substantive work, and announce every invoked or handed-off skill and its rules the
-  same way before it proceeds; list only rules selected for the task.
-- **Working artifacts:** create and maintain any persisted research note per
-  `agent-dev-env/rules/agent-artifacts.md` §4.
+- **Working artifacts:** when the result must survive the session, create or open the
+  research note as findings are verified and update it at finding time, per
+  `agent-dev-env/rules/agent-artifacts.md` §4; otherwise keep the result in the response.
 
 ### Phase 1: Targeted Discovery
-- **Model role:** primary reasoning model; prefer deep reasoning and large context (200k+).
+- **Model role:** primary reasoning model.
 - **Tool discipline:** follow `mcp-etiquette.md` for search and fetch; do not restate it here.
 - **Substrate:** `websearch` and `web-fetch`; the research-note path defined in this skill
   for a persisted note.
@@ -41,7 +39,7 @@ that are not present in the local codebase.
 - **Rules:** compare findings with `agent-dev-env/rules/rules.md` and the project's `rules/`.
 - **Conflict:** when external guidance conflicts with local standards, state the conflict and
   the trade-off instead of silently choosing one.
-- **Persistence:** if the result must survive the session, write a research note at
+- **Persistence:** when the result must survive the session, maintain the research note at
   `docs/tmp/YYYY-MM-DDTHHMMSSZ-<topic>-research.md` with the question, sources, findings,
   conflicts, and remaining uncertainty; otherwise keep it in the response.
 

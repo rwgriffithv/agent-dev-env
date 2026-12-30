@@ -36,6 +36,9 @@ Before committing:
 
 - ensure code compiles successfully
 - ensure tests pass (if applicable)
+- report only checks actually run; record unavailable checks and run the
+  closest available alternative
+- never claim an unrun check passed
 
 Only allow broken builds if explicitly marked as:
 

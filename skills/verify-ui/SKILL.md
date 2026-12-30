@@ -16,11 +16,9 @@ of a critical flow such as login or checkout.
 
 ## Execution Rules
 
-- **Operator announcement:** announce `Skill: verify-ui | Rules: <selected-rules>` at entry
-  before substantive work, and announce every invoked or handed-off skill and its rules the
-  same way before it proceeds; list only rules selected for the task.
-- **Working artifacts:** create and maintain any persisted verification note per
-  `agent-dev-env/rules/agent-artifacts.md` §4.
+- **Working artifacts:** when a durable selector or flakiness finding will be persisted,
+  create or update the verification note at finding time per
+  `agent-dev-env/rules/agent-artifacts.md` §4; a simple pass needs no artifact.
 
 ### Phase 1: Prepare
 - **Model role:** operator-selected; use the primary reasoning model when interpreting
@@ -53,8 +51,8 @@ of a critical flow such as login or checkout.
 ### Phase 4: Cleanup and Report
 - Close the browser context and leave the dev server in a clean state.
 - Report the scenario, steps, assertions, result, and evidence.
-- Record durable selector or flakiness findings using the timestamped working-document
-  convention in `agent-artifacts.md` §4 (prefer `docs/tmp/`).
+- Record durable selector or flakiness findings in the verification note created at finding
+  time, using the path convention in `agent-artifacts.md` §4 (prefer `docs/tmp/`).
 
 **Validation and completion**
 - The scenario names the route, steps, and expected results.

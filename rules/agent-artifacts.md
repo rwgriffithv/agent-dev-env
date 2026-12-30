@@ -60,11 +60,21 @@ in `/tmp`, and do not use the repository tree as scratch space.
 # 4. Working Documents
 
 - Durable agent-written analysis goes in the project's `docs/tmp/` directory:
-  feature plans, audit reports, post-mortems, and research notes.
-- Create a working document promptly once a skill starts producing it, and update it
-  incrementally after each verified finding, decision, or completed step rather than deferring
-  all writes until completion. Progress must survive context compaction and interrupted
-  reasoning.
+  plans, audit reports, post-mortems, research notes, review records, dependency
+  reports, implementation statuses, UI verification notes, and ad hoc working
+  notes.
+- This section owns the general incremental-artifact contract for every
+  persisted agent working document, including artifacts created ad hoc or by
+  any skill. Create or open the document when persistence begins and update it
+  as important findings, decisions, and progress emerge. Rewrite, edit, or
+  append as appropriate; update the content instead of keeping an append-only
+  journal or progress log.
+- Important incremental progress must be persisted in the artifact itself before
+  continuing. Do not carry substantive thinking through one or more context
+  compactions without preserving that progress in the artifact.
+- Skills that persist no working document (for example `explore-code` and
+  `local-ollama`) have no artifact obligation. Artifact-owning skills reference
+  this section and record their own triggers instead of restating this contract.
 - `docs/tmp/` lives in the workspace, so these documents persist across
   devcontainer launches and rebuilds. Projects gitignore it; treat it as local
   working material, not published documentation.
@@ -76,16 +86,19 @@ in `/tmp`, and do not use the repository tree as scratch space.
 | Artifact | Owner |
 |---|---|
 | Plan | [`design-change`](../skills/design-change/SKILL.md) |
+| Implementation status | [`implement-change`](../skills/implement-change/SKILL.md) |
 | Audit report | [`audit-change`](../skills/audit-change/SKILL.md) |
 | Post-mortem | [`diagnose-failure`](../skills/diagnose-failure/SKILL.md) |
 | Research note | [`web-research`](../skills/web-research/SKILL.md) |
 | Review record | [`review-council`](../skills/review-council/SKILL.md) |
 | Dependency audit and update report | [`update-dependencies`](../skills/update-dependencies/SKILL.md) |
+| UI verification note | [`verify-ui`](../skills/verify-ui/SKILL.md) |
 
-`review-council` owns its review record filenames and `implement-change` works from the
-existing plan; see their skills for how they record decisions and implementation status.
-Other persisted notes use `docs/tmp/` or another gitignored directory, preferring
-`docs/tmp/`, and follow the timestamp prefix above.
+`review-council` owns its review record filenames and `implement-change` updates
+the existing plan's implementation status; see their skills for how they record
+decisions and progress. Other persisted notes use `docs/tmp/` or another
+gitignored directory, preferring `docs/tmp/`, and follow the timestamp prefix
+above.
 
 - Permanent documentation (architecture, decisions, reference) does not belong
   in `docs/tmp/`. Follow `documentation-standards.md` and the project's own

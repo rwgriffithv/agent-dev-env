@@ -14,12 +14,8 @@ designing or changing them.
 
 ## Execution Rules
 
-- **Operator announcement:** announce `Skill: explore-code | Rules: <selected-rules>` at entry
-  before substantive work, and announce every invoked or handed-off skill and its rules the
-  same way before it proceeds; list only rules selected for the task.
-
 ### Phase 1: Source Discovery
-- **Model role:** primary reasoning model; prefer deep reasoning and large context (200k+).
+- **Model role:** primary reasoning model.
 - **Substrate:** the shared rule router; the project's source tree and search tooling.
 - **Docs:** find README files, `docs/`, and relevant Markdown without scanning dependencies.
 - **Code:** search the project's source files with the project's search tooling. Go examples:

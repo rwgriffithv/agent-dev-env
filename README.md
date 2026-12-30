@@ -232,7 +232,10 @@ These contain project-specific standards such as:
 * deployment requirements
 * testing expectations
 
-OpenCode loads only `AGENTS.md` and `agent-dev-env/rules/rules.md`. The shared router directs the agent to load the shared rules in `agent-dev-env/rules/` and the project-specific rules in `rules/` that apply to the task (see [`rules/meta-engineering.md`](rules/meta-engineering.md) §4.1).
+OpenCode's instruction sources are defined in [`opencode.json`](.devcontainer/base/opencode.json).
+The shared router in [`rules/rules.md`](rules/rules.md) directs the agent to load the
+shared rules in `agent-dev-env/rules/` and the project-specific rules in `rules/` that
+apply to the task.
 
 ## Project Agent Context
 
@@ -261,11 +264,9 @@ in `web-deploy-env`, but project-specific conventions belong in the project's `r
 
 The operator-gated flow in [Operator Workflow](#operator-workflow) applies to the core
 lifecycle skills: `design-change`, `review-council`, `implement-change`, and `audit-change`.
-Supporting skills are used within a stage or independently. Every skill announces the active
-skill ID and selected rules to the operator on entry and at every skill invocation or
-handoff; the requirement is owned by
-[`rules/meta-engineering.md`](rules/meta-engineering.md) §3.1. Agent obligations and model
-roles are in [`rules/meta-engineering.md`](rules/meta-engineering.md) §8.
+Supporting skills are used within a stage or independently. Operator announcements are
+owned by [`rules/rules.md`](rules/rules.md#5-operator-announcements); model roles are in
+[`rules/meta-engineering.md`](rules/meta-engineering.md) §5.
 
 Supporting skills: [`explore-code`](skills/explore-code/SKILL.md),
 [`web-research`](skills/web-research/SKILL.md),
@@ -278,10 +279,10 @@ Supporting skills: [`explore-code`](skills/explore-code/SKILL.md),
 
 # Operator Workflow
 
-This is the operator-facing procedure for the skill lifecycle. The agent's obligations and
-model roles are in [`rules/meta-engineering.md`](rules/meta-engineering.md) §8; approval
-recording is in [`rules/operator-approval.md`](rules/operator-approval.md); working artifact
-locations are in [`rules/agent-artifacts.md`](rules/agent-artifacts.md). The agent can carry
+This is the operator-facing procedure for the skill lifecycle. Model roles are in
+[`rules/meta-engineering.md`](rules/meta-engineering.md) §5; approval recording is in
+[`rules/operator-approval.md`](rules/operator-approval.md); working artifact locations are
+in [`rules/agent-artifacts.md`](rules/agent-artifacts.md). The agent can carry
 work between stages in a session, but it must stop at every gate. There is no fully
 automated design-to-audit pipeline. After `implement-change`, the agent continues directly
 into `audit-change` unless an approval item is pending; it does not wait for a separate

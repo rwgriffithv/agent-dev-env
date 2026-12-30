@@ -15,10 +15,6 @@ Use when the user asks to run a local model, configure Ollama with OpenCode, or 
 
 ## Execution Rules
 
-- **Operator announcement:** announce `Skill: local-ollama | Rules: <selected-rules>` at entry
-  before substantive work, and announce every invoked or handed-off skill and its rules the
-  same way before it proceeds; list only rules selected for the task.
-
 ### Phase 1: Confirm Opt-In
 - **Model role:** operator-selected.
 - **Substrate:** the "Local Ollama Models" section of `agent-dev-env/README.md` and

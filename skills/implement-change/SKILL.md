@@ -19,10 +19,8 @@ re-plan, or fix unrelated issues.
 
 ## Execution Rules
 
-- **Operator announcement:** announce `Skill: implement-change | Rules: <selected-rules>` at
-  entry before substantive work, and announce every invoked or handed-off skill and its rules
-  the same way before it proceeds; list only rules selected for the task.
-- **Working artifacts:** maintain the approved blueprint's implementation status per
+- **Working artifacts:** create or update the approved blueprint's implementation status
+  before and after each verified increment, per
   `agent-dev-env/rules/agent-artifacts.md` §4.
 
 ### Phase 1: Preflight
@@ -38,12 +36,11 @@ re-plan, or fix unrelated issues.
 - **Substrate:** the shared rule router (including `git-workflow.md`); the project supplies
   its build, test, and lint commands.
 - **Lightweight mode:** if the approved plan is a reduced-flow plan, re-check the criteria in
-  `agent-dev-env/rules/meta-engineering.md` §8.2 before starting. If the diff grows beyond a
-  small, localized change, stop and ask the operator whether to promote to the full flow.
-- **Model role:** use the operator-selected code-optimized model. Prefer strong patch
-  generation and tool use, high SWE-bench/agentic results, and large context (200k+ preferred;
-  64k minimum for small, localized changes). Do not use the primary reasoning model for bulk
-  implementation.
+  [`README.md` §Reduced Flow](../../README.md#reduced-flow) before starting. If the diff grows
+  beyond a small, localized change, stop and ask the operator whether to promote to the full
+  flow.
+- **Model role:** use the operator-selected code-optimized model; do not use the primary
+  reasoning model for bulk implementation.
 
 ### Phase 2: Build the Checklist
 - Derive one task per plan item; map each task to files and the narrowest relevant check.
@@ -58,10 +55,14 @@ re-plan, or fix unrelated issues.
 - Implement the smallest coherent increment.
 - Run the narrowest check that proves it; broaden only when the increment touches shared
   behavior.
+- **Docs, rules, and skills checker:** when the change touches docs, rules, or skills, run
+  `node agent-dev-env/scripts/check-docs.mjs --root .` unconditionally from the workspace
+  root and record the result; when none changed, record
+  `Not applicable (no docs/rules/skills changed)`.
 - **Local commit:** once an increment verifies, commit it locally following
   `agent-dev-env/rules/git-workflow.md`; never bypass the rule's opt-out or push gate.
-- Update the plan's implementation status after each verified increment; record commit
-  hashes and any regrouping.
+- **Plan status:** update the approved plan's implementation status before and after each
+  verified increment; record commit hashes and any regrouping.
 - Record the result and keep the diff limited to the plan.
 - **Scope rule:** do not fix unrelated issues; record them for `audit-change` or a new plan.
 - **Deviation rule:** if the plan is wrong or incomplete, or requirements or approved
@@ -94,6 +95,8 @@ re-plan, or fix unrelated issues.
 - Every plan item is implemented or explicitly deferred with operator approval.
 - The plan records implementation status for every item, deviations, and any deferred items.
 - All required checks pass or exceptions are documented.
+- The docs/rules/skills checker passed, or the handoff records
+  `Not applicable (no docs/rules/skills changed)`.
 - The local commit series and workflow base per affected repository are recorded, or the
   operator's opt-out is recorded.
 - The host-verification package is complete or marked not applicable.

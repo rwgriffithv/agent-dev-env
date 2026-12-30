@@ -22,10 +22,8 @@ already exists.
 
 ## Execution Rules
 
-- **Operator announcement:** announce `Skill: design-change | Rules: <selected-rules>` at entry
-  before substantive work, and announce every invoked or handed-off skill and its rules the
-  same way before it proceeds; list only rules selected for the task.
-- **Working artifacts:** create and maintain the blueprint per
+- **Working artifacts:** create or open the blueprint at the Phase 3 path before research and
+  persist important findings and decisions in it before continuing, per
   `agent-dev-env/rules/agent-artifacts.md` §4.
 
 ### Phase 1: Frame and Research
@@ -55,9 +53,9 @@ already exists.
   acceptance criteria.
 - **Decision:** select one option and record why the alternatives were rejected.
 - **Lightweight mode:** use the short plan only when every reduced-flow criterion in
-  `agent-dev-env/rules/meta-engineering.md` §8.2 holds. Skip the full option analysis and
-  `review-council`; record the reduced-flow decision in the blueprint. If any criterion
-  fails, use the full flow.
+  [`README.md` §Reduced Flow](../../README.md#reduced-flow) holds. Skip the full option
+  analysis and `review-council`; record the reduced-flow decision in the blueprint. If any
+  criterion fails, use the full flow.
 
 ### Phase 3: Write the Blueprint
 - **Path:** `docs/tmp/YYYY-MM-DDTHHMMSSZ-PLAN-<title>.md`; this is working material, not
@@ -71,6 +69,9 @@ already exists.
 - **Owning sources:** name the authoritative owner for each changed fact, contract,
   configuration shape, schema, rule, or documentation claim, and update that owner;
   other places link to it (`agent-dev-env/rules/source-of-truth-standards.md`).
+- **Owner and check impact:** identify machine-verifiable contracts, the checks or tests
+  that enforce them, and whether the checker or self-consistency tests must change with
+  the owner (`agent-dev-env/rules/source-of-truth-standards.md` §4 and §5).
 - **File map:** use relevant source paths; identify the owning repository or working tree
   for each path and likely logical concerns, but leave exact commit boundaries and commit
   count to `implement-change` as work evolves. Never assume a framework layout such as
@@ -82,8 +83,7 @@ already exists.
   or a revert. Mark it not applicable with a reason otherwise.
 - **Approval record:** apply `operator-approval.md`; record every item needing direction with
   options, recommendation, impact, and `Pending` status.
-- **Model role:** use the primary reasoning model; prefer deep reasoning and large context
-  (200k+).
+- **Model role:** use the primary reasoning model.
 
 ### Phase 4: Approve and Hand Off
 - **Review routing:** apply `review-council`'s `When to use me` section to decide whether the

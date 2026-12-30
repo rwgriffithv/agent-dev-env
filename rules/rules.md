@@ -2,7 +2,8 @@
 
 This file defines how rules should be interpreted in this system.
 
-Its purpose is to reduce context overload by ensuring rules are applied selectively rather than treated as a single always-on prompt.
+Its purpose is to reduce context overload by ensuring rules are applied selectively rather than
+treated as a single always-on prompt.
 
 ---
 
@@ -79,42 +80,73 @@ When working:
 3. Select relevant rules:
    - use `agent-dev-env/rules/` for infrastructure, general principles, and work on submodule files
    - use `rules/` for parent-project application work
-   - when work spans parent and submodules, apply each set to the files it governs; neither overrides the other
+   - when work spans parent and submodules, apply each set to the files it governs; neither
+     overrides the other
    - when work defines, changes, or repeats a fact, contract, schema,
      configuration shape, rule, skill, or documentation claim, include
      `source-of-truth-standards.md`
-   - relax repository conventions (layout, docs, commits, tests) for temporary work; safety, secrets, and destructive-operation rules always apply
+   - relax repository conventions (layout, docs, commits, tests) for temporary work; safety,
+     secrets, and destructive-operation rules always apply
 
 4. Apply only the selected rules.
 
 ---
 
-# 4. Rule Index
+# 4. OpenCode Instruction Injection
+
+OpenCode's instruction sources are owned by `agent-dev-env/.devcontainer/base/opencode.json`.
+The policy is that the canonical configuration lists explicit relative path strings, with
+no globs, and includes `AGENTS.md` and `agent-dev-env/rules/rules.md`. That keeps the shared
+router always injected and makes project instructions explicit.
+
+This rule owns the policy; the configuration owns the list. Bootstrap and force-refresh
+behavior belongs to the toolkit README and bootstrap scripts.
+
+---
+
+# 5. Operator Announcements
+
+The agent announces its active skill and selected rules so the operator can see which
+constraints are in effect.
+
+- Before substantive work in a skill, announce with the label
+  `**Operator announcement:**` and the format
+  `Skill: <skill-id> | Rules: <selected-rules>`.
+- At every skill invocation or handoff, announce the invoked or handed-off skill and its
+  selected rules the same way before it proceeds.
+- List only the rules selected for the task.
+
+This rule is the single owner of the announcement contract. Skills and documentation
+reference it instead of restating it.
+
+---
+
+# 6. Rule Index
 
 The shared rules directory contains:
 
 | Rule | Applies to |
 |---|---|
-| `agent-artifacts.md` | Where agents write and maintain artifacts: persistent session state (`.opencode-state/`), disposable scratch (`/tmp/opencode/`), and working documents (`docs/tmp/`), with incremental updates, the decision order, UTC timestamp filename prefix, and naming owners |
+| `agent-artifacts.md` | Where agents write and maintain artifacts: persistent session state (`.opencode-state/`), disposable scratch (`/tmp/opencode/`), and working documents (`docs/tmp/`), with the general incremental-artifact contract, decision order, UTC timestamp filename prefix, and naming owners |
 | `client-ip-standards.md` | Real client IP behind proxies/tunnels: private-peer trust, CF-Connecting-IP at the edge (never X-Forwarded-For), X-Client-IP only for backend-only services, validation |
 | `config-standards.md` | Configuration layering, format selection, precedence, secrets, first-boot seeds, validation ownership, contract checks |
 | `container-standards.md` | Container images and Compose: users, layers, privileges, filesystem, network exposure, Dockerfile vs. Compose responsibilities, Compose interpolation guards, healthchecks, dev-only agent state |
 | `css-standards.md` | Frontend visual standards: visual hierarchy and shared primitives, form/control layout and states, stylesheet ownership and slot hooks, naming, specificity, tokens, responsive layout/media, rendered verification |
 | `database-standards.md` | Schema design, naming, current-shape changes, queries, SQLite pragmas, service initialization, backups |
-| `documentation-standards.md` | Documentation scope and accuracy: documentation ownership, submodule ownership, consistency with implementation, Quick Start first |
+| `documentation-standards.md` | Documentation scope and accuracy: documentation ownership, submodule ownership, consistency with implementation, Quick Start first, link and verification checks |
 | `env-standards.md` | Environment files: ownership split, naming, required/optional/generated/first-boot values, empty-is-unset, shell overrides, secrets, initialization |
 | `git-workflow.md` | Branch, atomic incremental local commit series, unpushed-history squash safety, operator push gate, ignore-pattern, and review conventions |
 | `go-standards.md` | Go backend services: stdlib-first, explicit error wrapping, context propagation, dependency injection, package design, concurrency and shutdown, table-driven tests |
 | `logging-standards.md` | Service logging: structured stdout output, generic `LOG_LEVEL`, access-log silence, stable fields, privacy, and logging tests |
 | `mcp-etiquette.md` | Using MCP tools and external tool servers |
-| `meta-engineering.md` | Maintaining the toolkit: rule-system architecture and rule-file format; Skills requirements and `SKILL.md` template; change lifecycle, operator approval, and model roles; OpenCode integration, bootstrap safety, and verification |
+| `meta-engineering.md` | Rule and skill authoring and format, the `SKILL.md` template, model roles, and self-healing maintenance |
 | `migration-standards.md` | Migration policy: principled breaking changes; no lifecycle migration or compatibility logic; current-shape backups |
 | `operator-approval.md` | Operator approval gates: stop conditions, question format, approval records, and statuses for design, review, implementation, and audit |
 | `resource-protection-standards.md` | Server-owned rate limiting and capacity protection: authority, key selection, bounded state, HTTP/WebSocket response contracts, ownership, and verification |
 | `scripting-standards.md` | Shell scripts: strict mode, ShellCheck, idempotency, safety guards, consumer-config pass-through |
 | `seeding-standards.md` | General service initialization: schema/settings self-init, initial content/accounts, idempotency, one-shot jobs, credentials, failure semantics, no migration logic in seeding, storage, testing |
 | `simplicity-standards.md` | Simplicity and lifecycle: match guarantees to teardown, best-effort operations, one owner per cleanup, dead code and compatibility shims, speculative machinery, defensive-check boundaries |
-| `source-of-truth-standards.md` | Cross-cutting ownership: one authoritative owner per fact, contract, rule, or document claim; references instead of restatements; generated-copy verification; conflict resolution; design, review, and audit enforcement |
+| `source-of-truth-standards.md` | Cross-cutting ownership: one authoritative owner per fact, contract, rule, or document claim; references instead of restatements; generated-copy and check verification; conflict resolution; design, review, and audit enforcement |
 | `typescript-standards.md` | TypeScript web applications: strict types, runtime boundary validation and mapping, explicit UI state and form contracts, code structure/readability, bounded external calls, unit/boundary testability |
 | `vue-standards.md` | Vue 3 SPAs (Vite, Pinia, Vue Router): SFC structure, view/form composition and UI state rendering, feature/API/store boundaries, Pinia setup stores, router guards, accessibility, async lifecycle, component/E2E testing |
 

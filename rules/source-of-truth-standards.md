@@ -58,7 +58,10 @@ skills. Do not repeat those domain ownership tables here.
 # 4. Changing and Reconciling
 
 - Change the authoritative owner first, then update consumers, references,
-  examples, tests, and documentation in the same change.
+  examples, tests, checks, and documentation in the same change.
+- When an owner changes a contract that a check or test implements, update that
+  check and its self-consistency tests in the same change; stale checks are
+  defects.
 - When two sources disagree, treat the owner as authoritative and reconcile the
   other in the same change; never patch a copy so the disagreement persists.
 - When an owner moves, is renamed, or is removed, update every reference and
@@ -68,14 +71,23 @@ skills. Do not repeat those domain ownership tables here.
 
 # 5. Enforcement
 
+- Every machine-verifiable ownership invariant must have an automated check;
+  project-specific checks cover local owners, and the shared checker covers
+  shared rules, skills, documentation, and the canonical configuration contract.
+- A checker is a verified implementation of the owners, not a second owner.
+  Derive its expectations from the owner when practical, and self-consistency
+  tests must fail when the owner's shape and the checker diverge.
+- Automated links, generated copies, synchronized tables, and configuration
+  contracts are checked in CI and by the lifecycle skills when their scope
+  applies. Remove checks and tests when their owner or contract is removed.
 - Design work identifies the owning source for changed facts, contracts, and
   configuration shapes and rejects parallel definitions.
-- Review checks for duplicated authority, copied policy, stale references, and
-  unverified generated copies; it rejects overengineering that creates a second
-  owner.
+- Review checks for duplicated authority, copied policy, stale references,
+  unverified generated copies, and claims of checks or enforcement without a
+  concrete mechanism; it rejects overengineering that creates a second owner.
 - Audit reports duplicated or conflicting owners, stale copies, unverified
-  generated material, and broken references as findings, and verifies that
-  links and checks cover the owner.
-- Projects may add automated checks for links, generated copies, synchronized
-  tables, and configuration contracts. Semantic ownership remains a design,
-  review, and audit responsibility.
+  generated material, broken references, and unverified check claims as
+  findings, and verifies that links and checks cover the owner.
+- Semantic ownership decisions remain a design, review, and audit
+  responsibility; automated checks verify only the structural contracts they
+  implement.

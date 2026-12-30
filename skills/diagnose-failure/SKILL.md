@@ -15,14 +15,14 @@ analysis instead of a guessed fix.
 
 ## Execution Rules
 
-- **Operator announcement:** announce `Skill: diagnose-failure | Rules: <selected-rules>` at
-  entry before substantive work, and announce every invoked or handed-off skill and its rules
-  the same way before it proceeds; list only rules selected for the task.
-- **Working artifacts:** create and maintain the post-mortem per
+- **Working artifacts:** create or open the diagnosis/post-mortem record when evidence and
+  hypothesis work begins and keep it current as findings and evidence are verified, per
   `agent-dev-env/rules/agent-artifacts.md` §4.
 
 ### Phase 1: Contextualize
-- **Model role:** primary reasoning model; prefer deep reasoning and large context (200k+).
+- **Model role:** primary reasoning model.
+- **Record:** open `docs/tmp/YYYY-MM-DDTHHMMSSZ-<issue-summary>-post-mortem.md` and record
+  verified symptoms, evidence, and hypotheses there as the investigation proceeds.
 - **Rule routing:** start from `agent-dev-env/rules/rules.md`; load only rules that govern the
   failing code and its runtime.
 - **Substrate:** the shared rule router; the project's logs, runtime, and debug commands.
@@ -53,7 +53,8 @@ analysis instead of a guessed fix.
 ### Phase 4: Fix and Post-Mortem
 - Apply the smallest fix that addresses the root cause; do not fold in unrelated cleanup.
 - Re-run the reproduction and the relevant project checks.
-- Write `docs/tmp/YYYY-MM-DDTHHMMSSZ-<issue-summary>-post-mortem.md` with:
+- Finalize the post-mortem opened in Phase 1 at
+  `docs/tmp/YYYY-MM-DDTHHMMSSZ-<issue-summary>-post-mortem.md` with:
   - Issue and impact.
   - Symptoms and environment.
   - Evidence and reproduction commands.

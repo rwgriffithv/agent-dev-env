@@ -17,20 +17,21 @@ These files define the shared runtime that is bootstrapped into projects consumi
 
 ## Configuration
 
-The build process for this dev container is configurable using environment variables. These variables allow you to point the build process to custom registries or alternative base images while maintaining sensible defaults.
+The build process for this dev container is configurable using environment variables.
+[`Dockerfile`](Dockerfile) owns the build arguments, their defaults, and the image
+resolution logic. The default base image is provided by the companion `web-deploy-env`
+deployment toolkit; it is a default, not a hard dependency, and you may point
+`AGENT_DEV_BASE_IMAGE` at any Debian-based image under your registry prefix that carries
+the toolchains you need.
 
-| Variable | Description | Default |
-| --- | --- | --- |
-| `IMAGE_REGISTRY` | The registry or organization prefix used for pulling base images. | `local` |
-| `AGENT_DEV_BASE_IMAGE` | The registry-relative image name to use as the build foundation. | `web-deploy-dev-base:latest` |
-
-The default base image is provided by the companion `web-deploy-env` deployment toolkit. The name is resolved against `IMAGE_REGISTRY`, so `IMAGE_REGISTRY` is the single prefix for every base image. That is a default, not a hard dependency: you may replace it with any Debian-based image that already carries the toolchains you need by publishing it under your registry prefix.
-
-This devcontainer is development-only. Agentic/editor tooling, Chrome, and Playwright are layered here and never flow into deployment images; deployment stacks do not include `agent-dev-env`.
+This devcontainer is development-only. Agentic/editor tooling, Chrome, and Playwright are
+layered here and never flow into deployment images; deployment stacks do not include
+`agent-dev-env`.
 
 ### How to Override
 
-To customize these values, **export them in your shell** before launching the dev container:
+Export the build arguments in your shell before launching the dev container; see
+[`Dockerfile`](Dockerfile) for the current argument names and defaults.
 
 ```bash
 # Example: Using a custom registry for your base images
@@ -39,16 +40,6 @@ export IMAGE_REGISTRY=ghcr.io/my-custom-org
 ```
 
 The devcontainer build resolves `${localEnv:...}` from the host process environment. A value in `.env` configures the toolkit's `bootstrap.sh`, but it is **not** visible to the devcontainer build; export the same value in the shell (or set it in your shell profile) to keep both paths consistent.
-
-### Resolution Logic
-
-The build process resolves the base image using a chained fallback mechanism:
-
-1. It first checks for an explicit `AGENT_DEV_BASE_IMAGE`.
-2. If unset or empty, it defaults to `web-deploy-dev-base:latest`.
-3. `IMAGE_REGISTRY` is always prefixed; if it is also missing, it defaults to `local`.
-
-This allows for seamless local development while providing the flexibility to switch between custom base images without modifying the `Dockerfile`.
 
 ### Persistent OpenCode state
 
@@ -76,12 +67,11 @@ The image creates `/tmp/opencode` with mode `0700`, owned by `developer`. Toolin
 
 ### Permission policy
 
-`opencode.json` allows shell commands by default and layers a short blacklist on top, so routine work runs without prompts:
-
-- **Denied:** `sudo`, `su`, `mkfs*`, `dd`, `mount`, `umount`, `shutdown`, `reboot`, `rm -rf` against `.opencode-state` or `~/.local/share/opencode`, `rm -f` against `opencode.db*`, `git push --force*`, `git push -f`, and edits under `.git/`.
-- **Ask:** `git push`, `ssh`, and `scp`, which affect remotes or other hosts.
-
-This is an accident guard, not a security boundary. Shell matching is literal glob text, so flag reordering or alternate binaries can bypass a rule; the container itself is unprivileged with no Docker socket. Saved "Allow always" approvals from the client remain project-scoped and cannot override a deny.
+[`opencode.json`](opencode.json) owns the shell permission rules. They are an accident
+guard, not a security boundary: shell matching is literal glob text, so flag reordering or
+alternate binaries can bypass a rule, and the container itself is unprivileged with no
+Docker socket. Saved "Allow always" approvals from the client remain project-scoped and
+cannot override a deny.
 
 ---
 
