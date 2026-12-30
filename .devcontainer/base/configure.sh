@@ -58,14 +58,55 @@ check_state_mount() {
     fi
 }
 
+usage() {
+    cat <<'EOF'
+Usage: configure.sh [options]
+
+Options:
+  --check-state    Verify the persistent OpenCode state mounts and exit
+  --check-runtime  Verify the Node runtime and exit
+  --force          Overwrite an existing OpenCode configuration
+  -h, --help       Show this help
+EOF
+}
+
+FORCE_OVERWRITE=false
+CHECK_STATE=false
+CHECK_RUNTIME=false
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --check-state)
+            CHECK_STATE=true
+            ;;
+        --check-runtime)
+            CHECK_RUNTIME=true
+            ;;
+        --force)
+            FORCE_OVERWRITE=true
+            ;;
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        *)
+            fail "Unknown option: $1"
+            ;;
+    esac
+    shift
+done
+
 # The remote-dev entrypoint runs one preflight at a time and must fail closed:
 # continuing with either a missing state mount or the wrong Node runtime would
 # diverge silently from the workspace contract.
+if [[ "$CHECK_STATE" == "true" && "$CHECK_RUNTIME" == "true" ]]; then
+    fail "--check-state and --check-runtime cannot be combined."
+fi
 CHECK_MODE=""
-case "${1:-}" in
-    --check-state) CHECK_MODE="state" ;;
-    --check-runtime) CHECK_MODE="runtime" ;;
-esac
+if [[ "$CHECK_STATE" == "true" ]]; then
+    CHECK_MODE="state"
+elif [[ "$CHECK_RUNTIME" == "true" ]]; then
+    CHECK_MODE="runtime"
+fi
 
 STATE_SOURCE="./.opencode-state"
 if [[ "$CHECK_MODE" != "runtime" ]]; then
@@ -151,7 +192,7 @@ fi
 
 mkdir -p "$CONFIG_DIR"
 
-if [[ -f "$CONFIG_FILE" && "${1:-}" != "--force" ]]; then
+if [[ -f "$CONFIG_FILE" && "$FORCE_OVERWRITE" != "true" ]]; then
     warn "OpenCode config already exists at $CONFIG_FILE (use --force to overwrite)."
 else
     cp "$SOURCE_CONFIG" "$CONFIG_FILE"
