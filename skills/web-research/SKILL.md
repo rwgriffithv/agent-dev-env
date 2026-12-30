@@ -15,11 +15,13 @@ that are not present in the local codebase.
 
 ## Execution Rules
 
-- **Working artifacts:** when the result must survive the session, create or open the
-  research note as findings are verified and update it at finding time, per
-  `agent-dev-env/rules/agent-artifacts.md` §4; otherwise keep the result in the response.
+- **Working artifacts:** when persisted, maintain the research note under
+  `agent-dev-env/rules/agent-artifacts.md` §4.
 
 ### Phase 1: Targeted Discovery
+- **Persistence:** when the result must survive the session, open
+  `docs/tmp/YYYY-MM-DDTHHMMSSZ-<topic>-research.md` before substantive discovery; if the
+  need arises later, open it and transfer verified source details immediately.
 - **Model role:** primary reasoning model.
 - **Tool discipline:** follow `mcp-etiquette.md` for search and fetch; do not restate it here.
 - **Substrate:** `websearch` and `web-fetch`; the research-note path defined in this skill
@@ -30,7 +32,8 @@ that are not present in the local codebase.
   driven by the ambiguity, not a fixed cap.
 
 ### Phase 2: Source Validation
-- Record title, URL, publication or version date, and why the source is authoritative.
+- Record title, URL, publication or version date, and why the source is authoritative in
+  the research note when persisted.
 - Prefer primary sources over tutorials and aggregators.
 - Confirm the source applies to the project's version; flag when it does not.
 
@@ -39,13 +42,12 @@ that are not present in the local codebase.
 - **Rules:** compare findings with `agent-dev-env/rules/rules.md` and the project's `rules/`.
 - **Conflict:** when external guidance conflicts with local standards, state the conflict and
   the trade-off instead of silently choosing one.
-- **Persistence:** when the result must survive the session, maintain the research note at
-  `docs/tmp/YYYY-MM-DDTHHMMSSZ-<topic>-research.md` with the question, sources, findings,
-  conflicts, and remaining uncertainty; otherwise keep it in the response.
+- **Note contents:** record the question, sources, findings, conflicts, and remaining
+  uncertainty in a persisted research note; otherwise keep the result in the response.
 
 **Validation and completion**
 - Each material claim cites a source with URL and version or date.
 - Conflicts with local rules are explicit.
 - The answer states what is still uncertain.
-- Any persisted note uses `docs/tmp/YYYY-MM-DDTHHMMSSZ-<topic>-research.md` and does not live
-  in a rule or skill.
+- Any persisted research note satisfies `agent-artifacts.md` §4 and does not live in a
+  rule or skill.

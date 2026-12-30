@@ -11,8 +11,7 @@ description: Design a change and produce an operator-approved blueprint before i
   verification.
 - Apply `agent-dev-env/rules/migration-standards.md`: record breaking changes and never
   design around migration, backwards compatibility, or version safety.
-- Write the working blueprint in `docs/tmp/YYYY-MM-DDTHHMMSSZ-PLAN-<title>.md` with an
-  `Operator Approval Required` section.
+- Write the working blueprint with an `Operator Approval Required` section.
 - Stop for operator approval; hand complex plans to `review-council`.
 
 ## When to use me
@@ -22,11 +21,12 @@ already exists.
 
 ## Execution Rules
 
-- **Working artifacts:** create or open the blueprint at the Phase 3 path before research and
-  persist important findings and decisions in it before continuing, per
+- **Working artifacts:** maintain the plan under
   `agent-dev-env/rules/agent-artifacts.md` §4.
 
 ### Phase 1: Frame and Research
+- **Plan:** create the working blueprint at
+  `docs/tmp/YYYY-MM-DDTHHMMSSZ-PLAN-<title>.md`.
 - **Input:** restate the problem, goals, non-goals, acceptance criteria, and constraints.
 - **Ambiguity:** if requirements are contradictory, incomplete, or unclear, apply
   `operator-approval.md` before designing.
@@ -40,7 +40,7 @@ already exists.
   the plan.
 - **Research:** use `explore-code` when existing patterns or boundaries matter. Use
   `web-research` only for external APIs, versions, or unknowns that change the design.
-- **Substrate:** the shared rule router and the `docs/tmp/` plan; name any shared tooling,
+- **Substrate:** the shared rule router and the working plan; name any shared tooling,
   services, or project rules the change depends on.
 
 ### Phase 2: Compare Options
@@ -58,8 +58,6 @@ already exists.
   criterion fails, use the full flow.
 
 ### Phase 3: Write the Blueprint
-- **Path:** `docs/tmp/YYYY-MM-DDTHHMMSSZ-PLAN-<title>.md`; this is working material, not
-  published documentation.
 - **Required sections:** context; goals and non-goals; acceptance criteria; options;
   decision; file map; data, configuration, and API changes (mark breaking changes
   explicitly); risks; validation plan; rollback; host verification; rules applied;
@@ -98,7 +96,7 @@ already exists.
   record: update an existing design document when one covers the area, and create a new one
   only when the decision needs a permanent reference. Use a stable kebab-case filename
   without a date prefix and put the date in the header. Link durable source paths, not the
-  working blueprint in `docs/tmp/`.
+  working blueprint.
 
 **Validation and completion**
 - The blueprint contains every required section and lists the selected rules.
@@ -109,5 +107,6 @@ already exists.
 - The host-verification plan is present or marked not applicable.
 - No implementation code was written.
 - The blueprint is handed to `review-council` or presented for approval.
+- The plan satisfies `agent-artifacts.md` §4 at handoff.
 - The file map identifies owning repositories and leaves exact commit boundaries/count to
   implementation.

@@ -26,13 +26,12 @@ data artifacts; those require a separate `design-change`.
 
 ## Execution Rules
 
-- **Working artifacts:** create or open the dependency report before audit findings are
-  recorded and keep it current as pins, candidates, and decisions are verified, per
+- **Working artifacts:** maintain the dependency report under
   `agent-dev-env/rules/agent-artifacts.md` §4.
 
 ### Phase 1: Scope, Inventory, and Audit
 - **Record:** open `docs/tmp/YYYY-MM-DDTHHMMSSZ-dependencies-report.md` and record verified
-  pins, candidates, and decisions as the audit proceeds.
+  pins, candidates, and decisions.
 - **Rule routing:** start from `agent-dev-env/rules/rules.md`; load only relevant shared
   and project rules, including `operator-approval.md`, `agent-artifacts.md`,
   `git-workflow.md`, `source-of-truth-standards.md`, `documentation-standards.md`, and
@@ -125,8 +124,7 @@ data artifacts; those require a separate `design-change`.
 - **Report-only boundary:** external data artifacts remain unchanged in every phase.
 
 ### Phase 4: Report and Handoff
-- Finalize `docs/tmp/YYYY-MM-DDTHHMMSSZ-dependencies-report.md` opened in Phase 1 (owned by
-  this skill; registered in `agent-artifacts.md` §4), even when no update is applied.
+- Finalize the dependency report opened in Phase 1, even when no update is applied.
 - Include the scope and classes; an audit table with current pin → candidate →
   decision/reason → approval/commit; an `Operator Approval Required` table covering
   every protected candidate with options/recommendation, impact, status, and operator
@@ -147,7 +145,8 @@ data artifacts; those require a separate `design-change`.
 
 **Validation and completion**
 - Every pin class was audited and reported, or explicitly excluded by operator scope;
-  the dependency report exists with all required sections.
+  the dependency report satisfies `agent-artifacts.md` §4 and contains all required
+  sections.
 - External data artifacts are reported only and remain unchanged; any actual update
   points to a separate `design-change`.
 - Required approvals were explicitly requested and recorded before edits; no pending or

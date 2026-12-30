@@ -401,15 +401,16 @@ function extractSection(lines, infos, headingPredicate) {
 }
 
 function extractLabeledBullets(text, label) {
-  const lines = text.split(/\r?\n/);
+  const { lines, infos } = analyzeLines(text);
   const results = [];
   const startPattern = new RegExp(`^- \\*\\*${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}:\\*\\*(.*)$`);
   for (let i = 0; i < lines.length; i += 1) {
+    if (infos[i].inFence) continue;
     const match = lines[i].match(startPattern);
     if (!match) continue;
     const parts = [match[1].trim()];
     let j = i + 1;
-    while (j < lines.length && /^[ \t]+\S/.test(lines[j]) && !/^\s*- /.test(lines[j])) {
+    while (j < lines.length && !infos[j].inFence && /^[ \t]+\S/.test(lines[j]) && !/^\s*- /.test(lines[j])) {
       parts.push(lines[j].trim());
       j += 1;
     }
@@ -621,9 +622,13 @@ export function deriveContracts(root, toolkitDir) {
   }
   const artifactSkills = [];
   const skillLinkPattern = /skills\/([a-z0-9-]+)\/SKILL\.md/g;
-  let linkMatch;
-  while ((linkMatch = skillLinkPattern.exec(workingSection.text)) !== null) {
-    if (!artifactSkills.includes(linkMatch[1])) artifactSkills.push(linkMatch[1]);
+  for (const line of workingSection.lines) {
+    if (!/^\s*\|/.test(line)) continue;
+    let linkMatch;
+    skillLinkPattern.lastIndex = 0;
+    while ((linkMatch = skillLinkPattern.exec(line)) !== null) {
+      if (!artifactSkills.includes(linkMatch[1])) artifactSkills.push(linkMatch[1]);
+    }
   }
   for (const requiredSkill of REQUIRED_ARTIFACT_SKILLS) {
     if (!artifactSkills.includes(requiredSkill)) {
@@ -1249,6 +1254,21 @@ function createChecker(root, toolkitDir, contracts, files, basenameIndex) {
       }
     }
     const script = fm.lines.slice(fm.close + 1).join('\n');
+    const executionPreamble = (() => {
+      let start = -1;
+      let end = info.lines.length;
+      for (let i = 0; i < info.lines.length; i += 1) {
+        if (info.infos[i].inFence) continue;
+        if (start === -1) {
+          const match = info.lines[i].match(/^\s{0,3}##[ \t]+(.+?)[ \t]*$/);
+          if (match && match[1].trim() === 'Execution Rules') start = i + 1;
+        } else if (/^\s{0,3}#{1,3}[ \t]+/.test(info.lines[i])) {
+          end = i;
+          break;
+        }
+      }
+      return { start, end };
+    })();
     const executionSection = (() => {
       let start = -1;
       let end = info.lines.length;
@@ -1283,18 +1303,52 @@ function createChecker(root, toolkitDir, contracts, files, basenameIndex) {
         addDiagnostic(file, 1, `skill restates model-role characteristic matching ${pattern}`);
       }
     }
+    const artifactBullets = extractLabeledBullets(script, 'Working artifacts');
     if (contracts.artifactSkills.includes(dirName)) {
-      const artifactBullets = extractLabeledBullets(script, 'Working artifacts');
-      const hasPointer = artifactBullets.some(
-        (bullet) => /agent-artifacts\.md/.test(bullet.text) && /§4\b/.test(bullet.text),
-      );
-      if (!hasPointer) {
+      if (artifactBullets.length === 0) {
         addDiagnostic(
           file,
           1,
           'artifact-owning skill is missing **Working artifacts:** bullet referencing agent-artifacts.md §4',
         );
+      } else if (artifactBullets.length > 1) {
+        addDiagnostic(
+          file,
+          1,
+          `artifact-owning skill must have exactly one **Working artifacts:** bullet (found ${artifactBullets.length})`,
+        );
+      } else {
+        const bullet = artifactBullets[0];
+        const lineIndex = bullet.line - 1;
+        if (executionPreamble.start === -1 ||
+            lineIndex < executionPreamble.start || lineIndex >= executionPreamble.end) {
+          addDiagnostic(
+            file,
+            1,
+            '**Working artifacts:** bullet must be in the Execution Rules preamble before the first phase',
+          );
+        }
+        if (!/agent-artifacts\.md/.test(bullet.text) || !/§4\b/.test(bullet.text)) {
+          addDiagnostic(
+            file,
+            1,
+            '**Working artifacts:** bullet must reference agent-artifacts.md §4',
+          );
+        }
+        if (/docs\/tmp\//.test(bullet.text)) {
+          addDiagnostic(
+            file,
+            1,
+            '**Working artifacts:** bullet must not embed a docs/tmp/ artifact path',
+          );
+        }
       }
+    } else if (artifactBullets.length > 0) {
+      addDiagnostic(
+        file,
+        1,
+        'skill is not listed in agent-artifacts.md §4 owner table; register it there or remove the **Working artifacts:** bullet',
+      );
     }
     // Silence unused variable warning for executionSection only if needed; keep
     // a check that Execution Rules exists.

@@ -4,11 +4,10 @@ description: Run multi-model adversarial blueprint critiques and adjudicate trad
 ---
 
 ## What I do
-- Review an existing working blueprint (`docs/tmp/YYYY-MM-DDTHHMMSSZ-PLAN-<title>.md`) before
-  implementation.
+- Review an existing working blueprint before implementation.
 - Dispatch parallel critiques from three models with distinct adversarial lenses, each bound
   to an orchestrator-assigned review artifact.
-- Persist each critic's review under the parent project's `docs/tmp/` so reviews survive
+- Persist each critic's review as a durable review artifact so reviews survive
   devcontainer restarts and rebuilds.
 - Separate convergent defects from contested trade-offs without merging incompatible designs.
 - Apply `agent-dev-env/rules/migration-standards.md` as a review criterion: validate
@@ -24,8 +23,8 @@ re-review a plan whose structural decisions are settled.
 
 ## Execution Rules
 
-- **Working artifacts:** apply `agent-dev-env/rules/agent-artifacts.md` §4 to the assigned
-  review artifacts and the updated blueprint.
+- **Working artifacts:** maintain the assigned review artifacts and updated blueprint
+  under `agent-dev-env/rules/agent-artifacts.md` §4.
 - **Model role:** use the `critics` role for the three review lenses and the
   `primary reasoning` role for synthesis and adjudication.
 
@@ -89,9 +88,6 @@ re-review a plan whose structural decisions are settled.
   policy, stale references, and unverified generated copies as defects or overengineering.
   Ask whether any rule, document, or plan claims a check or enforcement exists without
   naming the concrete mechanism or file, and require an owner or removal of the claim.
-- **Persistence:** each critic maintains its own assigned review artifact; the orchestrator
-  verifies the completed record before synthesis.
-
 ### Phase 3: Conflict Extraction
 - Group findings into Convergent Defects (flagged by multiple critics) and Contested
   Trade-Offs (conflicting recommendations). Keep single-critic findings as open risks.
@@ -101,8 +97,6 @@ re-review a plan whose structural decisions are settled.
 ### Phase 4: Synthesis and Plan Update
 - The primary reasoning model performs the final adversarial, YAGNI, and failure-mode pass;
   do not name or hardcode an adjudicator model.
-- Maintain the working blueprint under `agent-dev-env/rules/agent-artifacts.md` §4 as
-  synthesis proceeds.
 - Check each finding against the selected rules, the actual failure mode, and the cost of the
   proposed mechanism.
 - Reject proposed migration, version-safety, compatibility, or old-backup-restore machinery
@@ -131,8 +125,9 @@ re-review a plan whose structural decisions are settled.
 - The orchestrator verified each assigned artifact and that no unrelated tracked files
   changed.
 - The selected rules were checked.
-- Each critic's final review was persisted verbatim in its assigned artifact under
-  `docs/tmp/` before synthesis.
+- Each critic's final review was persisted verbatim in its assigned review artifact
+  before synthesis.
+- The assigned review artifacts and updated blueprint satisfy `agent-artifacts.md` §4.
 - The primary model's synthesis and the proposed decisions are recorded.
 - Migration policy is satisfied.
 - Source-of-truth requirements are satisfied.

@@ -16,9 +16,8 @@ of a critical flow such as login or checkout.
 
 ## Execution Rules
 
-- **Working artifacts:** when a durable selector or flakiness finding will be persisted,
-  create or update the verification note at finding time per
-  `agent-dev-env/rules/agent-artifacts.md` §4; a simple pass needs no artifact.
+- **Working artifacts:** when persisted, maintain the verification note under
+  `agent-dev-env/rules/agent-artifacts.md` §4.
 
 ### Phase 1: Prepare
 - **Model role:** operator-selected; use the primary reasoning model when interpreting
@@ -32,6 +31,9 @@ of a critical flow such as login or checkout.
   documented command when needed.
 - **Rules:** route through `agent-dev-env/rules/rules.md`; load rules that govern the UI and
   the test layer.
+- **Verification note:** when durable selector or flakiness findings are persisted, record
+  them in `docs/tmp/YYYY-MM-DDTHHMMSSZ-<topic>-ui-verification.md`; a simple pass needs no
+  note.
 
 ### Phase 2: Locate and Interact
 - **Selector order:** `getByTestId`, then `getByRole`, then `getByLabel`, then `getByText`.
@@ -51,13 +53,13 @@ of a critical flow such as login or checkout.
 ### Phase 4: Cleanup and Report
 - Close the browser context and leave the dev server in a clean state.
 - Report the scenario, steps, assertions, result, and evidence.
-- Record durable selector or flakiness findings in the verification note created at finding
-  time, using the path convention in `agent-artifacts.md` §4 (prefer `docs/tmp/`).
+- Record durable selector or flakiness findings in the verification note.
 
 **Validation and completion**
 - The scenario names the route, steps, and expected results.
 - Every interaction has a post-action assertion.
 - The result is pass or fail with evidence.
+- Any persisted verification note satisfies `agent-artifacts.md` §4.
 - The browser context is closed and no stray process remains.
 - The project's local deployment or isolated E2E command ran in the devcontainer without
   relying on host-only Docker.

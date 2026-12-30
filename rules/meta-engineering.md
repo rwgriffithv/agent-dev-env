@@ -35,9 +35,12 @@ Skills define reusable agent capabilities (SOPs) across repositories.
 - must follow OpenCode `SKILL.md` format
 - must use a lowercase kebab-case ID that matches its directory
 - must register new working-document artifacts in `agent-artifacts.md`
-- when a skill persists a working document, its Execution Rules must reference
-  `agent-artifacts.md` §4 and must not restate that rule's location, naming, or
-  incremental-update requirements
+- when a skill persists a working document, its Execution Rules must contain
+  exactly one top-level, non-fenced `**Working artifacts:**` bullet in the
+  Execution Rules preamble before the first phase; the bullet names the artifact
+  and any local existence condition, references `agent-artifacts.md` §4, and
+  leaves artifact paths and policy to the owner and the skill's artifact
+  definition
 - must not duplicate a rule; route to the owning rule through `rules.md`
 - must clearly define:
   - purpose
@@ -72,9 +75,9 @@ description: <one-line description of what the skill does>
 <one-to-two sentence guidance on when to invoke this skill>
 
 ## Execution Rules
-- **Working artifacts:** when the skill persists a working document, apply
-  `agent-dev-env/rules/agent-artifacts.md` §4; do not restate its location, naming, or
-  incremental-update rules.
+- **Working artifacts:** when the skill persists a working document, maintain the
+  <artifact> under `agent-dev-env/rules/agent-artifacts.md` §4; name any local
+  existence condition and do not restate policy or paths here.
 - <specific operational constraints>
 - <validation criteria>
 - <completion conditions>
@@ -142,8 +145,6 @@ stay skimmable and cross-referenceable:
   owner changes its template, rule format, model-role labels, announcement literals, or
   configuration contract, update the checker and its self-consistency tests in the same
   change.
-- Skills that persist working documents apply `agent-artifacts.md` §4 and do not keep a
-  parallel copy of its timing, naming, or incremental-update policy.
 - Subagent dispatch that assigns a persisted working document hands the subagent the
   artifact path and a binding to `agent-artifacts.md` §4; task-specific write restrictions
   stay in the dispatching skill.

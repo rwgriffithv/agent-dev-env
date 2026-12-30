@@ -152,6 +152,16 @@ function replaceLabeledBullet(text, label, replacement) {
   return out.join('\n');
 }
 
+function duplicateLabeledBullet(text, label) {
+  const lines = text.split('\n');
+  const start = lines.findIndex((line) => line.startsWith(`- **${label}:**`));
+  assert.notEqual(start, -1, `missing ${label} bullet`);
+  let end = start + 1;
+  while (end < lines.length && /^\s{2,}\S/.test(lines[end])) end += 1;
+  const block = lines.slice(start, end);
+  return [...lines.slice(0, end), ...block, ...lines.slice(end)].join('\n');
+}
+
 test('workspace layouts, missing inputs, and non-git repositories fail closed', async (t) => {
   await t.test('parent workspace passes', (st) => {
     expectPass(createWorkspace(st));
@@ -440,6 +450,71 @@ test('skill template, artifact pointer, role label, and announcement ownership c
     expectFail(ws, /marker|format|label|Operator Announcements/i);
     restore();
   });
+});
+
+test('artifact pointer structure and owner table derivation', async (t) => {
+  const ws = createWorkspace(t);
+  const verify = path.join(ws.toolkit, 'skills', 'verify-ui', 'SKILL.md');
+  const pointer = '- **Working artifacts:** maintain the verification note under\n  `agent-dev-env/rules/agent-artifacts.md` §4.';
+
+  let restore = mutateFile(verify, (text) => duplicateLabeledBullet(text, 'Working artifacts'));
+  expectFail(ws, /exactly one \*\*Working artifacts:\*\* bullet \(found 2\)/);
+  restore();
+
+  restore = mutateFile(verify, (text) =>
+    replaceLabeledBullet(text, 'Working artifacts',
+      '- **Working artifacts:** maintain the verification note under agent-artifacts.md.'));
+  expectFail(ws, /must reference agent-artifacts\.md §4/);
+  restore();
+
+  restore = mutateFile(verify, (text) =>
+    removeLabeledBullet(text, 'Working artifacts').replace(
+      '## What I do\n', `## What I do\n${pointer}\n`));
+  expectFail(ws, /must be in the Execution Rules preamble before the first phase/);
+  restore();
+
+  restore = mutateFile(verify, (text) =>
+    removeLabeledBullet(text, 'Working artifacts').replace(
+      '### Phase 1: Prepare\n', `### Phase 1: Prepare\n${pointer}\n`));
+  expectFail(ws, /must be in the Execution Rules preamble before the first phase/);
+  restore();
+
+  restore = mutateFile(verify, (text) =>
+    `${removeLabeledBullet(text, 'Working artifacts')}\n\`\`\`md\n${pointer}\n\`\`\`\n`);
+  expectFail(ws, /missing \*\*Working artifacts:\*\*/);
+  restore();
+
+  restore = mutateFile(verify, (text) =>
+    replaceLabeledBullet(text, 'Working artifacts',
+      '- **Working artifacts:** maintain the verification note under\n  `docs/tmp/YYYY-MM-DDTHHMMSSZ-ui.md` and\n  `agent-dev-env/rules/agent-artifacts.md` §4.'));
+  expectFail(ws, /must not embed a docs\/tmp\/ artifact path/);
+  restore();
+
+  restore = mutateFile(verify, (text) =>
+    text.replace('- Record durable selector or flakiness findings in the verification note.',
+      '- Record durable selector or flakiness findings in `docs/tmp/example.md`.'));
+  expectPass(ws);
+  restore();
+
+  const explore = path.join(ws.toolkit, 'skills', 'explore-code', 'SKILL.md');
+  restore = mutateFile(explore, (text) =>
+    text.replace('## Execution Rules\n', `## Execution Rules\n${pointer}\n`));
+  expectFail(ws, /not listed in agent-artifacts\.md §4 owner table/);
+  restore();
+
+  const artifacts = path.join(ws.toolkit, 'rules', 'agent-artifacts.md');
+  restore = mutateFile(artifacts, (text) =>
+    text.replace('Other persisted notes use',
+      'A prose link [explore-code](../skills/explore-code/SKILL.md) is not an owner row.\n\nOther persisted notes use'));
+  expectPass(ws);
+  restore();
+
+  const meta = path.join(ws.toolkit, 'rules', 'meta-engineering.md');
+  restore = mutateFile(meta, (text) =>
+    text.replace('when the skill persists a working document, maintain the',
+      'when a skill keeps a document, maintain the'));
+  expectFail(ws, /template is missing the conditional Working artifacts §4 bullet/);
+  restore();
 });
 
 test('canonical config validation is explicit and ignores opencode-stripped.json', async (t) => {

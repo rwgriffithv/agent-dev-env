@@ -65,16 +65,33 @@ in `/tmp`, and do not use the repository tree as scratch space.
   notes.
 - This section owns the general incremental-artifact contract for every
   persisted agent working document, including artifacts created ad hoc or by
-  any skill. Create or open the document when persistence begins and update it
-  as important findings, decisions, and progress emerge. Rewrite, edit, or
-  append as appropriate; update the content instead of keeping an append-only
-  journal or progress log.
-- Important incremental progress must be persisted in the artifact itself before
-  continuing. Do not carry substantive thinking through one or more context
-  compactions without preserving that progress in the artifact.
+  any skill. Create or open the document when the skill's artifact definition
+  requires it; if it already exists, reread its current state before continuing.
+- Update at work-unit boundaries. When work covers multiple aspects or
+  increments, finish and record the current unit's verified result before
+  starting the next. A work unit is one investigation aspect, hypothesis,
+  comparison, decision, or implementation increment, as applicable.
+- Write verified findings, evidence, decisions, and open questions into their
+  artifact sections as they are verified. Provisional hypotheses and externally
+  pending items (such as `Pending` approval rows) are valid when labeled as
+  such. Never leave verified work only in conversation or behind a stale pending
+  placeholder such as `Pending` or `TBD`.
+- Reopen and reread before continuing after resume, handoff, checkpoint, or
+  compaction. Reconcile carried-over state into the artifact; if conversation
+  state and the artifact conflict, verify and correct the artifact rather than
+  trusting memory. A subagent's return is a work-unit boundary for the recipient
+  that records its verified results; agents assigned an artifact maintain it.
+- A final-only bulk write does not satisfy this contract. If work stops or is
+  abandoned, leave truthful verified results and open items in the artifact.
+- Rewrite, edit, or append as appropriate to keep the artifact current. Record
+  outcomes, evidence, decisions, and increment status, not a per-command
+  activity history, append-only journal, or progress log.
+- Before handoff or completion, check that verified work is recorded in its
+  sections, none is only in conversation, and no stale pending placeholder
+  remains for verified work.
 - Skills that persist no working document (for example `explore-code` and
-  `local-ollama`) have no artifact obligation. Artifact-owning skills reference
-  this section and record their own triggers instead of restating this contract.
+  `local-ollama`) have no artifact obligation. Artifact-owning skills apply this
+  section to their artifact and do not restate this contract.
 - `docs/tmp/` lives in the workspace, so these documents persist across
   devcontainer launches and rebuilds. Projects gitignore it; treat it as local
   working material, not published documentation.
@@ -94,11 +111,8 @@ in `/tmp`, and do not use the repository tree as scratch space.
 | Dependency audit and update report | [`update-dependencies`](../skills/update-dependencies/SKILL.md) |
 | UI verification note | [`verify-ui`](../skills/verify-ui/SKILL.md) |
 
-`review-council` owns its review record filenames and `implement-change` updates
-the existing plan's implementation status; see their skills for how they record
-decisions and progress. Other persisted notes use `docs/tmp/` or another
-gitignored directory, preferring `docs/tmp/`, and follow the timestamp prefix
-above.
+Other persisted notes use `docs/tmp/` or another gitignored directory,
+preferring `docs/tmp/`, and follow the timestamp prefix above.
 
 - Permanent documentation (architecture, decisions, reference) does not belong
   in `docs/tmp/`. Follow `documentation-standards.md` and the project's own

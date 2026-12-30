@@ -15,14 +15,13 @@ analysis instead of a guessed fix.
 
 ## Execution Rules
 
-- **Working artifacts:** create or open the diagnosis/post-mortem record when evidence and
-  hypothesis work begins and keep it current as findings and evidence are verified, per
+- **Working artifacts:** maintain the post-mortem under
   `agent-dev-env/rules/agent-artifacts.md` §4.
 
 ### Phase 1: Contextualize
 - **Model role:** primary reasoning model.
 - **Record:** open `docs/tmp/YYYY-MM-DDTHHMMSSZ-<issue-summary>-post-mortem.md` and record
-  verified symptoms, evidence, and hypotheses there as the investigation proceeds.
+  verified symptoms, evidence, and hypotheses.
 - **Rule routing:** start from `agent-dev-env/rules/rules.md`; load only rules that govern the
   failing code and its runtime.
 - **Substrate:** the shared rule router; the project's logs, runtime, and debug commands.
@@ -53,8 +52,7 @@ analysis instead of a guessed fix.
 ### Phase 4: Fix and Post-Mortem
 - Apply the smallest fix that addresses the root cause; do not fold in unrelated cleanup.
 - Re-run the reproduction and the relevant project checks.
-- Finalize the post-mortem opened in Phase 1 at
-  `docs/tmp/YYYY-MM-DDTHHMMSSZ-<issue-summary>-post-mortem.md` with:
+- Finalize the post-mortem opened in Phase 1 with:
   - Issue and impact.
   - Symptoms and environment.
   - Evidence and reproduction commands.
@@ -68,4 +66,4 @@ analysis instead of a guessed fix.
 - The root cause is supported by evidence, not correlation alone.
 - The fix passes the reproduction and the relevant test suite.
 - A regression test exists, or its absence is justified.
-- The post-mortem is written and linked.
+- The post-mortem satisfies `agent-artifacts.md` §4 and is linked.

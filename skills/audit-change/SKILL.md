@@ -25,15 +25,13 @@ structural decision.
 
 ## Execution Rules
 
-- **Working artifacts:** create or open the audit report before substantive audit work and
-  keep it current as findings, decisions, and progress are verified, per
+- **Working artifacts:** maintain the audit report under
   `agent-dev-env/rules/agent-artifacts.md` §4.
 
 ### Phase 1: Rule and Plan Context
 - **Entry:** begin directly from the `implement-change` handoff when no approval item is
-  pending; a separate operator prompt is not needed to start the audit. Open the audit
-  report path named in Phase 6 and record the scope and selected rules before substantive
-  audit work.
+  pending; a separate operator prompt is not needed to start the audit. Open
+  `docs/tmp/YYYY-MM-DDTHHMMSSZ-audit-report.md` and record the scope and selected rules.
 - Read `agent-dev-env/rules/rules.md` and the project's `rules/`; load only the rules relevant
   to the change and the area being audited, including
   `agent-dev-env/rules/source-of-truth-standards.md` when auditing facts, contracts, rules,
@@ -46,8 +44,8 @@ structural decision.
   the history pass is not applicable unless the operator explicitly scopes commit cleanup.
 - **Model role:** use the primary reasoning model; mechanical fixes may be delegated to the
   code-optimized model, but the primary re-audits.
-- **Substrate:** the shared rule router (including `git-workflow.md`), the `docs/tmp/` audit
-  report, and the project's configured checks and CI workflows.
+- **Substrate:** the shared rule router (including `git-workflow.md`), the audit report, and
+  the project's configured checks and CI workflows.
 
 ### Phase 2: Static and Coherence Audit
 - Run the project's configured lint, type-check, security, and test commands; discover them
@@ -141,8 +139,8 @@ structural decision.
   history findings and dispositions, and push order for the report.
 
 ### Phase 6: Report and Host Verification
-- Finalize the audit report at `docs/tmp/YYYY-MM-DDTHHMMSSZ-audit-report.md` opened in
-  Phase 1, with scope, plan reference when present, rules, commands, loop count, findings
+- Finalize the audit report opened in Phase 1, with scope, plan reference when present,
+  rules, commands, loop count, findings
   with severity and disposition, recorded breaking changes (or none), an `E2E` row with
   command,
   result, and waiver reason, a CI coverage matrix for every affected repository and workflow
@@ -165,8 +163,8 @@ structural decision.
   `Waived` only when host verification is not applicable, with the reason.
 
 **Validation and completion**
-- The audit report exists with scope, rules, commands, findings, commit-history result, and
-  next steps.
+- The audit report satisfies `agent-artifacts.md` §4 and exists with scope, rules,
+  commands, findings, commit-history result, and next steps.
 - Every finding has a severity and a disposition.
 - Migration policy is satisfied; intentional breaking changes are not findings by
   themselves.

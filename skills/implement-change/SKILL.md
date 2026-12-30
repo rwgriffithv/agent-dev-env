@@ -8,7 +8,7 @@ description: Execute an approved blueprint with scope control, verification, and
 - Map plan items to files, checks, and small coherent increments.
 - Create local incremental commits under `agent-dev-env/rules/git-workflow.md`, observing
   its operator push gate.
-- Update the plan's implementation status as work progresses.
+- Maintain the plan's implementation status.
 - Discover and run the project's real validation commands.
 - Stop on drift, ambiguity, or a new operator-approval trigger.
 - Produce a completion summary and the host-verification package.
@@ -19,8 +19,7 @@ re-plan, or fix unrelated issues.
 
 ## Execution Rules
 
-- **Working artifacts:** create or update the approved blueprint's implementation status
-  before and after each verified increment, per
+- **Working artifacts:** maintain the approved plan's implementation status under
   `agent-dev-env/rules/agent-artifacts.md` §4.
 
 ### Phase 1: Preflight
@@ -61,8 +60,8 @@ re-plan, or fix unrelated issues.
   `Not applicable (no docs/rules/skills changed)`.
 - **Local commit:** once an increment verifies, commit it locally following
   `agent-dev-env/rules/git-workflow.md`; never bypass the rule's opt-out or push gate.
-- **Plan status:** update the approved plan's implementation status before and after each
-  verified increment; record commit hashes and any regrouping.
+- **Plan status:** record each increment's commit hashes and any regrouping in the
+  approved plan's implementation status.
 - Record the result and keep the diff limited to the plan.
 - **Scope rule:** do not fix unrelated issues; record them for `audit-change` or a new plan.
 - **Deviation rule:** if the plan is wrong or incomplete, or requirements or approved
@@ -93,7 +92,8 @@ re-plan, or fix unrelated issues.
 - The operator approval is recorded and no required item is `Pending`.
 - The model role and the discovered validation commands are recorded.
 - Every plan item is implemented or explicitly deferred with operator approval.
-- The plan records implementation status for every item, deviations, and any deferred items.
+- The plan's implementation status satisfies `agent-artifacts.md` §4 and records
+  implementation status for every item, deviations, and any deferred items.
 - All required checks pass or exceptions are documented.
 - The docs/rules/skills checker passed, or the handoff records
   `Not applicable (no docs/rules/skills changed)`.
