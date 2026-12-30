@@ -61,6 +61,10 @@ in `/tmp`, and do not use the repository tree as scratch space.
 
 - Durable agent-written analysis goes in the project's `docs/tmp/` directory:
   feature plans, audit reports, post-mortems, and research notes.
+- Create a working document promptly once a skill starts producing it, and update it
+  incrementally after each verified finding, decision, or completed step rather than deferring
+  all writes until completion. Progress must survive context compaction and interrupted
+  reasoning.
 - `docs/tmp/` lives in the workspace, so these documents persist across
   devcontainer launches and rebuilds. Projects gitignore it; treat it as local
   working material, not published documentation.

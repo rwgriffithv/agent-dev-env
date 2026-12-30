@@ -26,6 +26,8 @@ re-review a plan whose structural decisions are settled.
 - **Operator announcement:** announce `Skill: review-council | Rules: <selected-rules>` at entry
   before substantive work, and announce every invoked or handed-off skill and its rules the
   same way before it proceeds; list only rules selected for the task.
+- **Working artifacts:** create and maintain the review records and updated blueprint per
+  `agent-dev-env/rules/agent-artifacts.md` §4.
 
 ### Phase 1: Preflight
 - **Input:** read the target blueprint and treat it as the only design artifact under review.

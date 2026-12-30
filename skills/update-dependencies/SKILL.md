@@ -29,6 +29,8 @@ data artifacts; those require a separate `design-change`.
 - **Operator announcement:** announce `Skill: update-dependencies | Rules: <selected-rules>` at
   entry before substantive work, and announce every invoked or handed-off skill and its rules
   the same way before it proceeds; list only rules selected for the task.
+- **Working artifacts:** create and maintain the dependency report per
+  `agent-dev-env/rules/agent-artifacts.md` §4.
 
 ### Phase 1: Scope, Inventory, and Audit
 - **Rule routing:** start from `agent-dev-env/rules/rules.md`; load only relevant shared

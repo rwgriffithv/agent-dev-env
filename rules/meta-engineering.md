@@ -58,6 +58,9 @@ Skills define reusable agent capabilities (SOPs) across repositories.
 - must follow OpenCode `SKILL.md` format
 - must use a lowercase kebab-case ID that matches its directory
 - must register new working-document artifacts in `agent-artifacts.md`
+- when it creates or maintains a working document, must reference `agent-artifacts.md` §4 in
+  its Execution Rules and must not restate that rule's location, naming, or incremental-update
+  requirements
 - must not duplicate a rule; route to the owning rule through `rules.md`
 - must announce `Skill: <skill-id> | Rules: <selected-rules>` to the operator at entry
   before substantive work, and must announce every invoked or handed-off skill and its
@@ -98,6 +101,9 @@ description: <one-line description of what the skill does>
 - **Operator announcement:** announce `Skill: <skill-id> | Rules: <selected-rules>` at entry
   before substantive work, and announce every invoked or handed-off skill and its rules the
   same way before it proceeds; list only rules selected for the task.
+- **Working artifacts:** when the skill creates or maintains a working document, apply
+  `agent-dev-env/rules/agent-artifacts.md` §4; do not restate its location, naming, or
+  incremental-update rules.
 - <specific operational constraints>
 - <validation criteria>
 - <completion conditions>

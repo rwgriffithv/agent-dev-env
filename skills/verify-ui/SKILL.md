@@ -19,6 +19,8 @@ of a critical flow such as login or checkout.
 - **Operator announcement:** announce `Skill: verify-ui | Rules: <selected-rules>` at entry
   before substantive work, and announce every invoked or handed-off skill and its rules the
   same way before it proceeds; list only rules selected for the task.
+- **Working artifacts:** create and maintain any persisted verification note per
+  `agent-dev-env/rules/agent-artifacts.md` §4.
 
 ### Phase 1: Prepare
 - **Model role:** operator-selected; use the primary reasoning model when interpreting
