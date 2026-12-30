@@ -1,15 +1,15 @@
 //go:build e2e
 
 // Command e2e-server is a browser-E2E fixture for remote-dev. It runs the real
-// web.Server over TLS with an in-memory auth service and a fake terminal, so
-// the login, CSRF, session, and speech-capability paths are exercised without
-// Docker, tmux, OpenCode, or the speech service.
+// web.Server over TLS with an in-memory auth service and the real local
+// PTY/tmux terminal backend, so the login, CSRF, session, speech-capability,
+// and terminal bridge paths are exercised without Docker, OpenCode, or the
+// speech service. tmux must be installed on PATH.
 package main
 
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -17,13 +17,13 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"sync"
 	"syscall"
 	"time"
 
 	"github.com/rwgriffithv/agent-dev-env/remote-dev/internal/config"
 	"github.com/rwgriffithv/agent-dev-env/remote-dev/internal/identity"
-	"github.com/rwgriffithv/agent-dev-env/remote-dev/internal/terminal"
 	"github.com/rwgriffithv/agent-dev-env/remote-dev/internal/web"
 )
 
@@ -162,30 +162,6 @@ func (a *fakeAuth) handler() http.Handler {
 	return mux
 }
 
-type fakeTerminal struct{}
-
-func (fakeTerminal) Check() error { return nil }
-
-func (fakeTerminal) Start(context.Context, uint16, uint16) (terminal.Session, error) {
-	return nil, errors.New("terminal is disabled in the E2E fixture")
-}
-
-func (fakeTerminal) ListWindows(context.Context) ([]terminal.Window, error) {
-	return []terminal.Window{{ID: "@1", Index: 0, Name: "shell", Active: true}}, nil
-}
-
-func (fakeTerminal) SelectWindow(context.Context, string) error { return nil }
-func (fakeTerminal) NewWindow(context.Context) error            { return nil }
-func (fakeTerminal) KillSession(context.Context) error          { return nil }
-
-func (fakeTerminal) PaneState(context.Context) (terminal.PaneState, error) {
-	return terminal.PaneState{ID: "%1", Command: "shell"}, nil
-}
-
-func (fakeTerminal) Scroll(context.Context, terminal.PaneState, int) error { return nil }
-func (fakeTerminal) CancelCopyMode(context.Context, string) error          { return nil }
-func (fakeTerminal) CancelCopyModeInSession(context.Context) error         { return nil }
-
 func main() {
 	workdir, err := os.MkdirTemp("", "remote-dev-e2e-")
 	if err != nil {
@@ -194,18 +170,31 @@ func main() {
 	}
 	defer func() { _ = os.RemoveAll(workdir) }()
 
+	// Keep tmux state inside this fixture run so local E2E never touches a
+	// developer's existing tmux server or sessions.
+	tmuxDir := filepath.Join(workdir, "tmux")
+	if err := os.Mkdir(tmuxDir, 0o700); err != nil {
+		fmt.Fprintln(os.Stderr, "e2e-server:", err)
+		os.Exit(1)
+	}
+	if err := os.Setenv("TMUX_TMPDIR", tmuxDir); err != nil {
+		fmt.Fprintln(os.Stderr, "e2e-server:", err)
+		os.Exit(1)
+	}
+
 	auth := newFakeAuth()
 	authServer := httptest.NewServer(auth.handler())
 	defer authServer.Close()
 
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	tmuxSession := fmt.Sprintf("remote-dev-e2e-%d", os.Getpid())
 	server, err := web.New(config.Config{
 		Domain:                 fixtureDomain,
 		Username:               fixtureUsername,
 		AuthURL:                authServer.URL,
 		ClientID:               "remote-dev",
 		Workdir:                workdir,
-		TmuxSession:            "e2e",
+		TmuxSession:            tmuxSession,
 		LogLevel:               "warn",
 		SpeechURL:              "http://speech.invalid:8083",
 		SpeechInterruptProfile: "interrupt",
@@ -214,7 +203,6 @@ func main() {
 		fmt.Fprintln(os.Stderr, "e2e-server:", err)
 		os.Exit(1)
 	}
-	server.Terminal = fakeTerminal{}
 
 	listener, err := net.Listen("tcp", fixtureDomain)
 	if err != nil {
@@ -232,4 +220,10 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	<-ctx.Done()
+
+	cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := server.Terminal.KillSession(cleanupCtx); err != nil {
+		fmt.Fprintln(os.Stderr, "e2e-server cleanup:", err)
+	}
 }

@@ -1,9 +1,10 @@
 # Remote-dev browser E2E
 
-Playwright coverage for the BFF login, session, CSRF, asset, and speech
-capability paths. The fixture runs the real `web.Server` over TLS with an
-in-memory auth service and a fake terminal; it needs no Docker, tmux, OpenCode,
-or speech service.
+Playwright coverage for the BFF login, session, CSRF, asset, live terminal, and
+speech capability paths. The fixture runs the real `web.Server` over TLS with
+an in-memory auth service and the real local PTY/tmux terminal backend. It
+requires `tmux` on `PATH` (the devcontainer and CI provide it) and needs no
+Docker, OpenCode, real auth, or speech service.
 
 ```bash
 npm ci
@@ -22,6 +23,9 @@ Covered:
 
 - signed-out redirect, generic login page/title/content, login, terminal shell,
   versioned assets, logout;
+- terminal-ready state, shell input and output through the browser WebSocket,
+  local PTY, and tmux session, and tmux session persistence across a browser
+  reload;
 - Clear-first keybar order, absent tmux key, Voice top-left header placement,
   and Buffer-mode clearing through the shared handler;
 - OSC 52 clipboard decoding through the shared clipboard path, including
@@ -35,8 +39,9 @@ Covered:
   `speech_phrases` capability, and absence of the management token or session
   credential.
 
-Not covered here: live audio, microphone/AEC, WSS transport, real-device
-Android soft-keyboard behavior and full visual layout, pointer actionability
-under the fixture overlay, and the real tunnel. Those remain manual checks
+The fixture isolates its tmux state with a per-run `TMUX_TMPDIR` and unique
+session name and kills the session on shutdown. Not covered here: live audio,
+microphone/AEC, real-device Android soft-keyboard behavior and full visual
+layout, and the real tunnel or deployed edge path. Those remain manual checks
 against the deployed stack. The Go `httptest` suite remains the authority for
 the forged/missing-Origin matrix.

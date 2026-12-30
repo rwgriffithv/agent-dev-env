@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { signIn } from "./fixtures";
+import { signIn, waitForTerminalReady } from "./fixtures";
 
 test("login and terminal pages load their versioned assets", async ({ page }) => {
   await page.goto("/login");
@@ -98,6 +98,7 @@ test("OSC 52 writes clipboard text through the shared path", async ({ page }) =>
 
 test("the keybar Clear button is first and clears Buffer mode", async ({ page }) => {
   await signIn(page);
+  await waitForTerminalReady(page);
   const keys = page.locator("#keybar button");
   await expect(keys.first()).toHaveText("Clear");
   await expect(keys.first()).toHaveAttribute("data-action", "clear");
@@ -121,10 +122,7 @@ test("the keybar Clear button is first and clears Buffer mode", async ({ page })
 
   await page.getByRole("button", { name: "Toggle key bar" }).click();
   await expect(page.locator("#keybar")).toBeVisible();
-  // The fixture intentionally has no terminal, so its error overlay covers the
-  // main area. Dispatch the click to exercise the keybar handler itself; the
-  // host checklist covers pointer interaction against the live stack.
-  await page.locator('#keybar [data-action="clear"]').dispatchEvent("click");
+  await page.locator('#keybar [data-action="clear"]').click();
   await expect(page.locator("#buffer-view")).toHaveText("");
   await expect(page.locator("#buffer-count")).toHaveText("0/8000");
   await expect(page.locator("#buffer-toggle")).toHaveAttribute("aria-pressed", "true");
@@ -159,10 +157,8 @@ test.describe("mobile key bar", () => {
 
   test("touch key-bar taps preserve focus and the keyboard key toggles it", async ({ page }) => {
     await signIn(page);
+    await waitForTerminalReady(page);
     await expect(page.locator("#keybar")).toBeVisible();
-    // Wait for the fixture's terminal-start failure so the initial connect
-    // handler's focus call has finished before measuring focus behavior.
-    await expect(page.locator("#overlay-text")).toContainText("terminal could not be started");
     const textarea = page.locator(".xterm-helper-textarea");
     await page.evaluate(() => {
       const remote = (window as unknown as {
@@ -210,7 +206,7 @@ test.describe("mobile key bar", () => {
 
   test("keyboard activation of a key-bar key refocuses the terminal", async ({ page }) => {
     await signIn(page);
-    await expect(page.locator("#overlay-text")).toContainText("terminal could not be started");
+    await waitForTerminalReady(page);
     const textarea = page.locator(".xterm-helper-textarea");
     await page.evaluate(() => {
       const remote = (window as unknown as {
@@ -244,7 +240,7 @@ test.describe("mobile key bar", () => {
 
   test("the paste prompt fallback focuses the terminal on touch", async ({ page }) => {
     await signIn(page);
-    await expect(page.locator("#overlay-text")).toContainText("terminal could not be started");
+    await waitForTerminalReady(page);
     const textarea = page.locator(".xterm-helper-textarea");
     await page.evaluate(() => {
       const remote = (window as unknown as {
@@ -283,6 +279,7 @@ test.describe("mobile key bar", () => {
       window.localStorage.setItem("rd-keybar", "hidden");
     });
     await signIn(page);
+    await waitForTerminalReady(page);
     const toggle = page.getByRole("button", { name: "Toggle key bar" });
     const keybar = page.locator("#keybar");
     await expect(keybar).toBeHidden();
@@ -300,6 +297,7 @@ test.describe("mobile key bar", () => {
 
   test("toggling the key bar refits the terminal", async ({ page }) => {
     await signIn(page);
+    await waitForTerminalReady(page);
     const toggle = page.getByRole("button", { name: "Toggle key bar" });
     const keybar = page.locator("#keybar");
     await expect(keybar).toBeVisible();

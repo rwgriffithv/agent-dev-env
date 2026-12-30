@@ -922,16 +922,18 @@ manual Chrome checks on desktop and Android.
 
 The browser suite lives in `agent-dev-env/remote-dev/e2e/`. It builds a
 build-tagged Go fixture (`cmd/e2e-server`) that runs the real `web.Server` over
-TLS at `https://127.0.0.1:18080` with an in-memory auth service and a fake
-terminal. It covers signed-out redirects, the generic login page and
-login/logout, the terminal shell and versioned assets, CSRF and session
-rejection on the capability BFF, the successful capability shape with
-`Cache-Control: no-store`, the absence of any `speech_phrases` capability, the
-absence of any management token, the Clear-first keybar order, the absence of
-the tmux key, Voice placement in the top-left cluster, touch key-bar focus
-preservation, keyboard toggling and activation refocus, the paste prompt
-fallback, key-bar startup/toggle refit, and Buffer-mode clearing through the
-shared handler.
+TLS at `https://127.0.0.1:18080` with an in-memory auth service and the real
+local PTY/tmux terminal backend. `tmux` must be on `PATH` (the devcontainer and
+CI provide it). It covers signed-out redirects, the generic login page and
+login/logout, the terminal shell and versioned assets, live shell input/output
+through the browser WebSocket and tmux session, tmux session persistence across
+a browser reload, CSRF and session rejection on the capability BFF, the
+successful capability shape with `Cache-Control: no-store`, the absence of any
+`speech_phrases` capability, the absence of any management token, the
+Clear-first keybar order, the absence of the tmux key, Voice placement in the
+top-left cluster, touch key-bar focus preservation, keyboard toggling and
+activation refocus, the paste prompt fallback, key-bar startup/toggle refit,
+and Buffer-mode clearing through the shared handler.
 
 ```bash
 cd agent-dev-env/remote-dev/e2e
@@ -941,12 +943,11 @@ npm test                 # wrapper: build fixture, ensure Chromium, run Playwrig
 
 The wrapper keeps Chromium under `e2e/.cache/ms-playwright`, preflights port
 18080, and builds the fixture before Playwright's web-server timeout. CI runs
-the same `npm test` after installing Chromium and system dependencies. The
-fixture does not need Docker, tmux, OpenCode, real auth, or the speech service;
-DOM layout, live audio, AEC, and the real tunnel remain manual checks. Its fake
-terminal rejects terminal session starts, so browser E2E does not exercise the
-real PTY/tmux WebSocket bridge; terminal protocol behavior is covered by the Go
-tests under `remote-dev/internal/web`.
+the same `npm test` after installing Chromium, system dependencies, and `tmux`.
+The fixture isolates its tmux state in a per-run `TMUX_TMPDIR` and unique
+session and cleans it up on shutdown, so local runs do not touch existing tmux
+sessions. It does not need Docker, OpenCode, real auth, or the speech service;
+DOM layout, live audio, AEC, and the real tunnel remain manual checks.
 
 ### Manual verification (operator)
 
