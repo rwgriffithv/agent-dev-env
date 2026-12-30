@@ -32,12 +32,20 @@ those belong in TypeScript web applications (see `typescript-standards.md`).
 
 # 2. Package Design
 
-- One binary per service: `cmd/<binary>` contains only `main` - configuration loading, dependency construction, and process lifecycle. No business logic.
-- All service code lives under `internal/` (not importable outside the module). Name packages for the domain responsibility they own (`store`, `token`, `ratelimit`), not for the layer they sit in.
-- Keep one transport package (HTTP handlers, routing, error translation) separate from the domain packages it calls.
-- One data-access layer per service: every SQL statement lives in the store package, which maps rows to domain types. Handlers and domain code never see driver rows.
-- Handlers are thin: parse and validate the request, orchestrate domain calls, write the result. Invariants and business rules live in named functions or domain packages, never inline in the handler. Cross-cutting behavior (auth, error translation) is middleware or one shared function, not repeated per route.
-- Errors crossing a layer boundary are typed (wrapping the cause with `%w`); the transport layer maps them to status codes once. Internal details never reach the response.
+- One binary per service: `cmd/<binary>` contains only `main` - configuration loading, dependency
+  construction, and process lifecycle. No business logic.
+- All service code lives under `internal/` (not importable outside the module). Name packages for
+  the domain responsibility they own (`store`, `token`, `ratelimit`), not for the layer they sit in.
+- Keep one transport package (HTTP handlers, routing, error translation) separate from the domain
+  packages it calls.
+- One data-access layer per service: every SQL statement lives in the store package, which maps rows
+  to domain types. Handlers and domain code never see driver rows.
+- Handlers are thin: parse and validate the request, orchestrate domain calls, write the result.
+  Invariants and business rules live in named functions or domain packages, never inline in the
+  handler. Cross-cutting behavior (auth, error translation) is middleware or one shared function,
+  not repeated per route.
+- Errors crossing a layer boundary are typed (wrapping the cause with `%w`); the transport layer
+  maps them to status codes once. Internal details never reach the response.
 - Define narrow interfaces where they are consumed, not up front.
 - Use strongly typed structs for requests, responses, and domain state; do not
   model structured payloads as untyped maps. For a worked example of typed

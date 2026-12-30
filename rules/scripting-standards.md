@@ -1,6 +1,7 @@
 # Scripting & Automation Standards
 
-This document defines general best practices for writing reliable Bash scripts in any environment that uses AI-assisted or automated development workflows.
+This document defines general best practices for writing reliable Bash scripts in any environment
+that uses AI-assisted or automated development workflows.
 
 Scripts must behave as deterministic transformations from an unknown state to
 a known good state, and must be safe to run in development, CI, and automated
@@ -26,7 +27,11 @@ This ensures:
 
 Scripts must never silently ignore failures.
 
-**Safety guards must match the actual privilege and trust boundary.** A script runs as the invoking user; a `.env` owned by that user is configuration, not an attacker. Validate the few shapes a typo can turn destructive (filesystem root, home directory, project root, project source) instead of enumerating system paths the user cannot modify anyway. Keep the guard small, user-scoped, and documented with that rationale.
+**Safety guards must match the actual privilege and trust boundary.** A script runs as the invoking
+user; a `.env` owned by that user is configuration, not an attacker. Validate the few shapes a typo
+can turn destructive (filesystem root, home directory, project root, project source) instead of
+enumerating system paths the user cannot modify anyway. Keep the guard small, user-scoped, and
+documented with that rationale.
 
 ---
 
@@ -85,8 +90,11 @@ Guidelines:
 * Prefer POSIX-compatible constructs where reasonable
 * Avoid platform-specific utilities unless required
 * Assume standard GNU coreutils are available in development environments
-* Quote variable expansions and paths (`"${VAR}"`, `"$dir/file"`); unquoted expansions are word-split and glob-expanded. Quote `.env` values that contain spaces or shell metacharacters.
-* **Principled exception — deliberate word splitting:** a variable that is intentionally a command plus arguments, or a list of flags, must be split on purpose. Model it as an array, which keeps the intent explicit and satisfies the quoting rule:
+* Quote variable expansions and paths (`"${VAR}"`, `"$dir/file"`); unquoted expansions are
+  word-split and glob-expanded. Quote `.env` values that contain spaces or shell metacharacters.
+* **Principled exception — deliberate word splitting:** a variable that is intentionally a command
+  plus arguments, or a list of flags, must be split on purpose. Model it as an array, which keeps
+  the intent explicit and satisfies the quoting rule:
   ```bash
   compose_cmd=(docker compose)
   "${compose_cmd[@]}" up -d
@@ -95,7 +103,9 @@ Guidelines:
   [[ "$force" == true ]] && flags+=(--force)
   command "${flags[@]}"
   ```
-  If an array is genuinely impossible (for example, reusing a command string that is already joined), add a local `# shellcheck disable=SC2086` with a one-line reason. Never disable SC2086 globally or unquote arbitrary data.
+  If an array is genuinely impossible (for example, reusing a command string that is already
+  joined), add a local `# shellcheck disable=SC2086` with a one-line reason. Never disable SC2086
+  globally or unquote arbitrary data.
 
 Do not over-optimize for portability unless needed.
 
@@ -144,7 +154,10 @@ For symlinks:
 
 For changing directories:
 
-* use `pushd`/`popd` instead of `cd` when a script must change its working directory, and restore the caller's directory before exit (for example with a `trap ... EXIT`). Reserve plain `cd` for subshells used only to resolve a path (`dir="$(cd -- "$dir" && pwd)"`) and for scripts whose explicit purpose is to change the caller's directory.
+* use `pushd`/`popd` instead of `cd` when a script must change its working directory, and restore
+  the caller's directory before exit (for example with a `trap ... EXIT`). Reserve plain `cd` for
+  subshells used only to resolve a path (`dir="$(cd -- "$dir" && pwd)"`) and for scripts whose
+  explicit purpose is to change the caller's directory.
 
 ---
 
@@ -236,10 +249,12 @@ Requirements:
 
 * use `-x` so sourced files are analyzed too
 * zero findings: fix the script instead of suppressing warnings
-* if a suppression is unavoidable, use a targeted `# shellcheck disable=SC####` with a justification comment
+* if a suppression is unavoidable, use a targeted `# shellcheck disable=SC####` with a justification
+  comment
 * run the same check locally that CI runs; do not rely on CI to catch findings
 
-ShellCheck is provided by the shared development container. Other languages should use their ecosystem's standard linter and type checker.
+ShellCheck is provided by the shared development container. Other languages should use their
+ecosystem's standard linter and type checker.
 
 ## 10.1 Sourcing Operator Env Files and SC1091
 
@@ -255,11 +270,29 @@ set +a
 
 This pattern is the approved way to source `.env`:
 
-* Sourcing executes the file, so only source **operator-provided, gitignored** files (mode `600`, see `env-standards.md`) — never committed project files. Guard the source with an existence test and scope exports with `set -a`/`set +a`; absence must be a no-op in every environment.
-* The `# shellcheck disable=SC1091` directive goes **directly above the guarded source line**, bare (code only — trailing prose breaks directive parsing), with a one-line pointer justification above it (`# Guarded source; following scripting standards.` — no section numbers, so rule reorganizations never stale the comment). Keep script comments as pointers to this rule, never restatements of it: the rule is the single source of truth (`source-of-truth-standards.md`), and copied rationale in every script drifts. This is the one routinely justified suppression: an operator `.env` does not exist in CI checkouts, and a CI run without `-x` cannot follow it — the note would fail every clean-checkout run. The same applies to system data files sourced as data (e.g. `/etc/os-release` after an existence check).
-* Suppress narrowly: one code, one line, one known literal filename. No file-wide or repo-wide disables (including `.shellcheckrc` `disable=` lines) — a genuinely missing source elsewhere must still fail. Do not add trailing prose after the directive code on the same line; put the justification above it.
-* Scripts must pass **both** invocations: plain `shellcheck script.sh` in a clean checkout with no `.env` present, and `shellcheck -x script.sh` where the file exists (followed and analyzed normally — the directive only silences the not-following note). Do not commit a dummy `.env` (or `.env.ci` copied into place) to satisfy ShellCheck; absence is handled by the guard, and a committed `.env` is an env-standards violation waiting to leak a real secret.
-* Keep CI parity: if CI runs a different ShellCheck version or without `-x`, simulate that exact invocation (clean directory, no operator files) before committing changes to source lines.
+* Sourcing executes the file, so only source **operator-provided, gitignored** files (mode `600`,
+  see `env-standards.md`) — never committed project files. Guard the source with an existence test
+  and scope exports with `set -a`/`set +a`; absence must be a no-op in every environment.
+* The `# shellcheck disable=SC1091` directive goes **directly above the guarded source line**, bare
+  (code only — trailing prose breaks directive parsing), with a one-line pointer justification above
+  it (`# Guarded source; following scripting standards.` — no section numbers, so rule
+  reorganizations never stale the comment). Keep script comments as pointers to this rule, never
+  restatements of it: the rule is the single source of truth (`source-of-truth-standards.md`), and
+  copied rationale in every script drifts. This is the one routinely justified suppression: an
+  operator `.env` does not exist in CI checkouts, and a CI run without `-x` cannot follow it — the
+  note would fail every clean-checkout run. The same applies to system data files sourced as data
+  (e.g. `/etc/os-release` after an existence check).
+* Suppress narrowly: one code, one line, one known literal filename. No file-wide or repo-wide
+  disables (including `.shellcheckrc` `disable=` lines) — a genuinely missing source elsewhere must
+  still fail. Do not add trailing prose after the directive code on the same line; put the
+  justification above it.
+* Scripts must pass **both** invocations: plain `shellcheck script.sh` in a clean checkout with no
+  `.env` present, and `shellcheck -x script.sh` where the file exists (followed and analyzed
+  normally — the directive only silences the not-following note). Do not commit a dummy `.env` (or
+  `.env.ci` copied into place) to satisfy ShellCheck; absence is handled by the guard, and a
+  committed `.env` is an env-standards violation waiting to leak a real secret.
+* Keep CI parity: if CI runs a different ShellCheck version or without `-x`, simulate that exact
+  invocation (clean directory, no operator files) before committing changes to source lines.
 
 ---
 

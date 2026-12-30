@@ -1,6 +1,7 @@
 # Database Standards
 
-Baseline rules for schema design, naming, and data access. They apply to SQLite by default and generalize to server databases.
+Baseline rules for schema design, naming, and data access. They apply to SQLite by default and
+generalize to server databases.
 
 A good schema is explicitly typed and constrained, consistently named, designed
 for the current data shape, accessed through one mapping layer, and backed up
@@ -26,28 +27,34 @@ Use `snake_case` for every database identifier. No camelCase, no PascalCase, no 
 | Unique constraint | `uq_<table>_<columns>` | `uq_users_email` |
 | Foreign key constraint | `fk_<table>_<referenced>` | `fk_media_variants_media` |
 
-Avoid reserved words (`order`, `user`, `group`) as identifiers. Prefer full words over abbreviations.
+Avoid reserved words (`order`, `user`, `group`) as identifiers. Prefer full words over
+abbreviations.
 
 ---
 
 # 2. The Boundary Rule
 
-The database is `snake_case`. Application types are `camelCase` (TypeScript) or the language's idiom.
+The database is `snake_case`. Application types are `camelCase` (TypeScript) or the language's
+idiom.
 
-**Map rows to domain objects in exactly one place** (the data-access layer). Never leak raw driver rows into handlers or UI, and never rename columns ad hoc at call sites.
+**Map rows to domain objects in exactly one place** (the data-access layer). Never leak raw driver
+rows into handlers or UI, and never rename columns ad hoc at call sites.
 
 - Define an explicit row type matching the query result.
 - Define an explicit domain type matching the API.
 - Convert between them in one function per entity.
 
-If a field is `original_name` in SQL, it is `originalName` in the domain type, and the mapping lives in the repository module. Do not mix the two shapes anywhere else.
+If a field is `original_name` in SQL, it is `originalName` in the domain type, and the mapping lives
+in the repository module. Do not mix the two shapes anywhere else.
 
 ---
 
 # 3. Schema Design
 
-- Declare `NOT NULL`, defaults, and `CHECK` constraints explicitly. Let the database enforce invariants it can enforce.
-- Use foreign keys with deliberate `ON DELETE` behavior (`RESTRICT` by default; `CASCADE` only for owned child rows).
+- Declare `NOT NULL`, defaults, and `CHECK` constraints explicitly. Let the database enforce
+  invariants it can enforce.
+- Use foreign keys with deliberate `ON DELETE` behavior (`RESTRICT` by default; `CASCADE` only for
+  owned child rows).
 - Use `INTEGER PRIMARY KEY` (or a text key) intentionally; document natural vs surrogate keys.
 - Use SQLite `STRICT` tables where supported, and store one logical type per column.
 - Store timestamps consistently: UTC ISO-8601 text or integer epoch. Pick one per project.
@@ -76,14 +83,16 @@ In this rule:
 
 # 5. Queries and Access
 
-- **Parameterized queries only.** Never interpolate values into SQL. Allow-list dynamic identifiers (table/column names) when they cannot be parameters.
+- **Parameterized queries only.** Never interpolate values into SQL. Allow-list dynamic identifiers
+  (table/column names) when they cannot be parameters.
 - Reuse prepared statements in hot paths.
 - Select only the columns you use; avoid `SELECT *` outside the row-mapping layer.
 - Always bound list queries (`LIMIT`, pagination, time windows).
 - Use a transaction for multi-step writes. Keep transactions short and free of network I/O.
 - In SQLite, use `BEGIN IMMEDIATE` for read-then-write flows to take the write lock up front.
 - Batch inserts inside a single transaction.
-- Measure slow queries with `EXPLAIN QUERY PLAN`; add indexes for real filters and sort orders, not speculative ones.
+- Measure slow queries with `EXPLAIN QUERY PLAN`; add indexes for real filters and sort orders, not
+  speculative ones.
 
 ---
 
@@ -148,7 +157,8 @@ owns only the initialization mechanics.
 
 # 9. Security and Privacy
 
-- No secrets, tokens, or passwords in plaintext columns; hash credentials with a purpose-built function.
+- No secrets, tokens, or passwords in plaintext columns; hash credentials with a purpose-built
+  function.
 - Apply least privilege: the application user gets only the operations it needs.
 - Treat stored user content as untrusted on read as well as write.
 - Log identifiers, not sensitive row contents.

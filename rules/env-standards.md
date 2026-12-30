@@ -15,9 +15,17 @@ missing value that fails loudly over a placeholder that silently works.
 
 # 1. File Ownership
 
-- `.env` holds shared values and everything used for Compose interpolation (`DOMAIN`, tunnel tokens, host paths).
-- `.env.<service>` (e.g. `.env.app`, `.env.media`) holds runtime values for exactly one service. A one-shot command from that service's own release/image (for example a `seed` job using the app image) counts as the same service and may load one additional narrow `.env.<job>` file for values that must never reach the long-running process (see §1.2).
-- Load each long-running service with only its own `.env.<service>` file through `env_file`. A one-shot job may load the service file plus its narrow job file. `.env` is Compose interpolation input, not a service env file; forward the shared values a service needs explicitly under `environment:` (see `container-standards.md` §4). Never inject another service's private secrets or the tunnel token; shared service tokens go only to the services that need them.
+- `.env` holds shared values and everything used for Compose interpolation (`DOMAIN`, tunnel tokens,
+  host paths).
+- `.env.<service>` (e.g. `.env.app`, `.env.media`) holds runtime values for exactly one service. A
+  one-shot command from that service's own release/image (for example a `seed` job using the app
+  image) counts as the same service and may load one additional narrow `.env.<job>` file for values
+  that must never reach the long-running process (see §1.2).
+- Load each long-running service with only its own `.env.<service>` file through `env_file`. A
+  one-shot job may load the service file plus its narrow job file. `.env` is Compose interpolation
+  input, not a service env file; forward the shared values a service needs explicitly under
+  `environment:` (see `container-standards.md` §4). Never inject another service's private secrets
+  or the tunnel token; shared service tokens go only to the services that need them.
 - Add real env files to `.gitignore`.
 - Create real env files with mode `600`.
 - Load only current variable names. Breaking renames and removals update examples,
@@ -66,11 +74,16 @@ credentials and one-time bootstrap tokens.
 
 # 2. Never Commit Secrets
 
-- **Never commit** `.env`, `.env.<service>`, or any file containing secrets or deployment values. That includes tokens, passwords, API keys, signing secrets, session secrets, and real host paths.
+- **Never commit** `.env`, `.env.<service>`, or any file containing secrets or deployment values.
+  That includes tokens, passwords, API keys, signing secrets, session secrets, and real host paths.
 - The only committable env files are templates: `.env.example` and `.env.<service>.example`.
-  - The matching glob is `.env*.example`. Note that `.env.*.example` does **not** match `.env.example`.
-- A template may be committed **only if it exposes no actual secrets or sensitive PII**. It must contain no real values: required assignments are empty, generated examples use an obvious marker such as `<openssl rand -hex 32>`, and optional defaults are commented out.
-- Never put a real website domain, tunnel token, API key, password, session secret, customer name, email address, or IP address in a template.
+  - The matching glob is `.env*.example`. Note that `.env.*.example` does **not** match
+    `.env.example`.
+- A template may be committed **only if it exposes no actual secrets or sensitive PII**. It must
+  contain no real values: required assignments are empty, generated examples use an obvious marker
+  such as `<openssl rand -hex 32>`, and optional defaults are commented out.
+- Never put a real website domain, tunnel token, API key, password, session secret, customer name,
+  email address, or IP address in a template.
 - Review every template diff before committing: a pasted real value is the most common leak.
 
 ---
@@ -79,7 +92,8 @@ credentials and one-time bootstrap tokens.
 
 - Use `UPPER_SNAKE_CASE`.
 - Prefix with the owning service when ambiguity is possible (`MEDIA_`, `APP_`).
-- Prefix host-side paths with `HOST_` (`HOST_APP_DATA_DIR`); container-internal paths keep plain names (`MEDIA_DATA_DIR`).
+- Prefix host-side paths with `HOST_` (`HOST_APP_DATA_DIR`); container-internal paths keep plain
+  names (`MEDIA_DATA_DIR`).
 - Use `*_DIR` for directories and `*_PATH` for files.
 - Avoid names that differ only by a suffix or synonym (`..._DIR` vs `..._STORAGE_DIR`).
 - Do not encode process boundaries in variable names. A value that must not
@@ -109,7 +123,9 @@ validation (`config-standards.md` §7). Comments carry the guidance. Scripts do
 not scan for placeholder strings or preflight consumer-owned required values;
 see `scripting-standards.md` §9.2.
 
-**Empty is unset.** An empty value is treated exactly like an absent variable. This is the canonical rule for every consumer, including container configuration and build args (`container-standards.md` §4).
+**Empty is unset.** An empty value is treated exactly like an absent variable. This is the canonical
+rule for every consumer, including container configuration and build args (`container-standards.md`
+§4).
 
 | Context | Use | Not |
 |---|---|---|
@@ -118,9 +134,13 @@ see `scripting-standards.md` §9.2.
 | TypeScript / JavaScript | `value \|\| fallback` | `value ?? fallback` |
 | Python | `value or fallback` | `value if value is not None else fallback` |
 
-- Example files comment out optional or generated values instead of assigning an empty string. Required values are the exception: they stay uncommented and empty.
-- Do not distinguish “set but empty” from “unset” unless an external interface requires it; document the reason when it does.
-- When an interpolated value is placed in a YAML/Compose scalar, quote it in the Compose file with double quotes; see `container-standards.md` §4. In `.env` files, keep `KEY=value` unquoted for simple values and quote only when the value needs shell quoting (spaces or shell metacharacters).
+- Example files comment out optional or generated values instead of assigning an empty string.
+  Required values are the exception: they stay uncommented and empty.
+- Do not distinguish “set but empty” from “unset” unless an external interface requires it; document
+  the reason when it does.
+- When an interpolated value is placed in a YAML/Compose scalar, quote it in the Compose file with
+  double quotes; see `container-standards.md` §4. In `.env` files, keep `KEY=value` unquoted for
+  simple values and quote only when the value needs shell quoting (spaces or shell metacharacters).
 
 ## 4.1 Initialization
 
@@ -168,12 +188,15 @@ the data contract.
 
 # 5. Secrets
 
-- Generate machine-generatable secrets (session keys, signing secrets, service tokens) in the bootstrap script.
-- Be idempotent: generate only when the value is missing or empty; never overwrite a non-empty value.
+- Generate machine-generatable secrets (session keys, signing secrets, service tokens) in the
+  bootstrap script.
+- Be idempotent: generate only when the value is missing or empty; never overwrite a non-empty
+  value.
 - Bootstrap is not a migration script. Never move, delete, merge, or repair values for
   an old layout; update the env file to the current shape outside bootstrap
   (`migration-standards.md`).
-- Leave required secrets empty rather than shipping plausible placeholders (`changeme`, `replace-with-...`).
+- Leave required secrets empty rather than shipping plausible placeholders (`changeme`,
+  `replace-with-...`).
 - Never bake secrets into images; inject them at runtime.
 
 ---
@@ -223,6 +246,7 @@ defines env-file initialization; this section owns the data contract.
 
 - Example files are the authoritative variable list, including the parent's
   `.env.seed.example` for seed-only keys.
-- Docs link to the examples and explain the file split; do not repeat the full list in multiple documents.
+- Docs link to the examples and explain the file split; do not repeat the full list in multiple
+  documents.
 - State which service loads which file.
 - Keep secrets out of docs, examples, and logs.
