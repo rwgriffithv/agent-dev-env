@@ -88,7 +88,7 @@ func (s *Server) loginSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.allowOrigin(r); err != nil {
-		s.Logger.Warn("login rejected", "reason", "origin", "origin", r.Header.Get("Origin"), "client", ClientIP(r))
+		s.Logger.Warn("login rejected", "reason", "origin", "client", ClientIP(r))
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}

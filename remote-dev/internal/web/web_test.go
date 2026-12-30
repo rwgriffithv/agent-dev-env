@@ -362,6 +362,54 @@ func TestHealthDoesNotLeakBackendError(t *testing.T) {
 	}
 }
 
+func TestRoutineRequestsAndHealthDoNotLog(t *testing.T) {
+	var logs syncBuffer
+	server, _ := newTestServerWithOptions(t, testAuthServer(t).URL, 0, slog.New(slog.NewTextHandler(&logs, nil)))
+
+	for _, path := range []string{"/healthz", "/login", "/static/app.js"} {
+		response, err := http.Get(server.URL + path)
+		if err != nil {
+			t.Fatalf("GET %s: %v", path, err)
+		}
+		_ = response.Body.Close()
+		if response.StatusCode >= http.StatusBadRequest {
+			t.Fatalf("GET %s: status = %d", path, response.StatusCode)
+		}
+	}
+	if got := logs.String(); got != "" {
+		t.Fatalf("routine requests and health logged entries:\n%s", got)
+	}
+}
+
+func TestLoginRejectedOriginIsNotLogged(t *testing.T) {
+	var logs syncBuffer
+	server, _ := newTestServerWithOptions(t, testAuthServer(t).URL, 0, slog.New(slog.NewTextHandler(&logs, nil)))
+
+	const marker = "sensitive-origin-marker.invalid"
+	form := url.Values{"username": {"dev@example.com"}, "password": {"a-long-unique-password"}}
+	request, err := http.NewRequest(http.MethodPost, server.URL+"/login", strings.NewReader(form.Encode()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	request.Header.Set("Origin", "https://"+marker)
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatalf("POST /login: %v", err)
+	}
+	_ = response.Body.Close()
+	if response.StatusCode != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403", response.StatusCode)
+	}
+	got := logs.String()
+	if !strings.Contains(got, "reason=origin") {
+		t.Fatalf("rejected origin was not logged: %s", got)
+	}
+	if strings.Contains(got, marker) {
+		t.Fatalf("rejected login log included raw Origin header:\n%s", got)
+	}
+}
+
 func TestStatusRecorderDoesNotClaimFlush(t *testing.T) {
 	recorder := httptest.NewRecorder()
 	wrapped := &statusRecorder{ResponseWriter: recorder, status: http.StatusOK}

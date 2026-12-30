@@ -188,7 +188,6 @@ func (s *Server) Handler() http.Handler {
 
 func (s *Server) middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		start := time.Now()
 		recorder := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		setSecurityHeaders(recorder)
 		defer func() {
@@ -198,17 +197,6 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 					http.Error(recorder, "internal server error", http.StatusInternalServerError)
 				}
 			}
-			level := slog.LevelInfo
-			if strings.HasPrefix(r.URL.Path, "/static/") {
-				level = slog.LevelDebug
-			}
-			s.Logger.Log(r.Context(), level, "request",
-				"method", r.Method,
-				"path", r.URL.Path,
-				"status", recorder.status,
-				"duration_ms", time.Since(start).Milliseconds(),
-				"client", ClientIP(r),
-			)
 		}()
 		next.ServeHTTP(recorder, r)
 	})
