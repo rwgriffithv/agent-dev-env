@@ -28,7 +28,7 @@ missing value that fails loudly over a placeholder that silently works.
 
 | File | Created/seeded by | Template | Generated on creation | Written later |
 |---|---|---|---|---|
-| `.env` | `web-deploy-env/scripts/bootstrap.sh` | `templates/.env.example` | `MEDIA_API_TOKEN`, `AUTH_API_TOKEN`, `SPEECH_API_TOKEN`, `MESSAGE_API_TOKEN` | `DEPLOYMENT_NAME` by `deploy.sh` |
+| `.env` | `web-deploy-env/scripts/bootstrap.sh` | `templates/.env.example` | `MEDIA_API_TOKEN`, `AUTH_API_TOKEN`, `SPEECH_API_TOKEN`, `MESSAGE_API_TOKEN`, `MESSAGE_CONTENT_KEY` (app-only; never shared) | `DEPLOYMENT_NAME` by `deploy.sh` |
 | `.env.app` | `web-deploy-env/scripts/bootstrap.sh` | `templates/.env.app.example` | — | Parent app keys appended by the operator or the parent app bootstrap |
 | `.env.seed` | `web-deploy-env/scripts/bootstrap.sh` | `templates/.env.seed.example` | — | Parent seed-only keys appended by the operator or the parent app bootstrap |
 | `.env.media` | `web-deploy-env/scripts/bootstrap.sh` | `templates/.env.media.example` | — (no signing secret; media verifies auth-issued capabilities) | — |
