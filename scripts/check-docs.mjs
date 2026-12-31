@@ -1445,6 +1445,13 @@ function createChecker(root, toolkitDir, contracts, files, basenameIndex) {
         real: full,
         display: relativeDisplay(full),
       };
+      if (name.endsWith('-standards.md')) {
+        addDiagnostic(
+          fileObj,
+          1,
+          "shared rule filename must not use the '-standards.md' suffix",
+        );
+      }
       checkRuleFile(fileObj, readText(full));
     }
     const rulesOwnerDisplay = relativeDisplay(contracts.rulesPath);

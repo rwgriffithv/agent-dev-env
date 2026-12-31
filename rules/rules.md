@@ -84,7 +84,7 @@ When working:
      overrides the other
    - when work defines, changes, or repeats a fact, contract, schema,
      configuration shape, rule, skill, or documentation claim, include
-     `source-of-truth-standards.md`
+     `source-of-truth.md`
    - relax repository conventions (layout, docs, commits, tests) for temporary work; safety,
      secrets, and destructive-operation rules always apply
 
@@ -128,26 +128,26 @@ The shared rules directory contains:
 | Rule | Applies to |
 |---|---|
 | `agent-artifacts.md` | Where agents write and maintain artifacts: persistent session state (`.opencode-state/`), disposable scratch (`/tmp/opencode/`), and working documents (`docs/tmp/`), with the general incremental-artifact contract, decision order, UTC timestamp filename prefix, and naming owners |
-| `client-ip-standards.md` | Real client IP behind proxies/tunnels: private-peer trust, CF-Connecting-IP at the edge (never X-Forwarded-For), X-Client-IP only for backend-only services, validation |
-| `config-standards.md` | Configuration layering, format selection, precedence, secrets, first-boot seeds, validation ownership, contract checks |
-| `container-standards.md` | Container images and Compose: users, layers, privileges, filesystem, network exposure, Dockerfile vs. Compose responsibilities, Compose interpolation guards, healthchecks, dev-only agent state |
-| `css-standards.md` | Frontend visual standards: visual hierarchy and shared primitives, form/control layout and states, stylesheet ownership and slot hooks, naming, specificity, tokens, responsive layout/media, rendered verification |
-| `database-standards.md` | Schema design, naming, current-shape changes, queries, SQLite pragmas, service initialization, backups |
-| `documentation-standards.md` | Documentation scope and accuracy: documentation ownership, submodule ownership, consistency with implementation, Quick Start first, link and verification checks |
-| `env-standards.md` | Environment files: ownership split, naming, required/optional/generated/first-boot values, empty-is-unset, shell overrides, secrets, initialization |
+| `client-ip.md` | Real client IP behind proxies/tunnels: private-peer trust, CF-Connecting-IP at the edge (never X-Forwarded-For), X-Client-IP only for backend-only services, validation |
+| `config.md` | Configuration layering, format selection, precedence, secrets, first-boot seeds, validation ownership, contract checks |
+| `container.md` | Container images and Compose: users, layers, privileges, filesystem, network exposure, Dockerfile vs. Compose responsibilities, Compose interpolation guards, healthchecks, dev-only agent state |
+| `css.md` | Frontend visual standards: visual hierarchy and shared primitives, form/control layout and states, stylesheet ownership and slot hooks, naming, specificity, tokens, responsive layout/media, rendered verification |
+| `database.md` | Schema design, naming, current-shape changes, queries, SQLite pragmas, service initialization, backups |
+| `documentation.md` | Documentation scope and accuracy: documentation ownership, submodule ownership, consistency with implementation, Quick Start first, link and verification checks |
+| `env.md` | Environment files: ownership split, naming, required/optional/generated/first-boot values, empty-is-unset, shell overrides, secrets, initialization |
 | `git-workflow.md` | Branch, atomic incremental local commit series, unpushed-history squash safety, operator push gate, ignore-pattern, and review conventions |
-| `go-standards.md` | Go backend services: stdlib-first, explicit error wrapping, context propagation, dependency injection, package design, concurrency and shutdown, table-driven tests |
-| `logging-standards.md` | Service logging: structured stdout output, generic `LOG_LEVEL`, access-log silence, stable fields, privacy, and logging tests |
+| `go.md` | Go backend services: stdlib-first, explicit error wrapping, context propagation, dependency injection, package design, concurrency and shutdown, table-driven tests |
+| `logging.md` | Service logging: structured stdout output, generic `LOG_LEVEL`, access-log silence, stable fields, privacy, and logging tests |
 | `mcp-etiquette.md` | Using MCP tools and external tool servers |
 | `meta-engineering.md` | Rule and skill authoring and format, the `SKILL.md` template, model roles, and self-healing maintenance |
-| `migration-standards.md` | Migration policy: principled breaking changes; no lifecycle migration or compatibility logic; current-shape backups |
+| `migration.md` | Migration policy: principled breaking changes; no lifecycle migration or compatibility logic; current-shape backups |
 | `operator-approval.md` | Operator approval gates: stop conditions, question format, approval records, and statuses for design, review, implementation, and audit |
-| `resource-protection-standards.md` | Server-owned rate limiting and capacity protection: authority, key selection, bounded state, HTTP/WebSocket response contracts, ownership, and verification |
-| `scripting-standards.md` | Shell scripts: strict mode, ShellCheck, idempotency, safety guards, consumer-config pass-through |
-| `seeding-standards.md` | General service initialization: schema/settings self-init, initial content/accounts, idempotency, one-shot jobs, credentials, failure semantics, no migration logic in seeding, storage, testing |
-| `simplicity-standards.md` | Simplicity and lifecycle: match guarantees to teardown, best-effort operations, one owner per cleanup, dead code and compatibility shims, speculative machinery, defensive-check boundaries |
-| `source-of-truth-standards.md` | Cross-cutting ownership: one authoritative owner per fact, contract, rule, or document claim; references instead of restatements; generated-copy and check verification; conflict resolution; design, review, and audit enforcement |
-| `typescript-standards.md` | TypeScript web applications: strict types, runtime boundary validation and mapping, explicit UI state and form contracts, code structure/readability, bounded external calls, unit/boundary testability |
-| `vue-standards.md` | Vue 3 SPAs (Vite, Pinia, Vue Router): SFC structure, view/form composition and UI state rendering, feature/API/store boundaries, Pinia setup stores, router guards, accessibility, async lifecycle, component/E2E testing |
+| `resource-protection.md` | Server-owned rate limiting and capacity protection: authority, key selection, bounded state, HTTP/WebSocket response contracts, ownership, and verification |
+| `scripting.md` | Shell scripts: strict mode, ShellCheck, idempotency, safety guards, consumer-config pass-through |
+| `seeding.md` | General service initialization: schema/settings self-init, initial content/accounts, idempotency, one-shot jobs, credentials, failure semantics, no migration logic in seeding, storage, testing |
+| `simplicity.md` | Simplicity and lifecycle: match guarantees to teardown, best-effort operations, one owner per cleanup, dead code and compatibility shims, speculative machinery, defensive-check boundaries |
+| `source-of-truth.md` | Cross-cutting ownership: one authoritative owner per fact, contract, rule, or document claim; references instead of restatements; generated-copy and check verification; conflict resolution; design, review, and audit enforcement |
+| `typescript.md` | TypeScript web applications: strict types, runtime boundary validation and mapping, explicit UI state and form contracts, code structure/readability, bounded external calls, unit/boundary testability |
+| `vue.md` | Vue 3 SPAs (Vite, Pinia, Vue Router): SFC structure, view/form composition and UI state rendering, feature/API/store boundaries, Pinia setup stores, router guards, accessibility, async lifecycle, component/E2E testing |
 
 Project rules live in the project's own `rules/` directory; its `AGENTS.md` is the index.

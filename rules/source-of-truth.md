@@ -5,9 +5,9 @@ authoritative owner. Other places reference that owner instead of restating it,
 so a change updates one source and every consumer follows.
 
 This rule defines the cross-cutting ownership and reference discipline. Domain
-rules decide where each kind of fact belongs: `documentation-standards.md` for
-documentation, `env-standards.md` and `config-standards.md` for configuration,
-`database-standards.md` for data, and `meta-engineering.md` for rules and
+rules decide where each kind of fact belongs: `documentation.md` for
+documentation, `env.md` and `config.md` for configuration,
+`database.md` for data, and `meta-engineering.md` for rules and
 skills. Do not repeat those domain ownership tables here.
 
 ---

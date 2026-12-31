@@ -5,12 +5,12 @@ and Pinia: component structure, view composition, forms and UI states, feature
 boundaries, routing, and accessibility.
 
 These rules own Vue component and view behavior. Visual design, layout, and
-styling details are owned by `css-standards.md`; type contracts, validation, and
-code structure are owned by `typescript-standards.md`. A view is not complete
+styling details are owned by `css.md`; type contracts, validation, and
+code structure are owned by `typescript.md`. A view is not complete
 until it is readable, semantically structured, responsive, and explicit in
 every UI state.
 
-These rules apply alongside `typescript-standards.md` and `css-standards.md`.
+These rules apply alongside `typescript.md` and `css.md`.
 Vite build configuration, route policy, and framework version pins are
 project-owned.
 
@@ -37,7 +37,7 @@ project-owned.
   primitives rather than restyling controls locally.
 - Give interactive controls semantic markup, labels, keyboard access, and
   appropriate ARIA state; focus visibility and reduced-motion styling are owned
-  by `css-standards.md`. Prefer native buttons, links, inputs, selects,
+  by `css.md`. Prefer native buttons, links, inputs, selects,
   fieldsets, and labels over clickable `div` or `span` elements.
 
 ---
@@ -47,28 +47,28 @@ project-owned.
 - Give every view a clear semantic structure: a page heading, ordered section
   headings, landmarks where appropriate, and grouped actions. Do not skip
   heading levels to change text size. Visual hierarchy and action emphasis are
-  owned by `css-standards.md`.
+  owned by `css.md`.
 - Render every state modeled for the view (see UI State and Form Contracts in
-  `typescript-standards.md`) with readable feedback and a recovery path where
+  `typescript.md`) with readable feedback and a recovery path where
   one exists. Never leave a blank or stale screen while loading or after an
   action fails.
 - Forms use persistent visible labels for every control, except intentionally
   compact controls that still have an accessible name. Use `fieldset` and
   `legend` for related groups, native `form` submission with an explicit submit
   button, and the shared label/control/hint/error and action-row patterns from
-  `css-standards.md`.
+  `css.md`.
 - Render field- and action-scoped validation feedback from structured results
-  (owned by `typescript-standards.md`), and do not discard user input when
+  (owned by `typescript.md`), and do not discard user input when
   validation or submission fails. Do not use placeholders as labels.
 - Disable submit actions only while an action is pending or genuinely
   unavailable, and indicate pending work in the control label so duplicate
   submissions are prevented without hiding why the action is unavailable.
 - Give compact row or toolbar controls (filters, search, inline actions)
   accessible names and the same validation and feedback behavior as full-page
-  forms; follow `css-standards.md` for their visual alignment and wrapping.
+  forms; follow `css.md` for their visual alignment and wrapping.
 - Compose views from the shared responsive layout primitives rather than
   assuming a wide viewport or suppressing overflow at the page level; layout
-  behavior is owned by `css-standards.md`.
+  behavior is owned by `css.md`.
 
 ---
 
@@ -82,7 +82,7 @@ project-owned.
   internals.
 - A single shared API client is the only module that performs raw network I/O.
   Feature API modules call that client and own boundary validation and mapping
-  per `typescript-standards.md`; components and stores consume only mapped
+  per `typescript.md`; components and stores consume only mapped
   domain types.
 
 ---
@@ -149,7 +149,7 @@ project-owned.
   change; release timers, listeners, observers, and polling when no longer
   needed.
 - Couple async lifecycle with the view state model owned in
-  `typescript-standards.md` and rendered under Views, Forms, and UI States.
+  `typescript.md` and rendered under Views, Forms, and UI States.
 - Make external script loaders idempotent and failure-aware: reuse an already
   loaded script, expose a retry path, and do not request when the feature is
   unavailable.
@@ -161,7 +161,7 @@ project-owned.
 # 7. Testing
 
 - Unit-test Pinia store actions directly; pure domain helpers, state
-  transitions, and boundary parsers are tested under `typescript-standards.md`.
+  transitions, and boundary parsers are tested under `typescript.md`.
 - Mount views and components with Vue Test Utils using real Pinia and a memory
   Vue Router; assert user-visible states and accessible roles/labels rather
   than internals.
@@ -170,4 +170,4 @@ project-owned.
   (uploads, streaming, encryption) in end-to-end tests where unit tests cannot
   prove the integration.
 - Verify functional browser flows here; verify rendered responsive layout and
-  visual states as required by `css-standards.md`.
+  visual states as required by `css.md`.

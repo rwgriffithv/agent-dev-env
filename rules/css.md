@@ -54,7 +54,7 @@ inconsistent spacing, or missing interaction states.
 - Style hints and validation messages in relation to the control they describe
   without causing jarring layout shifts. Style placeholder text as secondary
   supporting content, never as the visual replacement for the persistent label
-  required by `vue-standards.md`.
+  required by `vue.md`.
 - Compact inline controls (toolbars, filters, search rows, tag editors) still
   use the shared control appearance and align labels and controls consistently.
   Let them wrap and flex on narrow viewports instead of clipping.
@@ -189,7 +189,7 @@ Example:
 
 - Change markup and CSS in the same change. When a class or element is removed,
   delete its selectors; do not keep compatibility classes or legacy selectors
-  (`migration-standards.md`).
+  (`migration.md`).
 - Reuse existing component, layout, form, and slot hooks before adding wrappers
   or ad hoc classes.
 - Verify the rendered result, not just compilation and tests: inspect affected

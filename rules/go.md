@@ -10,7 +10,7 @@ library until a dependency earns its place.
 Use Go for backend services, HTTP/RPC APIs, background workers, and network
 daemons where low baseline memory, single-binary artifacts, and readability
 matter. Do not use it for interactive frontend UIs or presentation layers -
-those belong in TypeScript web applications (see `typescript-standards.md`).
+those belong in TypeScript web applications (see `typescript.md`).
 
 ---
 
@@ -19,7 +19,7 @@ those belong in TypeScript web applications (see `typescript-standards.md`).
 - Prefer the standard library (`net/http`, `encoding/json`, `context`,
   `log/slog`, `sync`) before adding third-party packages. Add a dependency
   only when it provides clear, proven value.
-- Service logging uses the shared contract in `logging-standards.md`.
+- Service logging uses the shared contract in `logging.md`.
 - Handle every returned error. Wrap it with context using
   `fmt.Errorf("...: %w", err)`. Never ignore an error without an explicit,
   documented reason.
@@ -115,7 +115,7 @@ Choose the owner before choosing the language:
   TypeScript inside the application; do not host application UI from a Go
   service, and do not copy a service-owned client into the application bundle.
 - Use a full TypeScript application (a Vue/Vite single-page application or
-  another framework, per `typescript-standards.md` and `vue-standards.md`) when
+  another framework, per `typescript.md` and `vue.md`) when
   the UI has nontrivial state, routing, reusable components, or a team that
   benefits from type checking and a build pipeline. Do not add a Node build
   pipeline to a Go service just to serve a small buildless asset; if it needs a

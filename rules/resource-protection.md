@@ -36,7 +36,7 @@ architecture documentation in `web-deploy-env`.
 Match the limiter key to the resource being protected:
 
 - Edge flood control may key on a resolved client address before credentials
-  are verified. Follow `client-ip-standards.md` for trusted resolution; never
+  are verified. Follow `client-ip.md` for trusted resolution; never
   trust caller-controlled forwarding or identity headers.
 - Authenticated and capability operations key on the verified principal,
   subject, grant, or session identifier after validation.
@@ -136,7 +136,7 @@ distributed store is an explicit deployment requirement.
 
 - Edge and CDN controls may supplement protection but are never the authority
   for application limits. The service must enforce its own bounds.
-- Follow `client-ip-standards.md` for trusted address resolution and private
+- Follow `client-ip.md` for trusted address resolution and private
   peer assumptions. Do not derive identity or limits from arbitrary request
   headers.
 - Fail closed when a required verifier or dependency is unavailable on a

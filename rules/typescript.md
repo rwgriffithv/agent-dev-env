@@ -4,8 +4,8 @@ Baseline rules for TypeScript in web applications: the type system, runtime
 boundaries, UI state and form contracts, code structure, and testability.
 
 These rules own type-level contracts, validation, state modeling, and general
-code quality. Vue component/view behavior is owned by `vue-standards.md`; visual
-design and styling are owned by `css-standards.md`. Correct types are necessary
+code quality. Vue component/view behavior is owned by `vue.md`; visual
+design and styling are owned by `css.md`. Correct types are necessary
 but not sufficient: code must be clear, explicit about user-facing states, and
 easy to test and maintain.
 
@@ -13,7 +13,7 @@ Use TypeScript for browser applications and shared client-side tooling, plus
 application-layer orchestration where a JavaScript runtime is required. Do not
 use it for general-purpose backend services, where Go is preferred for its
 lower baseline memory footprint, single-binary builds, and straightforward
-concurrency (see `go-standards.md`).
+concurrency (see `go.md`).
 
 Types are a design tool, not decoration: make illegal states unrepresentable,
 validate at the boundary, and keep the runtime honest.
@@ -65,10 +65,10 @@ them.
   results with field- or action-scoped messages; never validate by type
   assertion.
 - Preserve user input when validation or submission fails, and expose the
-  structured result for the UI to render as required by `vue-standards.md`.
+  structured result for the UI to render as required by `vue.md`.
 - Model component props and emits as explicit contracts with narrowed types
   and typed event payloads; SFC declaration syntax belongs to
-  `vue-standards.md`.
+  `vue.md`.
 - Keep display formatting, labels, and derived values in pure helpers or
   `computed` properties rather than duplicating logic in templates.
 
@@ -108,7 +108,7 @@ them.
   getters, type assertions, or module-level code.
 - Delete dead code, commented-out implementations, and obsolete compatibility
   branches rather than keeping them alongside the current shape
-  (`migration-standards.md`).
+  (`migration.md`).
 - Prefer one clear implementation over speculative abstractions or parallel
   helpers. Comments explain local intent or constraints, not restate code.
 

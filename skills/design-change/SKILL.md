@@ -9,7 +9,7 @@ description: Design a change and produce an operator-approved blueprint before i
 - Compare at least two viable options with trade-offs and select one.
 - Map affected files, breaking data and API changes, risks, validation, recovery, and host
   verification.
-- Apply `agent-dev-env/rules/migration-standards.md`: record breaking changes and never
+- Apply `agent-dev-env/rules/migration.md`: record breaking changes and never
   design around migration, backwards compatibility, or version safety.
 - Write the working blueprint with an `Operator Approval Required` section.
 - Stop for operator approval; hand complex plans to `review-council`.
@@ -36,8 +36,8 @@ already exists.
   structure or ownership is unclear, or the change touches a high-impact boundary.
 - **Rule routing:** start from `agent-dev-env/rules/rules.md`; load only the rules the
   routing policy selects for the task type and scope, including
-  `agent-dev-env/rules/migration-standards.md` when the change touches schema, data,
-  configuration, or API shape, and `source-of-truth-standards.md` when it defines or
+  `agent-dev-env/rules/migration.md` when the change touches schema, data,
+  configuration, or API shape, and `source-of-truth.md` when it defines or
   changes facts, contracts, rules, skills, or documentation. List the selected rules in
   the plan.
 - **Research:** use `explore-code` when existing patterns or boundaries matter. Use
@@ -72,10 +72,10 @@ already exists.
   tests, and documentation in the same change.
 - **Owning sources:** name the authoritative owner for each changed fact, contract,
   configuration shape, schema, rule, or documentation claim, and update that owner;
-  other places link to it (`agent-dev-env/rules/source-of-truth-standards.md`).
+  other places link to it (`agent-dev-env/rules/source-of-truth.md`).
 - **Owner and check impact:** identify machine-verifiable contracts, the checks or tests
   that enforce them, and whether the checker or self-consistency tests must change with
-  the owner (`agent-dev-env/rules/source-of-truth-standards.md` §4 and §5).
+  the owner (`agent-dev-env/rules/source-of-truth.md` §4 and §5).
 - **File map:** use relevant source paths; identify the owning repository or working tree
   for each path and likely logical concerns, but leave exact commit boundaries and commit
   count to `implement-change` as work evolves. Never assume a framework layout such as
@@ -98,7 +98,7 @@ already exists.
   approval before implementation.
 - **Stop:** do not write implementation code before the operator approves the plan.
 - **Durable record:** after approval, summarize accepted decisions in the project's
-  documentation layout per `documentation-standards.md`. Not every change needs a permanent
+  documentation layout per `documentation.md`. Not every change needs a permanent
   record: update an existing design document when one covers the area, and create a new one
   only when the decision needs a permanent reference. Use a stable kebab-case filename
   without a date prefix and put the date in the header. Link durable source paths, not the

@@ -10,7 +10,7 @@ description: Run multi-model adversarial blueprint critiques and adjudicate trad
 - Persist each critic's review as a durable review artifact so reviews survive
   devcontainer restarts and rebuilds.
 - Separate convergent defects from contested trade-offs without merging incompatible designs.
-- Apply `agent-dev-env/rules/migration-standards.md` as a review criterion: validate
+- Apply `agent-dev-env/rules/migration.md` as a review criterion: validate
   recorded breaking changes and flag migration or compatibility machinery as overengineering.
 - Synthesize the critiques, update the plan with proposed decisions, and record pending
   operator-approval items.
@@ -39,8 +39,8 @@ re-review a plan whose structural decisions are settled.
   dispatching critiques.
 - **Rules:** start from `agent-dev-env/rules/rules.md`; load only the rules the routing policy
   selects for the blueprint's task type and scope, including
-  `agent-dev-env/rules/migration-standards.md` when the blueprint touches schema, data,
-  configuration, or API shape, and `source-of-truth-standards.md` when it defines or
+  `agent-dev-env/rules/migration.md` when the blueprint touches schema, data,
+  configuration, or API shape, and `source-of-truth.md` when it defines or
   changes facts, contracts, rules, skills, or documentation.
 - **Substrate:** subagent dispatch; the shared rule router; the assigned review artifacts.
 - **Models:** fill three critic roles with available models that meet the `critics` role
@@ -82,11 +82,11 @@ re-review a plan whose structural decisions are settled.
   operator. Write scope is directive-enforced and verified after completion; no critic
   profile is added to OpenCode configuration.
 - **Migration-policy lens:** instruct critics to apply
-  `agent-dev-env/rules/migration-standards.md`; flag compatibility or migration machinery
+  `agent-dev-env/rules/migration.md`; flag compatibility or migration machinery
   as overengineering and flag only undocumented breaking changes or incomplete current-shape
   updates.
 - **Ownership lens:** instruct critics to apply
-  `agent-dev-env/rules/source-of-truth-standards.md`; flag parallel definitions, copied
+  `agent-dev-env/rules/source-of-truth.md`; flag parallel definitions, copied
   policy, stale references, and unverified generated copies as defects or overengineering.
   Ask whether any rule, document, or plan claims a check or enforcement exists without
   naming the concrete mechanism or file, and require an owner or removal of the claim.
@@ -102,9 +102,9 @@ re-review a plan whose structural decisions are settled.
 - Check each finding against the selected rules, the actual failure mode, and the cost of the
   proposed mechanism.
 - Reject proposed migration, version-safety, compatibility, or old-backup-restore machinery
-  per `agent-dev-env/rules/migration-standards.md`.
+  per `agent-dev-env/rules/migration.md`.
 - Reject proposed parallel definitions or duplicate owners; require references to the
-  owning source (`agent-dev-env/rules/source-of-truth-standards.md`).
+  owning source (`agent-dev-env/rules/source-of-truth.md`).
 - Update the working blueprint with proposed decisions, rejected alternatives, and rationale.
 - Record every item needing operator direction in `Operator Approval Required` using
   `operator-approval.md`; leave required items `Pending`.

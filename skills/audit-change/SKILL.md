@@ -7,7 +7,7 @@ description: Audit a change against its plan and rules until a fresh audit leave
 - Audit the delivered change, its area, or the current project state for defects, drift, and
   incoherence.
 - Check plan adherence when a plan exists, architecture, documentation, and test coverage.
-- Verify changes against `agent-dev-env/rules/migration-standards.md`, including recorded
+- Verify changes against `agent-dev-env/rules/migration.md`, including recorded
   breaking changes and absence of migration or compatibility logic.
 - Verify CI coverage across every affected repository and submodule: workflow triggers,
   path filters, job equivalents, and local or operator execution results.
@@ -35,7 +35,7 @@ structural decision.
   report named in Working artifacts and record the scope and selected rules.
 - Read `agent-dev-env/rules/rules.md` and the project's `rules/`; load only the rules relevant
   to the change and the area being audited, including
-  `agent-dev-env/rules/source-of-truth-standards.md` when auditing facts, contracts, rules,
+  `agent-dev-env/rules/source-of-truth.md` when auditing facts, contracts, rules,
   skills, or documentation.
 - Read the approved plan and implementation handoff when present; confirm the audit scope.
   For periodic or current-state audits without a plan, define and record the audit scope
@@ -79,11 +79,11 @@ structural decision.
   creep, and docs and tests are updated.
 - **Code coherence:** one implementation per concept; consistent validation, errors, and
   return shapes; respected boundaries; no dead or unreachable paths.
-- **Migration and lifecycle:** apply `agent-dev-env/rules/migration-standards.md`. Do not
+- **Migration and lifecycle:** apply `agent-dev-env/rules/migration.md`. Do not
   report recorded intentional breaking changes as findings; verify current-shape consumers,
   docs, and tests are updated and report any forbidden lifecycle logic as a finding.
 - **Source ownership and documentation:** apply
-  `agent-dev-env/rules/source-of-truth-standards.md`; flag parallel owners, copied policy,
+  `agent-dev-env/rules/source-of-truth.md`; flag parallel owners, copied policy,
   stale references, unverified generated copies, contradictions with behavior, and stale
   paths, names, or examples.
 - **Host verification:** host checks that need the target host or host-only tooling

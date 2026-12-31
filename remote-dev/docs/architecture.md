@@ -356,36 +356,36 @@ while every container still reports healthy.
 
 ## Compliance
 
-- `go-standards.md`: stdlib-first, explicit error wrapping, context
+- `go.md`: stdlib-first, explicit error wrapping, context
   propagation, constructor injection, `cmd/` entrypoint, table-driven tests,
   `go test -race`. The embedded remote-dev browser assets use the §6
   browser-terminal exception; the shared speech client is a service-owned
   plain-JS asset with pure helpers tested under Node. Both are verified by Node
   tests under `go test`.
-- `container-standards.md`: non-root runtime, root only for build copies,
+- `container.md`: non-root runtime, root only for build copies,
   `cap_drop: ALL`, `no-new-privileges`, no socket, no host ports, healthchecks,
   logging rotation, documented third-party image exceptions (Caddy, cloudflared).
   The speech container is on the internal backend network, read-only, 2 GB /
   2 CPU, and serves the shared client assets from the Go binary.
-- `env-standards.md`: one `REMOTE_DEV_*` env file, mode 600, generated secrets,
+- `env.md`: one `REMOTE_DEV_*` env file, mode 600, generated secrets,
   `:-` Compose defaults, template committed and real file ignored; required
   values ship empty and consumers own validation, while a shell export is a
   per-invocation override that is never persisted. It is never passed as a
   service `env_file`, but the live-root mount still makes it readable by the
   shell. The speech management token is seed-only; the app receives only the
   speech URL and interrupt phrase profile.
-- `client-ip-standards.md`: Caddy strips client-supplied `X-Client-IP` and
+- `client-ip.md`: Caddy strips client-supplied `X-Client-IP` and
   `X-Forwarded-For` and preserves `CF-Connecting-IP` from the trusted edge. The
   app reads that header only from a private peer, validates it, and asserts
   `X-Client-IP` toward auth. `X-Forwarded-For` is never read.
-- `scripting-standards.md`: `set -euo pipefail`, idempotent `init`, shared
+- `scripting.md`: `set -euo pipefail`, idempotent `init`, shared
   `web-deploy-env` libs, host-only guard, script-owned identity/path guards
   only, consumer config pass-through without preflight, ShellCheck.
-- `documentation-standards.md`: component README is the usage source of truth;
+- `documentation.md`: component README is the usage source of truth;
   this record links rather than duplicates; no real domains, tokens,
   passwords, host paths, or logs.
-- `database-standards.md` / `seeding-standards.md` /
-  `migration-standards.md`: the reused auth service owns and self-initializes
+- `database.md` / `seeding.md` /
+  `migration.md`: the reused auth service owns and self-initializes
   its SQLite database; the one-shot seed is idempotent, env-driven, and
   fail-closed; no new schema or migration in the app lifecycle. Auth data is
   project-local under `agent-dev-env/data`, deconflicted from the primary app's

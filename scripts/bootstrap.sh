@@ -42,7 +42,7 @@ SUBMODULE_REL="${SUBMODULE_DIR#"${PROJECT_DIR}/"}"
 pushd "$PROJECT_DIR" >/dev/null
 trap 'popd >/dev/null 2>&1 || true' EXIT
 
-# Shell environment wins over .env (see env-standards.md). Remember whether the
+# Shell environment wins over .env (see env.md). Remember whether the
 # devcontainer build inputs came from the shell: ${localEnv:...} in
 # devcontainer.json cannot see .env, only the host process environment.
 shell_image_registry="${IMAGE_REGISTRY:-}"

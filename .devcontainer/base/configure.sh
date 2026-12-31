@@ -18,7 +18,7 @@ set +a
 #
 # Orchestrator/container-bootstrap exception to the shared logger:
 # configure.sh runs from the devcontainer base and may run before the toolkit
-# checkout is available (scripting-standards.md §8.1).
+# checkout is available (scripting.md §8.1).
 ########################################
 
 GREEN="\033[0;32m"

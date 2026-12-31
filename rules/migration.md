@@ -11,7 +11,7 @@ backups are not carried forward or restored by the software.
 
 Initialization is not migration: creating the current schema and baseline content on a fresh
 database, or deliberately wiping old data and recreating it in the current shape, does not
-upgrade or import the old data. See `seeding-standards.md` §6.
+upgrade or import the old data. See `seeding.md` §6.
 
 ---
 

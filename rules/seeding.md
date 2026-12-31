@@ -5,7 +5,7 @@ Initial content is part of the service, not the deployment script.
 This rule defines how a service creates the data it needs on a fresh database:
 the current schema, default settings, and initial accounts or reference
 content. It is a general database/service standard, not an auth-specific one.
-It does not cover migration or compatibility logic (see `migration-standards.md`)
+It does not cover migration or compatibility logic (see `migration.md`)
 or application data imports.
 
 ---
@@ -16,8 +16,8 @@ or application data imports.
   initial content. No other service writes them.
 - Host tooling provisions only empty, correctly-owned data directories and
   env/secret files. It never creates or writes a database file. The env-file
-  contract and configuration layering are owned by `env-standards.md` and
-  `config-standards.md`; this rule owns the seed content and execution.
+  contract and configuration layering are owned by `env.md` and
+  `config.md`; this rule owns the seed content and execution.
 - Seeding uses the owning service's API, validation, hashing, and audit path.
   A seed job that is part of that service may use the service's own data layer;
   deployment scripts and external seed jobs never write another service's rows
@@ -37,7 +37,7 @@ or application data imports.
 | Seed content | Service-owned seed step | Initial accounts/content; idempotent; env-driven |
 
 Schema and settings self-initialization details belong to
-`database-standards.md` §8. This rule covers the seed stage and its ordering.
+`database.md` §8. This rule covers the seed stage and its ordering.
 
 ---
 
@@ -95,7 +95,7 @@ Schema and settings self-initialization details belong to
 - Old databases and configs are wiped when the shape changes; create the current
   schema fresh.
 - Seeding code never adds migration or compatibility logic
-  (`migration-standards.md`); "no migration" does not prohibit schema or API
+  (`migration.md`); "no migration" does not prohibit schema or API
   changes.
 
 ---

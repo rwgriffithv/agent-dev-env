@@ -3,7 +3,7 @@
 These rules define how `.env` files are split, named, documented, and populated.
 
 Configuration layering and format selection are owned by
-`config-standards.md`; this file owns the env-file contract.
+`config.md`; this file owns the env-file contract.
 
 Environment configuration is an interface. Keep it explicit, minimal, and
 consistent: split by ownership, consistently named, explicit about defaults,
@@ -24,13 +24,13 @@ missing value that fails loudly over a placeholder that silently works.
 - Load each long-running service with only its own `.env.<service>` file through `env_file`. A
   one-shot job may load the service file plus its narrow job file. `.env` is Compose interpolation
   input, not a service env file; forward the shared values a service needs explicitly under
-  `environment:` (see `container-standards.md` §4). Never inject another service's private secrets
+  `environment:` (see `container.md` §4). Never inject another service's private secrets
   or the tunnel token; shared service tokens go only to the services that need them.
 - Add real env files to `.gitignore`.
 - Create real env files with mode `600`.
 - Load only current variable names. Breaking renames and removals update examples,
   templates, and docs in the same change; never add legacy aliases or migration logic
-  (`migration-standards.md`).
+  (`migration.md`).
 
 ## 1.1 Owner table
 
@@ -119,12 +119,12 @@ Document each default in one place (the example file or a single table), not sev
 `yourdomain.com` or `your_cloudflare_tunnel_token` can pass a non-empty check and
 reach a service as if it were real configuration. An empty required value fails
 loudly on first use by its consuming process, which owns required-value
-validation (`config-standards.md` §7). Comments carry the guidance. Scripts do
+validation (`config.md` §7). Comments carry the guidance. Scripts do
 not scan for placeholder strings or preflight consumer-owned required values;
-see `scripting-standards.md` §9.2.
+see `scripting.md` §9.2.
 
 **Empty is unset.** An empty value is treated exactly like an absent variable. This is the canonical
-rule for every consumer, including container configuration and build args (`container-standards.md`
+rule for every consumer, including container configuration and build args (`container.md`
 §4).
 
 | Context | Use | Not |
@@ -139,7 +139,7 @@ rule for every consumer, including container configuration and build args (`cont
 - Do not distinguish “set but empty” from “unset” unless an external interface requires it; document
   the reason when it does.
 - When an interpolated value is placed in a YAML/Compose scalar, quote it in the Compose file with
-  double quotes; see `container-standards.md` §4. In `.env` files, keep `KEY=value` unquoted for
+  double quotes; see `container.md` §4. In `.env` files, keep `KEY=value` unquoted for
   simple values and quote only when the value needs shell quoting (spaces or shell metacharacters).
 
 ## 4.1 Initialization
@@ -181,7 +181,7 @@ The toolkit bootstrap remains copy-on-create and never modifies an existing
 real env file. The parent step is the only exception, and it is limited to
 adding missing keys.
 
-`scripting-standards.md` §15 owns the helper-level behavior; this section owns
+`scripting.md` §15 owns the helper-level behavior; this section owns
 the data contract.
 
 ---
@@ -194,7 +194,7 @@ the data contract.
   value.
 - Bootstrap is not a migration script. Never move, delete, merge, or repair values for
   an old layout; update the env file to the current shape outside bootstrap
-  (`migration-standards.md`).
+  (`migration.md`).
 - Leave required secrets empty rather than shipping plausible placeholders (`changeme`,
   `replace-with-...`).
 - Never bake secrets into images; inject them at runtime.
@@ -203,7 +203,7 @@ the data contract.
 
 # 6. Precedence
 
-The environment resolution order is owned by `config-standards.md` §6. For env
+The environment resolution order is owned by `config.md` §6. For env
 files specifically:
 
 - Compose reads `.env` for `${VAR}` interpolation; `.env.<service>` files are
@@ -225,7 +225,7 @@ override.
   value into the file, and never assume an export from one lifecycle command
   reaches the next.
 - A shell value may override the file for that one command, following the order
-  in `config-standards.md` §6, but only where Compose forwards it:
+  in `config.md` §6, but only where Compose forwards it:
   interpolation or an explicit `environment:` entry. A shell export does not
   rewrite a service's `env_file`; values consumed only from `.env.<service>`
   must be changed in that file. The override is not the stored value and must
@@ -237,7 +237,7 @@ override.
 - To change a durable value, edit the file or run the script's explicit
   persistence step.
 
-`scripting-standards.md` §9 defines the script-side lifecycle behavior; §15
+`scripting.md` §9 defines the script-side lifecycle behavior; §15
 defines env-file initialization; this section owns the data contract.
 
 ---

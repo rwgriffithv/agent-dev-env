@@ -86,8 +86,8 @@ Keep every Dockerfile in the repository in one shape so diffs stay reviewable:
 
 # 4. Environment Variables
 
-`env-standards.md` is the source of truth for how environment variables are read, defaulted, and
-treated when empty. `config-standards.md` owns the surrounding layering and format-selection rules.
+`env.md` is the source of truth for how environment variables are read, defaulted, and
+treated when empty. `config.md` owns the surrounding layering and format-selection rules.
 Apply the **Empty is unset** rule everywhere in container configuration, including build args set
 from env vars.
 
@@ -108,7 +108,7 @@ from env vars.
   tunnel token.
 - Do not use Compose `:?` required-value guards or synthetic placeholders for consumer-owned
   configuration; forward empty values with `:-` (or bare `${VAR}`) so the consuming process performs
-  its validation (`config-standards.md` §7). Reserve `:?` for script-owned invariants the invoking
+  its validation (`config.md` §7). Reserve `:?` for script-owned invariants the invoking
   lifecycle always supplies to target the stack or mounts safely (project identity, workspace/data
   paths, for example `name: "${DEPLOYMENT_NAME:?required}"`).
 - Quote interpolated YAML scalars with double quotes when the value is a whole scalar or may contain
@@ -197,6 +197,6 @@ per script.
 
 - Containers start into the current schema. Never run migration, upgrade, version-safety,
   or compatibility logic from an entrypoint, `CMD`, startup hook, or image build step
-  (`migration-standards.md`).
+  (`migration.md`).
 - Containers do not handle breaking schema changes; reset or reinitialize current-shape
   data outside the image.

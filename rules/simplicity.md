@@ -62,7 +62,7 @@ platform requirement.
   Tests are not consumers; a test that only exercises an unused API keeps the
   dead code alive.
 - Remove compatibility wrappers, legacy branches, and old-interface shims
-  (`migration-standards.md`). Update current consumers and delete the old path.
+  (`migration.md`). Update current consumers and delete the old path.
   "It might be useful" is not a consumer.
 - Move the meaningful assertions to the live API before deleting a wrapper, so behavior
   coverage does not shrink.

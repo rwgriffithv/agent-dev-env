@@ -390,6 +390,9 @@ test('shared rule format, exemptions, and rules index sync', async (t) => {
     text.replace('\n\nProject rules live in the project', '\n| `unknown-rule.md` | extra |\n\nProject rules live in the project'));
   expectFail(ws, /rules index lists unknown rule 'unknown-rule\.md'/);
   restoreExtra();
+
+  addIndexedRule(ws, 'extra-standards.md', validRule);
+  expectFail(ws, /shared rule filename must not use the '-standards\.md' suffix/);
 });
 
 test('skill template, artifact pointer, role label, and announcement ownership checks', async (t) => {

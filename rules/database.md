@@ -67,7 +67,7 @@ in the repository module. Do not mix the two shapes anywhere else.
 # 4. Schema Changes
 
 Schema changes are normal, encouraged improvements when they make the model
-more principled and consistent; apply `migration-standards.md` to every change.
+more principled and consistent; apply `migration.md` to every change.
 In this rule:
 
 - Never add or run migration, auto-upgrade, schema-version, or compatibility
@@ -119,7 +119,7 @@ PRAGMA busy_timeout = 5000;     -- wait for locks instead of failing immediately
 - If file copy is unavoidable, include `-wal` and `-shm` and accept the risk.
 - Back up every database in the deployment, not just the primary one.
 - Backups cover the current shape for same-shape disaster recovery only; never use
-  restore as a migration or rollback path (`migration-standards.md`).
+  restore as a migration or rollback path (`migration.md`).
 - Run `PRAGMA integrity_check` after restore.
 - Test restores of current-shape backups; an untested backup is a guess.
 
@@ -143,14 +143,14 @@ is missing or empty. The schema/settings bootstrap pattern is:
   changes never rewrite it.
 - **Empty is valid:** a fresh, empty data directory must be a functioning
   state (health checks pass, first account creatable). Schema changes follow §4
-  and `migration-standards.md`; never add startup upgrade logic.
+  and `migration.md`; never add startup upgrade logic.
 
 Initial accounts, reference content, one-shot seed jobs, and their credential
-and failure rules follow `seeding-standards.md`. Keep this section limited to
+and failure rules follow `seeding.md`. Keep this section limited to
 the schema/settings bootstrap so there is one seeding standard, not two.
 
 Whether a value belongs in the environment or the settings store is a
-configuration-layer decision governed by `config-standards.md`; this section
+configuration-layer decision governed by `config.md`; this section
 owns only the initialization mechanics.
 
 ---

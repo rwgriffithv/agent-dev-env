@@ -117,7 +117,7 @@ configuration fails in that consumer, and a tunnel token or hostname rejected
 by Cloudflare fails in the tunnel container.
 
 The shared configuration model and format-selection rules are in
-[`../rules/config-standards.md`](../rules/config-standards.md).
+[`../rules/config.md`](../rules/config.md).
 This section covers only the remote-dev-specific values.
 
 Required:
@@ -1232,6 +1232,6 @@ In **Chrome on Android** (not only desktop emulation), verify:
 
 The browser client in `internal/web/static/` is a single terminal screen, not a
 general SPA: it is embedded, CSP-restricted, and split into focused modules, and
-`go-standards.md` §6 permits a browser terminal as an exception to the size
+`go.md` §6 permits a browser terminal as an exception to the size
 guidance. If it grows routing or a reusable component library, migrate it to a
 TypeScript project instead of extending the exception.

@@ -108,7 +108,7 @@ in `/tmp`, and do not use the repository tree as scratch space.
   preferring `docs/tmp/`, and follow the timestamp prefix above.
 
 - Permanent documentation (architecture, decisions, reference) does not belong
-  in `docs/tmp/`. Follow `documentation-standards.md` and the project's own
+  in `docs/tmp/`. Follow `documentation.md` and the project's own
   documentation layout.
 
 ---

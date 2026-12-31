@@ -5,7 +5,7 @@ the `SKILL.md` template, model-role definitions, and self-healing maintenance. R
 mission and bootstrap safety belong to `AGENTS.md`; routing belongs to `rules.md`;
 OpenCode configuration belongs to `.devcontainer/base/opencode.json`; lifecycle and
 approval belong to `README.md` and `operator-approval.md`; verification belongs to
-`git-workflow.md`, `documentation-standards.md`, and the verification sections of the
+`git-workflow.md`, `documentation.md`, and the verification sections of the
 lifecycle skills. Do not repeat those facts here.
 
 ---
@@ -97,6 +97,8 @@ execution phases. No other H3 subsections; use bold lead-ins or lists elsewhere.
 Every shared rule is plain Markdown (no YAML frontmatter) and follows this shape so rules
 stay skimmable and cross-referenceable:
 
+- File names are lowercase kebab-case subject names with `.md`; do not add a `-standards`
+  suffix. Rule titles keep their natural subject title.
 - One unnumbered `# Title` H1 naming the subject.
 - Sequential numbered H1 sections `# N. Title` starting at 1 with no gaps.
 - Optional sequential `## N.M Title` subsections under the matching `N`, and optional
@@ -111,10 +113,10 @@ stay skimmable and cross-referenceable:
   headings, lines inside fenced code blocks, Markdown table rows, and lines containing a
   single non-wrappable token (bare URL, Markdown link destination, or inline code span)
   that by itself exceeds 100 code points.
-- Enforced format invariants are the heading grammar and numbering, no frontmatter, the
-  100-code-point prose limit, and exact `rules.md` index synchronization. Blank-line
-  spacing, bullet marker choice, `---` separators, and table formatting are not enforced
-  by `agent-dev-env/scripts/check-docs.mjs`.
+- Enforced format invariants are the `-standards` filename check, heading grammar and
+  numbering, no frontmatter, the 100-code-point prose limit, and exact `rules.md` index
+  synchronization. Blank-line spacing, bullet marker choice, `---` separators, and table
+  formatting are not enforced by `agent-dev-env/scripts/check-docs.mjs`.
 - One blank line around headings, fenced code blocks, and lists; tables for enumerations
   of parallel facts.
 - Directive voice ("must", "never"), with the rationale kept short.
@@ -126,16 +128,16 @@ stay skimmable and cross-referenceable:
   `rules.md`. Every shared rule file other than `rules.md` must appear exactly once in the
   Rule Index.
 - Keep each principle in its owning rule or skill; other rules and skills reference it
-  instead of restating it (`source-of-truth-standards.md`).
+  instead of restating it (`source-of-truth.md`).
 
 ---
 
 # 4. Maintenance and Self-Healing
 
-- Follow `source-of-truth-standards.md` when adding, moving, or removing a rule, skill,
+- Follow `source-of-truth.md` when adding, moving, or removing a rule, skill,
   template, contract, or documented fact. Update the owner first, then consumers,
   checks, and tests in the same change; remove obsolete copies instead of keeping
-  compatibility aliases (`migration-standards.md`).
+  compatibility aliases (`migration.md`).
 - Keep domain rules and skills within their ownership boundaries. Mission, bootstrap
   safety, routing, configuration, lifecycle, approvals, verification, and migration are
   owned by the files named in this rule's introduction.

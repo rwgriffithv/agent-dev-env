@@ -35,8 +35,8 @@ data artifacts; those require a separate `design-change`.
   pins, candidates, and decisions.
 - **Rule routing:** start from `agent-dev-env/rules/rules.md`; load only relevant shared
   and project rules, including `operator-approval.md`, `agent-artifacts.md`,
-  `git-workflow.md`, `source-of-truth-standards.md`, `documentation-standards.md`, and
-  `container-standards.md`. Use `migration-standards.md` when an update is breaking.
+  `git-workflow.md`, `source-of-truth.md`, `documentation.md`, and
+  `container.md`. Use `migration.md` when an update is breaking.
 - **Model role:** operator-selected; use a code-optimized model for mechanical updates
   and the primary reasoning model for compatibility or design decisions.
 - **Substrate:** the shared rule router; project rules, README/owner maps, package

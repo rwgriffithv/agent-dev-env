@@ -200,7 +200,7 @@ In automated environments (CI, containers, dev tooling):
   never keep compatibility, version-safety, or fallback paths
 * avoid assumptions about prior state unless explicitly validated against the current contract
 * never run migration or old-backup-restore logic from scripts
-  (`migration-standards.md`)
+  (`migration.md`)
 
 ## 9.1 Lifecycle State vs. Shell Overrides
 
@@ -209,12 +209,12 @@ persist durable configuration and secrets in the owning env file; never copy a
 shell export into the file, and never assume an export survives to the next
 command. A shell value is a per-invocation override, not storage.
 
-`env-standards.md` §7 owns the data contract; this section defines only the
+`env.md` §7 owns the data contract; this section defines only the
 script-side behavior.
 
 ## 9.2 Consumer Configuration Pass-Through
 
-Follow `config-standards.md` §7 for validation ownership. A lifecycle script
+Follow `config.md` §7 for validation ownership. A lifecycle script
 passes consumer-owned configuration through; it does not preflight required
 values, formats, ranges, enumerations, token/secret presence, or placeholder
 lists that belong to an application or service.
@@ -226,10 +226,10 @@ lists that belong to an application or service.
 - Do not synthesize inert placeholder values to satisfy Compose guards. Leave
   consumer-owned values empty so the consuming process reports its own
   authoritative error; required template fields ship empty
-  (`env-standards.md` §4.1).
+  (`env.md` §4.1).
 - A shell export is a per-invocation override. Do not reject it because it
   differs from an env-file value, and never copy it back into the file; see
-  `env-standards.md` §7 for the data contract.
+  `env.md` §7 for the data contract.
 - Bootstrap may warn about values the operator still needs to set, but
   warnings never fail the script and never use a placeholder list.
 
@@ -271,13 +271,13 @@ set +a
 This pattern is the approved way to source `.env`:
 
 * Sourcing executes the file, so only source **operator-provided, gitignored** files (mode `600`,
-  see `env-standards.md`) — never committed project files. Guard the source with an existence test
+  see `env.md`) — never committed project files. Guard the source with an existence test
   and scope exports with `set -a`/`set +a`; absence must be a no-op in every environment.
 * The `# shellcheck disable=SC1091` directive goes **directly above the guarded source line**, bare
   (code only — trailing prose breaks directive parsing), with a one-line pointer justification above
   it (`# Guarded source; following scripting standards.` — no section numbers, so rule
   reorganizations never stale the comment). Keep script comments as pointers to this rule, never
-  restatements of it: the rule is the single source of truth (`source-of-truth-standards.md`), and
+  restatements of it: the rule is the single source of truth (`source-of-truth.md`), and
   copied rationale in every script drifts. This is the one routinely justified suppression: an
   operator `.env` does not exist in CI checkouts, and a CI run without `-x` cannot follow it — the
   note would fail every clean-checkout run. The same applies to system data files sourced as data
@@ -290,7 +290,7 @@ This pattern is the approved way to source `.env`:
   `.env` present, and `shellcheck -x script.sh` where the file exists (followed and analyzed
   normally — the directive only silences the not-following note). Do not commit a dummy `.env` (or
   `.env.ci` copied into place) to satisfy ShellCheck; absence is handled by the guard, and a
-  committed `.env` is an env-standards violation waiting to leak a real secret.
+  committed `.env` is an env rule violation waiting to leak a real secret.
 * Keep CI parity: if CI runs a different ShellCheck version or without `-x`, simulate that exact
   invocation (clean directory, no operator files) before committing changes to source lines.
 
@@ -424,7 +424,7 @@ compose_cmd=(
 
 # 15. Env-File Initialization
 
-`env-standards.md` owns the data contract; this section owns the script-side
+`env.md` owns the data contract; this section owns the script-side
 behavior. The parent additive step in §15.1 is the only exception to
 copy-on-create.
 
@@ -453,7 +453,7 @@ copy-on-create.
 
 ## 15.1 Parent Additive Initialization
 
-The parent-owned step described in `env-standards.md` §4.2 may add missing
+The parent-owned step described in `env.md` §4.2 may add missing
 active keys from the parent's matching example to `.env.app` and `.env.seed`:
 
 * read keys with the shared `env.sh` parser (`parse_env_line`), so `export`,

@@ -6,9 +6,9 @@ predictable, and quiet enough to be useful, and never expose secrets or user
 content.
 
 This rule owns logging behavior for backend services and long-running daemons.
-Lifecycle script output belongs to `scripting-standards.md` §8, container log
-drivers and retention to `container-standards.md`, and the threshold for adding
-observability to `simplicity-standards.md`. Service documents record concrete
+Lifecycle script output belongs to `scripting.md` §8, container log
+drivers and retention to `container.md`, and the threshold for adding
+observability to `simplicity.md`. Service documents record concrete
 event names and domain-specific redaction rules as applications of this rule.
 
 ---
@@ -23,7 +23,7 @@ event names and domain-specific redaction rules as applications of this rule.
   non-zero exit. Early diagnostic warnings may use the same stream.
 - Services never write, rotate, or retain their own log files. The container or
   execution platform owns collection and retention; Compose logging settings
-  follow `container-standards.md`.
+  follow `container.md`.
 - Log each failure once, at the boundary that owns the decision. Return errors
   with context to callers instead of logging the same error at every layer.
 
@@ -40,10 +40,10 @@ event names and domain-specific redaction rules as applications of this rule.
 - The consuming service validates `LOG_LEVEL` at its configuration boundary
   before constructing runtime state. An invalid value fails startup with an
   error naming the variable and accepted values; there is no silent fallback
-  (`config-standards.md` §7).
+  (`config.md` §7).
 - Env templates document `LOG_LEVEL` as an optional value under the generic
   logging convention, not under a service-specific name
-  (`env-standards.md`). Compose and scripts forward it without reimplementing
+  (`env.md`). Compose and scripts forward it without reimplementing
   its validation.
 
 ---
@@ -64,7 +64,7 @@ event names and domain-specific redaction rules as applications of this rule.
   entries obey the same field and privacy rules as higher levels.
 - An event must have an operator or maintainer use. Do not add routine access
   entries, repeated cross-layer error entries, or unread counters
-  (`simplicity-standards.md`).
+  (`simplicity.md`).
 
 ---
 

@@ -7,14 +7,14 @@ committed files, and validate the contract at the boundary.
 This rule defines the general model. The detailed contracts live in the rules
 that own each layer:
 
-- `env-standards.md` — env-file ownership, naming, value kinds, empty-is-unset,
+- `env.md` — env-file ownership, naming, value kinds, empty-is-unset,
   initialization, and env-file secrets.
-- `container-standards.md` — image and container environment mechanics, the
+- `container.md` — image and container environment mechanics, the
   Dockerfile/Compose split, and Compose forwarding.
-- `database-standards.md` §8 — schema and settings self-initialization.
-- `seeding-standards.md` — first-boot content, accounts, and seed execution.
-- `source-of-truth-standards.md` — ownership and reference discipline.
-- `documentation-standards.md` §1 — documentation sources and configuration
+- `database.md` §8 — schema and settings self-initialization.
+- `seeding.md` — first-boot content, accounts, and seed execution.
+- `source-of-truth.md` — ownership and reference discipline.
+- `documentation.md` §1 — documentation sources and configuration
   tables.
 
 Service-specific rules and project documentation define their concrete keys and
@@ -25,19 +25,19 @@ defaults.
 # 1. Layers and Ownership
 
 - **Deployment values and secrets** belong in the environment of the process
-  that needs them. `env-standards.md` owns the file split, naming, and env-file
+  that needs them. `env.md` owns the file split, naming, and env-file
   contract.
 - **Topology and wiring** belong in Compose: services, networks, volumes,
   healthchecks, security settings, container paths, and derived service URLs.
-  Compose is not a configuration store; `container-standards.md` owns the
+  Compose is not a configuration store; `container.md` owns the
   Dockerfile/Compose boundary.
 - **Defaults and validation** belong in service code at the configuration
   boundary. A service must validate types, ranges, and required values before
   constructing its runtime.
 - **Live, structured policy** belongs in the service's database-backed settings
   store when the service provides one. The environment seeds initial settings;
-  the database is authoritative afterwards. `database-standards.md` §8 and
-  `seeding-standards.md` own the initialization mechanics.
+  the database is authoritative afterwards. `database.md` §8 and
+  `seeding.md` own the initialization mechanics.
 - **Structured files** (JSON/YAML/TOML) are justified only when the data is
   genuinely nested, non-secret, and not representable cleanly as scalar
   environment values. Document the exception; do not make it the default.
@@ -53,7 +53,7 @@ need them.
 
 - Prefer environment variables for runtime configuration in containerized
   services. They are supported by Compose, shell lifecycle scripts, Go, Node,
-  CI, and tests without an additional parser. `env-standards.md` owns the
+  CI, and tests without an additional parser. `env.md` owns the
   file-level conventions.
 - Use the format the surrounding tooling already supports:
   - Compose for topology and interpolation;
@@ -71,13 +71,13 @@ need them.
 
 # 3. Compose Boundaries
 
-- Compose owns service topology and wiring; `container-standards.md` §9 owns the
+- Compose owns service topology and wiring; `container.md` §9 owns the
   Dockerfile/Compose split.
 - Compose may derive service URLs and container-internal paths from deployment
   values. It must not hide application defaults or copy a service's full
   configuration into an `environment:` block.
 - Forwarding, `env_file`, and YAML-quoting mechanics are owned by
-  `container-standards.md` §4.
+  `container.md` §4.
 - Never put a real secret in a Compose file, a Dockerfile, or an image. Use the
   owning service's env file or a dedicated secret mechanism.
 - A Compose file that is shipped as a template must remain safe to publish: only
@@ -89,13 +89,13 @@ need them.
 
 Every key in an authoritative example must have a declared kind: required,
 optional, generated, or first-boot seed. The conventions for env files are
-owned by `env-standards.md` §4; structured files follow their documented schema
+owned by `env.md` §4; structured files follow their documented schema
 and validation path.
 
 - Required values fail loudly; no plausible placeholder may pass a non-empty
   check.
 - First-boot seeds are not live settings. Document where the live value is
-  changed after initialization; `database-standards.md` §8 owns the authority
+  changed after initialization; `database.md` §8 owns the authority
   transition.
 
 ---
@@ -107,8 +107,8 @@ and validation path.
   one into a Compose file. A shared service token may be forwarded under
   `environment:` by interpolation when a service needs it; service-specific
   secrets (signing keys, the tunnel token) stay with their owner.
-  `env-standards.md` §5 owns env-file generation and permissions;
-  `container-standards.md` §4 owns image and Compose handling.
+  `env.md` §5 owns env-file generation and permissions;
+  `container.md` §4 owns image and Compose handling.
 - Environment variables are visible to the service process and may appear in
   diagnostic output. Do not treat the process environment as a confidentiality
   boundary inside the container; use a dedicated secret mechanism when that
@@ -126,7 +126,7 @@ For containerized services the usual order is:
 3. service `env_file` entries (later files win);
 4. image `ENV` and code defaults.
 
-`env-standards.md` §6 applies this order to env files; `env-standards.md` §7
+`env.md` §6 applies this order to env files; `env.md` §7
 owns lifecycle and shell-override behavior.
 
 - The shell is a per-invocation override, not durable storage. Persist a
@@ -146,11 +146,11 @@ owns lifecycle and shell-override behavior.
   process's configuration boundary before constructing runtime state.
 - Lifecycle scripts do not preflight or reimplement consumer-owned checks. They
   own only what their own logic, host or filesystem safety, or deployment and
-  project identity/path invariants require (`scripting-standards.md` §9.2).
+  project identity/path invariants require (`scripting.md` §9.2).
   Bootstrap may print informational warnings; warnings do not fail the script.
 - Config templates keep required values empty and scripts never hardcode
-  placeholder lists (`env-standards.md` §4). Compose forwards consumer-owned
-  values without required-value guards (`container-standards.md` §4).
+  placeholder lists (`env.md` §4). Compose forwards consumer-owned
+  values without required-value guards (`container.md` §4).
 - The configuration checker is a development and CI contract check, not a
   deployment preflight. It verifies files, templates, key placement, Compose
   forwarding, and parser agreement against the current shape.
@@ -179,8 +179,8 @@ owns lifecycle and shell-override behavior.
 
 # 8. Documentation
 
-- Follow `source-of-truth-standards.md` and `documentation-standards.md` §1
-  and, for env files, `env-standards.md` §8.
+- Follow `source-of-truth.md` and `documentation.md` §1
+  and, for env files, `env.md` §8.
 - Document the project-specific application: which service loads which file,
   the resolution order, and how to change a durable value.
 - When configuration changes, update the example, the consumer, the checker,
@@ -193,7 +193,7 @@ owns lifecycle and shell-override behavior.
 - Treat a key rename or removal as an intentional breaking change. Update every
   consumer, template, checker, test, and document in the same change.
 - Do not add legacy aliases, dual-format parsing, or migration logic to the
-  application lifecycle; see `migration-standards.md`.
+  application lifecycle; see `migration.md`.
 - Keep the current configuration shape when the existing behavior can be made
   clear with documentation. Prefer clear comments and validation over a
   needless rename.

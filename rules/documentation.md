@@ -11,7 +11,7 @@ that are proven to work.
 
 # 1. Single Source of Truth
 
-Apply `source-of-truth-standards.md` to every documentation claim. In
+Apply `source-of-truth.md` to every documentation claim. In
 documentation:
 
 - Keep documentation sources nearby and unique: no overlapping documents maintain
@@ -23,7 +23,7 @@ documentation:
   interpolation. READMEs and architecture docs link to those files instead of
   restating the lists. A doc may explain a variable's purpose, but not maintain
   a second default table. Configuration layering and format selection are owned
-  by `config-standards.md`.
+  by `config.md`.
 
 ---
 
@@ -49,7 +49,7 @@ documentation:
 - Describe what the system does today, not what it used to do or might do later.
 - Do not document removed behavior, old layouts, or backwards compatibility the code no longer
   provides.
-- Record breaking changes in the plan or report (`migration-standards.md`); do not add
+- Record breaking changes in the plan or report (`migration.md`); do not add
   migration or compatibility guides.
 - Plan and future-design documents are the only exception. Mark them explicitly as plans and keep
   them separate from current-behavior documentation.
@@ -130,7 +130,7 @@ Documentation is verified like code:
 - If a claim cannot be verified, mark it as unverified or remove it. Do not present guesses as
   facts.
 - Check ownership and check maintenance belong to
-  `source-of-truth-standards.md` §4 and §5; update the checker or tests in the
+  `source-of-truth.md` §4 and §5; update the checker or tests in the
   same change when a machine-verifiable contract changes.
 
 ---
