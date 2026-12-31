@@ -8,7 +8,6 @@ import { fileURLToPath } from 'node:url';
 import {
   ANNOUNCEMENT_FORMAT_PATTERN,
   ANNOUNCEMENT_LABEL_PATTERN,
-  REQUIRED_ARTIFACT_SKILLS,
   deriveContracts,
 } from '../check-docs.mjs';
 
@@ -416,11 +415,13 @@ test('skill template, artifact pointer, role label, and announcement ownership c
     restore();
   });
 
-  await t.test('artifact owner pointer and model role checks', (st) => {
+  await t.test('artifact pointer and model role checks', (st) => {
     const ws = createWorkspace(st);
     const audit = path.join(ws.toolkit, 'skills', 'audit-change', 'SKILL.md');
-    let restore = mutateFile(audit, (text) => removeLabeledBullet(text, 'Working artifacts'));
-    expectFail(ws, /missing \*\*Working artifacts:\*\*/);
+    let restore = mutateFile(audit, (text) =>
+      replaceLabeledBullet(text, 'Working artifacts',
+        '- **Working artifacts:** maintain the audit report under\n  `agent-dev-env/rules/agent-artifacts.md` §4.'));
+    expectFail(ws, /must mark the requirement as a hard constraint/);
     restore();
 
     const verify = path.join(ws.toolkit, 'skills', 'verify-ui', 'SKILL.md');
@@ -452,19 +453,25 @@ test('skill template, artifact pointer, role label, and announcement ownership c
   });
 });
 
-test('artifact pointer structure and owner table derivation', async (t) => {
+test('artifact pointer structure checks', async (t) => {
   const ws = createWorkspace(t);
   const verify = path.join(ws.toolkit, 'skills', 'verify-ui', 'SKILL.md');
-  const pointer = '- **Working artifacts:** maintain the verification note under\n  `agent-dev-env/rules/agent-artifacts.md` §4.';
+  const pointer = '- **Working artifacts:** **hard constraint** — when persisted, maintain the\n  verification note at `docs/tmp/YYYY-MM-DDTHHMMSSZ-<topic>-ui-verification.md`\n  following `agent-dev-env/rules/agent-artifacts.md` §4.';
 
   let restore = mutateFile(verify, (text) => duplicateLabeledBullet(text, 'Working artifacts'));
-  expectFail(ws, /exactly one \*\*Working artifacts:\*\* bullet \(found 2\)/);
+  expectFail(ws, /at most one \*\*Working artifacts:\*\* bullet \(found 2\)/);
   restore();
 
   restore = mutateFile(verify, (text) =>
     replaceLabeledBullet(text, 'Working artifacts',
-      '- **Working artifacts:** maintain the verification note under agent-artifacts.md.'));
+      '- **Working artifacts:** **hard constraint** — when persisted, maintain the\n  verification note at `docs/tmp/YYYY-MM-DDTHHMMSSZ-<topic>-ui-verification.md` following agent-artifacts.md.'));
   expectFail(ws, /must reference agent-artifacts\.md §4/);
+  restore();
+
+  restore = mutateFile(verify, (text) =>
+    replaceLabeledBullet(text, 'Working artifacts',
+      '- **Working artifacts:** when persisted, maintain the verification note at\n  `docs/tmp/YYYY-MM-DDTHHMMSSZ-<topic>-ui-verification.md` following\n  `agent-dev-env/rules/agent-artifacts.md` §4.'));
+  expectFail(ws, /must mark the requirement as a hard constraint/);
   restore();
 
   restore = mutateFile(verify, (text) =>
@@ -480,40 +487,27 @@ test('artifact pointer structure and owner table derivation', async (t) => {
   restore();
 
   restore = mutateFile(verify, (text) =>
-    `${removeLabeledBullet(text, 'Working artifacts')}\n\`\`\`md\n${pointer}\n\`\`\`\n`);
-  expectFail(ws, /missing \*\*Working artifacts:\*\*/);
-  restore();
-
-  restore = mutateFile(verify, (text) =>
-    replaceLabeledBullet(text, 'Working artifacts',
-      '- **Working artifacts:** maintain the verification note under\n  `docs/tmp/YYYY-MM-DDTHHMMSSZ-ui.md` and\n  `agent-dev-env/rules/agent-artifacts.md` §4.'));
-  expectFail(ws, /must not embed a docs\/tmp\/ artifact path/);
+    `${text}\n\`\`\`md\n${pointer}\n\`\`\`\n`);
+  expectPass(ws);
   restore();
 
   restore = mutateFile(verify, (text) =>
     text.replace('- Record durable selector or flakiness findings in the verification note.',
       '- Record durable selector or flakiness findings in `docs/tmp/example.md`.'));
-  expectPass(ws);
-  restore();
-
-  const explore = path.join(ws.toolkit, 'skills', 'explore-code', 'SKILL.md');
-  restore = mutateFile(explore, (text) =>
-    text.replace('## Execution Rules\n', `## Execution Rules\n${pointer}\n`));
-  expectFail(ws, /not listed in agent-artifacts\.md §4 owner table/);
-  restore();
-
-  const artifacts = path.join(ws.toolkit, 'rules', 'agent-artifacts.md');
-  restore = mutateFile(artifacts, (text) =>
-    text.replace('Other persisted notes use',
-      'A prose link [explore-code](../skills/explore-code/SKILL.md) is not an owner row.\n\nOther persisted notes use'));
-  expectPass(ws);
+  expectFail(ws, /artifact path may appear only in the \*\*Working artifacts:\*\* bullet/);
   restore();
 
   const meta = path.join(ws.toolkit, 'rules', 'meta-engineering.md');
   restore = mutateFile(meta, (text) =>
-    text.replace('when the skill persists a working document, maintain the',
-      'when a skill keeps a document, maintain the'));
-  expectFail(ws, /template is missing the conditional Working artifacts §4 bullet/);
+    text.replace('when the skill persists a working document,',
+      'when a skill keeps a document,'));
+  expectFail(ws, /template is missing the conditional Working artifacts §4 hard-constraint bullet/);
+  restore();
+
+  restore = mutateFile(meta, (text) =>
+    text.replace('**hard constraint** — when the skill persists a working document,',
+      'when the skill persists a working document,'));
+  expectFail(ws, /template is missing the conditional Working artifacts §4 hard-constraint bullet/);
   restore();
 });
 
@@ -572,5 +566,4 @@ test('checker constants derive from live owner files', () => {
   assert.equal(contracts.templatePhaseLiteral, '### Phase N: <name>');
   assert.ok(contracts.phaseHeadingPattern.test('Phase 1: Validate'));
   assert.ok(!contracts.phaseHeadingPattern.test('Not a phase'));
-  assert.deepEqual([...contracts.artifactSkills].sort(), [...REQUIRED_ARTIFACT_SKILLS].sort());
 });

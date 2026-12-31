@@ -23,8 +23,13 @@ re-review a plan whose structural decisions are settled.
 
 ## Execution Rules
 
-- **Working artifacts:** maintain the assigned review artifacts and updated blueprint
-  under `agent-dev-env/rules/agent-artifacts.md` §4.
+- **Working artifacts:** **hard constraint** — maintain the updated blueprint at its
+  existing plan path and each assigned review artifact at
+  `docs/tmp/YYYY-MM-DDTHHMMSSZ-REVIEW-<plan-title>-<role>.md`, using the assignment
+  time for the leading UTC timestamp; `<plan-title>` is the blueprint title after the
+  leading timestamp and `PLAN-` and before `.md`, sanitized to `[a-z0-9-]`, and roles
+  are `architecture`, `edge-cases`, and `systemic`, following
+  `agent-dev-env/rules/agent-artifacts.md` §4.
 - **Model role:** use the `critics` role for the three review lenses and the
   `primary reasoning` role for synthesis and adjudication.
 
@@ -57,11 +62,8 @@ re-review a plan whose structural decisions are settled.
   proprietary material; stop and ask if safe redaction is not possible.
 
 ### Phase 2: Parallel Critiques
-- **Dispatch:** before dispatch, assign each critic a unique review-artifact path under the
-  parent project's `docs/tmp/`: `YYYY-MM-DDTHHMMSSZ-REVIEW-<plan-title>-<role>.md`, using
-  the assignment time for the leading UTC timestamp and creating `docs/tmp` if needed.
-  `<plan-title>` is the blueprint title after the leading timestamp and `PLAN-` and before
-  `.md`, sanitized to `[a-z0-9-]`; roles are `architecture`, `edge-cases`, and `systemic`.
+- **Dispatch:** before dispatch, assign each critic a unique review-artifact path using
+  the pattern in Working artifacts and creating the parent project's `docs/tmp` if needed.
 - **Write-scoped directives:** dispatch three independent general subagents concurrently,
   one per critic role. Give each critic its assigned review-artifact path, task-specific
   write restrictions, and an explicit binding to

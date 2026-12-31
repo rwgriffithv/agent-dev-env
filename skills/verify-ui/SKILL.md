@@ -16,8 +16,9 @@ of a critical flow such as login or checkout.
 
 ## Execution Rules
 
-- **Working artifacts:** when persisted, maintain the verification note under
-  `agent-dev-env/rules/agent-artifacts.md` §4.
+- **Working artifacts:** **hard constraint** — when persisted, maintain the
+  verification note at `docs/tmp/YYYY-MM-DDTHHMMSSZ-<topic>-ui-verification.md`
+  following `agent-dev-env/rules/agent-artifacts.md` §4.
 
 ### Phase 1: Prepare
 - **Model role:** operator-selected; use the primary reasoning model when interpreting
@@ -32,8 +33,7 @@ of a critical flow such as login or checkout.
 - **Rules:** route through `agent-dev-env/rules/rules.md`; load rules that govern the UI and
   the test layer.
 - **Verification note:** when durable selector or flakiness findings are persisted, record
-  them in `docs/tmp/YYYY-MM-DDTHHMMSSZ-<topic>-ui-verification.md`; a simple pass needs no
-  note.
+  them in the verification note named in Working artifacts; a simple pass needs no note.
 
 ### Phase 2: Locate and Interact
 - **Selector order:** `getByTestId`, then `getByRole`, then `getByLabel`, then `getByText`.

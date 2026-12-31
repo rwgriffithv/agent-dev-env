@@ -19,7 +19,8 @@ re-plan, or fix unrelated issues.
 
 ## Execution Rules
 
-- **Working artifacts:** maintain the approved plan's implementation status under
+- **Working artifacts:** **hard constraint** — maintain the implementation status in
+  the approved plan file created by `design-change`, following
   `agent-dev-env/rules/agent-artifacts.md` §4.
 
 ### Phase 1: Preflight

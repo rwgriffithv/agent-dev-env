@@ -21,12 +21,14 @@ already exists.
 
 ## Execution Rules
 
-- **Working artifacts:** maintain the plan under
+- **Working artifacts:** **hard constraint** — maintain the plan at
+  `docs/tmp/YYYY-MM-DDTHHMMSSZ-PLAN-<title>.md` following
   `agent-dev-env/rules/agent-artifacts.md` §4.
 
 ### Phase 1: Frame and Research
-- **Plan:** create the working blueprint at
-  `docs/tmp/YYYY-MM-DDTHHMMSSZ-PLAN-<title>.md`.
+- **Plan:** before research or analysis, create the working blueprint named in Working
+  artifacts; record the frame, selected rules, and verified research findings there as
+  they are established.
 - **Input:** restate the problem, goals, non-goals, acceptance criteria, and constraints.
 - **Ambiguity:** if requirements are contradictory, incomplete, or unclear, apply
   `operator-approval.md` before designing.
@@ -51,13 +53,17 @@ already exists.
   without speculative complexity.
 - **YAGNI:** remove speculative mechanisms; prefer the smallest design that meets the
   acceptance criteria.
-- **Decision:** select one option and record why the alternatives were rejected.
+- **Decision:** select one option and record it, the trade-offs, and why the alternatives
+  were rejected in the blueprint before starting the next phase.
 - **Lightweight mode:** use the short plan only when every reduced-flow criterion in
   [`README.md` §Reduced Flow](../../README.md#reduced-flow) holds. Skip the full option
   analysis and `review-council`; record the reduced-flow decision in the blueprint. If any
   criterion fails, use the full flow.
 
-### Phase 3: Write the Blueprint
+### Phase 3: Finalize the Blueprint
+- **Consolidate:** complete any remaining required sections in the blueprint created in
+  Phase 1 and reconcile every decision recorded in Phases 1-2; do not wait until this
+  phase to write verified work.
 - **Required sections:** context; goals and non-goals; acceptance criteria; options;
   decision; file map; data, configuration, and API changes (mark breaking changes
   explicitly); risks; validation plan; rollback; host verification; rules applied;
@@ -107,6 +113,7 @@ already exists.
 - The host-verification plan is present or marked not applicable.
 - No implementation code was written.
 - The blueprint is handed to `review-council` or presented for approval.
-- The plan satisfies `agent-artifacts.md` §4 at handoff.
+- The blueprint was created before research and maintained incrementally through every
+  phase, satisfying `agent-artifacts.md` §4 at handoff.
 - The file map identifies owning repositories and leaves exact commit boundaries/count to
   implementation.

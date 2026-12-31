@@ -2,7 +2,7 @@
 // Verify structural contracts owned by:
 // - agent-dev-env/rules/meta-engineering.md (rule format, SKILL.md template, model roles)
 // - agent-dev-env/rules/rules.md (announcement policy, instruction-injection policy, rule index)
-// - agent-dev-env/rules/agent-artifacts.md (artifact-owning skills)
+// - agent-dev-env/rules/agent-artifacts.md (working-document section)
 // - agent-dev-env/.devcontainer/base/opencode.json (canonical instruction list)
 // The checker derives owner-dependent values from those files; it is not a second owner.
 
@@ -14,16 +14,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 export const ANNOUNCEMENT_LABEL_PATTERN = /\*\*Operator announcement:\*\*/;
 export const ANNOUNCEMENT_FORMAT_PATTERN =
   /Skill: <skill-id> \| Rules: <selected-rules>/;
-export const REQUIRED_ARTIFACT_SKILLS = [
-  'design-change',
-  'audit-change',
-  'diagnose-failure',
-  'implement-change',
-  'review-council',
-  'update-dependencies',
-  'verify-ui',
-  'web-research',
-];
 const PROSE_EXEMPT_CHARACTERISTICS = [
   /200k/i,
   /64k/i,
@@ -414,7 +404,7 @@ function extractLabeledBullets(text, label) {
       parts.push(lines[j].trim());
       j += 1;
     }
-    results.push({ line: i + 1, text: parts.join(' ') });
+    results.push({ line: i + 1, endLine: j, text: parts.join(' ') });
   }
   return results;
 }
@@ -525,10 +515,11 @@ export function deriveContracts(root, toolkitDir) {
     /\*\*Working artifacts:\*\*/.test(templateText) &&
     /agent-artifacts\.md/.test(templateText) &&
     /§4\b/.test(templateText) &&
+    /\*\*hard constraint\*\*/i.test(templateText) &&
     /when the skill persists a working document/i.test(templateText);
   if (!templateHasArtifactBullet) {
     throw new FatalError(
-      'meta-engineering.md SKILL.md template is missing the conditional Working artifacts §4 bullet',
+      'meta-engineering.md SKILL.md template is missing the conditional Working artifacts §4 hard-constraint bullet',
     );
   }
 
@@ -611,7 +602,7 @@ export function deriveContracts(root, toolkitDir) {
     throw new FatalError('rules.md instruction-injection policy names no instruction paths');
   }
 
-  // Artifact-owning skills from agent-artifacts.md §4.
+  // Working-document contract section in agent-artifacts.md §4.
   const workingSection = extractSection(
     artifactsInfo.lines,
     artifactsInfo.infos,
@@ -619,23 +610,6 @@ export function deriveContracts(root, toolkitDir) {
   );
   if (!workingSection) {
     throw new FatalError('agent-artifacts.md is missing the Working Documents section');
-  }
-  const artifactSkills = [];
-  const skillLinkPattern = /skills\/([a-z0-9-]+)\/SKILL\.md/g;
-  for (const line of workingSection.lines) {
-    if (!/^\s*\|/.test(line)) continue;
-    let linkMatch;
-    skillLinkPattern.lastIndex = 0;
-    while ((linkMatch = skillLinkPattern.exec(line)) !== null) {
-      if (!artifactSkills.includes(linkMatch[1])) artifactSkills.push(linkMatch[1]);
-    }
-  }
-  for (const requiredSkill of REQUIRED_ARTIFACT_SKILLS) {
-    if (!artifactSkills.includes(requiredSkill)) {
-      throw new FatalError(
-        `agent-artifacts.md §4 owner table is missing artifact skill '${requiredSkill}'`,
-      );
-    }
   }
 
   return {
@@ -655,7 +629,6 @@ export function deriveContracts(root, toolkitDir) {
     announcementLabel,
     announcementFormat,
     requiredInstructions,
-    artifactSkills,
   };
 }
 
@@ -1304,51 +1277,50 @@ function createChecker(root, toolkitDir, contracts, files, basenameIndex) {
       }
     }
     const artifactBullets = extractLabeledBullets(script, 'Working artifacts');
-    if (contracts.artifactSkills.includes(dirName)) {
-      if (artifactBullets.length === 0) {
-        addDiagnostic(
-          file,
-          1,
-          'artifact-owning skill is missing **Working artifacts:** bullet referencing agent-artifacts.md §4',
-        );
-      } else if (artifactBullets.length > 1) {
-        addDiagnostic(
-          file,
-          1,
-          `artifact-owning skill must have exactly one **Working artifacts:** bullet (found ${artifactBullets.length})`,
-        );
-      } else {
-        const bullet = artifactBullets[0];
-        const lineIndex = bullet.line - 1;
-        if (executionPreamble.start === -1 ||
-            lineIndex < executionPreamble.start || lineIndex >= executionPreamble.end) {
-          addDiagnostic(
-            file,
-            1,
-            '**Working artifacts:** bullet must be in the Execution Rules preamble before the first phase',
-          );
-        }
-        if (!/agent-artifacts\.md/.test(bullet.text) || !/§4\b/.test(bullet.text)) {
-          addDiagnostic(
-            file,
-            1,
-            '**Working artifacts:** bullet must reference agent-artifacts.md §4',
-          );
-        }
-        if (/docs\/tmp\//.test(bullet.text)) {
-          addDiagnostic(
-            file,
-            1,
-            '**Working artifacts:** bullet must not embed a docs/tmp/ artifact path',
-          );
-        }
-      }
-    } else if (artifactBullets.length > 0) {
+    if (artifactBullets.length > 1) {
       addDiagnostic(
         file,
         1,
-        'skill is not listed in agent-artifacts.md §4 owner table; register it there or remove the **Working artifacts:** bullet',
+        `skill must have at most one **Working artifacts:** bullet (found ${artifactBullets.length})`,
       );
+    } else if (artifactBullets.length === 1) {
+      const bullet = artifactBullets[0];
+      const lineIndex = bullet.line - 1;
+      if (executionPreamble.start === -1 ||
+          lineIndex < executionPreamble.start || lineIndex >= executionPreamble.end) {
+        addDiagnostic(
+          file,
+          1,
+          '**Working artifacts:** bullet must be in the Execution Rules preamble before the first phase',
+        );
+      }
+      if (!/agent-artifacts\.md/.test(bullet.text) || !/§4\b/.test(bullet.text)) {
+        addDiagnostic(
+          file,
+          1,
+          '**Working artifacts:** bullet must reference agent-artifacts.md §4',
+        );
+      }
+      if (!/\*\*hard constraint\*\*/i.test(bullet.text)) {
+        addDiagnostic(
+          file,
+          1,
+          '**Working artifacts:** bullet must mark the requirement as a hard constraint',
+        );
+      }
+      const scriptLines = script.split(/\r?\n/);
+      for (let i = 0; i < scriptLines.length; i += 1) {
+        const lineNumber = i + 1;
+        if (info.infos[i] && info.infos[i].inFence) continue;
+        if (lineNumber >= bullet.line && lineNumber < bullet.endLine) continue;
+        if (/docs\/tmp\/[A-Za-z0-9_.<-]/.test(scriptLines[i])) {
+          addDiagnostic(
+            file,
+            lineNumber + bodyLineOffset,
+            'artifact path may appear only in the **Working artifacts:** bullet',
+          );
+        }
+      }
     }
     // Silence unused variable warning for executionSection only if needed; keep
     // a check that Execution Rules exists.

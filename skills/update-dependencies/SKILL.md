@@ -26,11 +26,12 @@ data artifacts; those require a separate `design-change`.
 
 ## Execution Rules
 
-- **Working artifacts:** maintain the dependency report under
+- **Working artifacts:** **hard constraint** — maintain the dependency report at
+  `docs/tmp/YYYY-MM-DDTHHMMSSZ-dependencies-report.md` following
   `agent-dev-env/rules/agent-artifacts.md` §4.
 
 ### Phase 1: Scope, Inventory, and Audit
-- **Record:** open `docs/tmp/YYYY-MM-DDTHHMMSSZ-dependencies-report.md` and record verified
+- **Record:** open the dependency report named in Working artifacts and record verified
   pins, candidates, and decisions.
 - **Rule routing:** start from `agent-dev-env/rules/rules.md`; load only relevant shared
   and project rules, including `operator-approval.md`, `agent-artifacts.md`,

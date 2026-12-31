@@ -67,6 +67,9 @@ in `/tmp`, and do not use the repository tree as scratch space.
   persisted agent working document, including artifacts created ad hoc or by
   any skill. Create or open the document when the skill's artifact definition
   requires it; if it already exists, reread its current state before continuing.
+- **Hard constraint:** this contract applies throughout the work, not only at
+  completion. Create or open the artifact before the first substantive work
+  unit, and persist each verified unit's result before starting the next one.
 - Update at work-unit boundaries. When work covers multiple aspects or
   increments, finish and record the current unit's verified result before
   starting the next. A work unit is one investigation aspect, hypothesis,
@@ -81,38 +84,28 @@ in `/tmp`, and do not use the repository tree as scratch space.
   state and the artifact conflict, verify and correct the artifact rather than
   trusting memory. A subagent's return is a work-unit boundary for the recipient
   that records its verified results; agents assigned an artifact maintain it.
-- A final-only bulk write does not satisfy this contract. If work stops or is
-  abandoned, leave truthful verified results and open items in the artifact.
+- A final-only bulk write does not satisfy this contract. Do not wait for a
+  phase or skill completion to flush accumulated work, and do not keep verified
+  analysis only in conversation. If work stops or is abandoned, leave truthful
+  verified results and open items in the artifact.
 - Rewrite, edit, or append as appropriate to keep the artifact current. Record
   outcomes, evidence, decisions, and increment status, not a per-command
   activity history, append-only journal, or progress log.
 - Before handoff or completion, check that verified work is recorded in its
   sections, none is only in conversation, and no stale pending placeholder
   remains for verified work.
-- Skills that persist no working document (for example `explore-code` and
-  `local-ollama`) have no artifact obligation. Artifact-owning skills apply this
-  section to their artifact and do not restate this contract.
+- A skill that persists no working document has no artifact obligation. Skills
+  with a working document apply this section to their artifact and do not
+  restate this contract.
 - `docs/tmp/` lives in the workspace, so these documents persist across
   devcontainer launches and rebuilds. Projects gitignore it; treat it as local
   working material, not published documentation.
 - Every persisted working-document filename starts with the UTC timestamp
-  `YYYY-MM-DDTHHMMSSZ-` (for example `2026-12-25T013600Z-`). The creating skill owns
-  the artifact name after that prefix and its template. This table delegates to the
-  owner; follow the skill:
-
-| Artifact | Owner |
-|---|---|
-| Plan | [`design-change`](../skills/design-change/SKILL.md) |
-| Implementation status | [`implement-change`](../skills/implement-change/SKILL.md) |
-| Audit report | [`audit-change`](../skills/audit-change/SKILL.md) |
-| Post-mortem | [`diagnose-failure`](../skills/diagnose-failure/SKILL.md) |
-| Research note | [`web-research`](../skills/web-research/SKILL.md) |
-| Review record | [`review-council`](../skills/review-council/SKILL.md) |
-| Dependency audit and update report | [`update-dependencies`](../skills/update-dependencies/SKILL.md) |
-| UI verification note | [`verify-ui`](../skills/verify-ui/SKILL.md) |
-
-Other persisted notes use `docs/tmp/` or another gitignored directory,
-preferring `docs/tmp/`, and follow the timestamp prefix above.
+  `YYYY-MM-DDTHHMMSSZ-` (for example `2026-12-25T013600Z-`). The creating skill
+  declares the artifact path once in its `**Working artifacts:**` bullet and owns the
+  name after that prefix and its template.
+- Other persisted notes use `docs/tmp/` or another gitignored directory,
+  preferring `docs/tmp/`, and follow the timestamp prefix above.
 
 - Permanent documentation (architecture, decisions, reference) does not belong
   in `docs/tmp/`. Follow `documentation-standards.md` and the project's own

@@ -15,17 +15,17 @@ that are not present in the local codebase.
 
 ## Execution Rules
 
-- **Working artifacts:** when persisted, maintain the research note under
+- **Working artifacts:** **hard constraint** — when persisted, maintain the research
+  note at `docs/tmp/YYYY-MM-DDTHHMMSSZ-<topic>-research.md` following
   `agent-dev-env/rules/agent-artifacts.md` §4.
 
 ### Phase 1: Targeted Discovery
-- **Persistence:** when the result must survive the session, open
-  `docs/tmp/YYYY-MM-DDTHHMMSSZ-<topic>-research.md` before substantive discovery; if the
-  need arises later, open it and transfer verified source details immediately.
+- **Persistence:** when the result must survive the session, open the research note named
+  in Working artifacts before substantive discovery; if the need arises later, open it and
+  transfer verified source details immediately.
 - **Model role:** primary reasoning model.
 - **Tool discipline:** follow `mcp-etiquette.md` for search and fetch; do not restate it here.
-- **Substrate:** `websearch` and `web-fetch`; the research-note path defined in this skill
-  for a persisted note.
+- **Substrate:** `websearch` and `web-fetch`; the research note when persisted.
 - **Queries:** use specific versioned terms and prefer official documentation, source
   repositories, and vendor release notes.
 - **Budget:** stop when the question is answered; the number of searches and fetches is

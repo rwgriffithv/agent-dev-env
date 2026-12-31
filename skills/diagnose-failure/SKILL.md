@@ -15,13 +15,14 @@ analysis instead of a guessed fix.
 
 ## Execution Rules
 
-- **Working artifacts:** maintain the post-mortem under
+- **Working artifacts:** **hard constraint** — maintain the post-mortem at
+  `docs/tmp/YYYY-MM-DDTHHMMSSZ-<issue-summary>-post-mortem.md` following
   `agent-dev-env/rules/agent-artifacts.md` §4.
 
 ### Phase 1: Contextualize
 - **Model role:** primary reasoning model.
-- **Record:** open `docs/tmp/YYYY-MM-DDTHHMMSSZ-<issue-summary>-post-mortem.md` and record
-  verified symptoms, evidence, and hypotheses.
+- **Record:** open the post-mortem named in Working artifacts and record verified
+  symptoms, evidence, and hypotheses.
 - **Rule routing:** start from `agent-dev-env/rules/rules.md`; load only rules that govern the
   failing code and its runtime.
 - **Substrate:** the shared rule router; the project's logs, runtime, and debug commands.

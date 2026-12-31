@@ -25,13 +25,14 @@ structural decision.
 
 ## Execution Rules
 
-- **Working artifacts:** maintain the audit report under
+- **Working artifacts:** **hard constraint** — maintain the audit report at
+  `docs/tmp/YYYY-MM-DDTHHMMSSZ-audit-report.md` following
   `agent-dev-env/rules/agent-artifacts.md` §4.
 
 ### Phase 1: Rule and Plan Context
 - **Entry:** begin directly from the `implement-change` handoff when no approval item is
-  pending; a separate operator prompt is not needed to start the audit. Open
-  `docs/tmp/YYYY-MM-DDTHHMMSSZ-audit-report.md` and record the scope and selected rules.
+  pending; a separate operator prompt is not needed to start the audit. Open the audit
+  report named in Working artifacts and record the scope and selected rules.
 - Read `agent-dev-env/rules/rules.md` and the project's `rules/`; load only the rules relevant
   to the change and the area being audited, including
   `agent-dev-env/rules/source-of-truth-standards.md` when auditing facts, contracts, rules,
