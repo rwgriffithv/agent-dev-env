@@ -90,6 +90,7 @@ re-review a plan whose structural decisions are settled.
   policy, stale references, and unverified generated copies as defects or overengineering.
   Ask whether any rule, document, or plan claims a check or enforcement exists without
   naming the concrete mechanism or file, and require an owner or removal of the claim.
+
 ### Phase 3: Conflict Extraction
 - Group findings into Convergent Defects (flagged by multiple critics) and Contested
   Trade-Offs (conflicting recommendations). Keep single-critic findings as open risks.

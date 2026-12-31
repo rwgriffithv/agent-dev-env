@@ -64,12 +64,14 @@ Keep every Dockerfile in the repository in one shape so diffs stay reviewable:
   package list) with a trailing `\` instead.
 - `apt-get` always uses this shape - one package per line and the cache cleanup as the last indented
   continuation, never at column 0:
+
   ```dockerfile
   RUN apt-get update && apt-get install -y --no-install-recommends \
       package-a \
       package-b \
       && rm -rf /var/lib/apt/lists/*
   ```
+
 - `ENV`: one variable per instruction as `ENV KEY=value`; when setting several at once use `ENV \`
   with one `KEY=value` per indented line.
 - `ARG`s that configure the base image go before the first `FROM`; stage-specific `ARG`s go inside
@@ -93,9 +95,11 @@ from env vars.
 
 - Never hardcode secrets or environment-specific values in images.
 - Bridge host values into `devcontainer.json` with the default form, so empty falls back:
+
   ```json
   "${localEnv:VARIABLE_NAME:default_value}"
   ```
+
 - Forward build args through Compose interpolation with the empty-aware form:
   `IMAGE_REGISTRY=${IMAGE_REGISTRY:-local}`. A bare `${VAR}` - or an explicit `--build-arg VAR=` -
   overrides the Dockerfile `ARG` default with an empty string.

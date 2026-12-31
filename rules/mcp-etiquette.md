@@ -29,6 +29,7 @@ Skills are the primary orchestration layer over MCP tools.
 - `docs/` and `docs/tmp/`
 
 Use when:
+
 - the information belongs to the project and should already be documented
 - continuing prior work
 
@@ -41,6 +42,7 @@ Prefer the source of truth over a summary (`source-of-truth.md`).
 - web search (`websearch`)
 
 Use when:
+
 - information is not available locally
 - documentation or external references are needed
 
@@ -53,9 +55,11 @@ Prefer precise queries.
 - `web-fetch`
 
 Use ONLY when:
+
 - a specific URL is already identified
 
 Do NOT:
+
 - fetch entire domains
 - crawl multiple pages
 - retrieve large unfiltered content
@@ -67,6 +71,7 @@ Do NOT:
 - `playwright`
 
 Use only when:
+
 - UI must be validated
 - frontend behavior must be verified
 - application is already running
@@ -96,19 +101,24 @@ Do not skip directly to raw tool usage when Skills exist.
 When inspecting SQLite databases (for example with the `sqlite3` CLI):
 
 ## 3.1 Schema Awareness
+
 Always inspect schema before querying.
 
 ## 3.2 Read Queries
+
 - Use `LIMIT 10` for exploratory queries
 - Avoid unbounded outputs
 
 ## 3.3 Write Safety
+
 Before executing:
+
 - `UPDATE`
 - `DELETE`
 - `DROP`
 
 You must:
+
 1. run a `SELECT` to confirm target rows
 2. verify impact
 3. only then execute mutation
@@ -126,6 +136,7 @@ When using web search (`websearch`):
 - avoid repeating identical queries
 
 If results are unclear:
+
 - refine query instead of repeating
 - narrow scope before expanding
 

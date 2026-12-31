@@ -95,6 +95,7 @@ Guidelines:
 * **Principled exception — deliberate word splitting:** a variable that is intentionally a command
   plus arguments, or a list of flags, must be split on purpose. Model it as an array, which keeps
   the intent explicit and satisfies the quoting rule:
+
   ```bash
   compose_cmd=(docker compose)
   "${compose_cmd[@]}" up -d
@@ -103,6 +104,7 @@ Guidelines:
   [[ "$force" == true ]] && flags+=(--force)
   command "${flags[@]}"
   ```
+
   If an array is genuinely impossible (for example, reusing a command string that is already
   joined), add a local `# shellcheck disable=SC2086` with a one-line reason. Never disable SC2086
   globally or unquote arbitrary data.
