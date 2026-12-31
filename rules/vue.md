@@ -78,7 +78,11 @@ project-owned.
   types, components, and views; shared UI primitives and utilities live in
   dedicated shared directories only after a second consumer exists.
 - Route views load lazily from an explicit route table. A view imports its own
-  feature modules plus shared modules; features never import another feature's
+  feature modules plus shared modules; features import another feature only
+  through its public entry points (`typescript.md` §4).
+- Shared presentational components are domain-agnostic layout and UI primitives.
+  They receive data and behavior through props/emits or declared public feature
+  contracts; they own no domain/API state and never import a feature's private
   internals.
 - A single shared API client is the only module that performs raw network I/O.
   Feature API modules call that client and own boundary validation and mapping
@@ -89,10 +93,11 @@ project-owned.
 
 # 4. State Management
 
-- Use Pinia setup-store syntax (`defineStore(id, () => { ... })`) for
+- Use Pinia setup-store syntax (`defineStore(id, () => { ... })`) only for
   API-backed domain state shared across routes, views, or a persistent layout
   shell, including state read by a layout and mutated from a nested route. Give
-  each resource one feature store owner.
+  each resource exactly one owning feature store; shared presentational
+  components never define or own a store.
 - Keep Pinia out of component-local UI state: form drafts and validation,
   pending/error/success messages, disclosure/drawer/breakpoint state, and
   route-scoped page data stay in `ref`/`computed` or component-local

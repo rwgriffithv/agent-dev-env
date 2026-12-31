@@ -22,7 +22,11 @@ The build process for this dev container is configurable using environment varia
 resolution logic. The default base image is provided by the companion `web-deploy-env`
 deployment toolkit; it is a default, not a hard dependency, and you may point
 `AGENT_DEV_BASE_IMAGE` at any Debian-based image under your registry prefix that carries
-the toolchains you need.
+the toolchains you need. The shared lineage is owned by
+`web-deploy-env/docker/Dockerfile.ts-base` (Node),
+`web-deploy-env/docker/Dockerfile.go-toolchain` (Go), and
+`web-deploy-env/docker/Dockerfile.go-base` (Debian runtime); this Dockerfile
+declares no Node or Go version literal and inherits `web-deploy-dev-base`.
 
 This devcontainer is development-only. Agentic/editor tooling, Chrome, and Playwright are
 layered here and never flow into deployment images; deployment stacks do not include

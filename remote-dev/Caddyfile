@@ -3,6 +3,15 @@
 # Cloudflare terminates TLS at the edge; Caddy serves HTTP on the Compose
 # network only. REMOTE_DEV_DOMAIN and REMOTE_DEV_APP_PORT are injected by
 # Docker Compose.
+#
+# Shared edge header/security policy is owned by
+# web-deploy-env/deploy/compose/caddy/snippets/edge-policy.caddy and copied
+# byte-for-byte to remote-dev/caddy/edge-policy.caddy (checked by
+# web-deploy-env/scripts/check-caddy-policy.sh). Only remote-dev's intentional
+# differences (Referrer-Policy and CSP) live in the local header block below;
+# the one human-owned differences list is in remote-dev/docs/architecture.md.
+
+import /etc/caddy/edge-policy.caddy
 
 # Local health endpoint for the container healthcheck.
 http://127.0.0.1:80, http://localhost:80 {
@@ -27,8 +36,7 @@ http://{$REMOTE_DEV_DOMAIN} {
 	# of the service stays backend-only.
 	handle /.well-known/jwks.json {
 		reverse_proxy auth:{$AUTH_PORT:8082} {
-			header_up -X-Client-IP
-			header_up -X-Forwarded-For
+			import edge_proxy_headers
 		}
 	}
 
@@ -51,8 +59,7 @@ http://{$REMOTE_DEV_DOMAIN} {
 	handle /speech/* {
 		reverse_proxy speech:{$REMOTE_DEV_SPEECH_PORT:8083} {
 			flush_interval -1
-			header_up -X-Client-IP
-			header_up -X-Forwarded-For
+			import edge_proxy_headers
 		}
 	}
 
@@ -62,29 +69,24 @@ http://{$REMOTE_DEV_DOMAIN} {
 			# CF-Connecting-IP from this private peer, validates it, and asserts
 			# X-Client-IP toward auth. Caddy never invents X-Client-IP, and
 			# X-Forwarded-For is never trusted (web-deploy-env/docs/client-ip.md).
-			header_up -X-Client-IP
-			header_up -X-Forwarded-For
-			header_up CF-Connecting-IP {http.request.header.CF-Connecting-IP}
+			import edge_proxy_headers
 		}
 	}
 
-	# Static cache headers are owned by the app: it serves immutable only when
-	# the URL carries the current content version, and no-store on a failed
-	# asset. Caddy must not force a cache policy on 404s.
-	#
-	# HSTS is safe because Cloudflare serves the HTTPS response; Caddy only
-	# sees HTTP from the tunnel. No inline script is allowed.
+	# Shared security headers (HSTS, nosniff, X-Frame-Options,
+	# Permissions-Policy) come from the imported edge-policy snippet.
+	import edge_security_headers
+
+	# Remote-dev intentional differences from the shared edge policy. Keep
+	# these in this separate local block; the difference list is owned by
+	# remote-dev/docs/architecture.md.
 	#
 	# Referrer-Policy is same-origin, not no-referrer: Chromium serializes a
 	# form-navigation POST as "Origin: null" under no-referrer, which the app's
 	# Origin check rejects. same-origin keeps the URL off every cross-origin
 	# request just like no-referrer, and lets the app see a real Origin.
 	header {
-		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
-		X-Content-Type-Options "nosniff"
-		X-Frame-Options "DENY"
 		Referrer-Policy "same-origin"
-		Permissions-Policy "camera=(), microphone=(self), geolocation=()"
 		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; media-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 	}
 

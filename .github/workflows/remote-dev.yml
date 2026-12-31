@@ -1,0 +1,114 @@
+name: Remote Dev CI
+
+on:
+  push:
+  pull_request:
+
+env:
+  # remote-dev is a standalone Go module; never use a workspace in CI.
+  GOWORK: "off"
+  # Synchronized sibling commit. Update only with a recorded local web-deploy-env
+  # commit; never float on a branch.
+  WEB_DEPLOY_ENV_REF: c9f5a7fbea76b80c8e39121230b809aa532ea9fe
+
+jobs:
+  remote-dev:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: agent-dev-env/remote-dev
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          path: agent-dev-env
+      - name: Check out pinned web-deploy-env sibling
+        uses: actions/checkout@v7.0.1
+        with:
+          repository: rwgriffithv/web-deploy-env
+          ref: ${{ env.WEB_DEPLOY_ENV_REF }}
+          path: web-deploy-env
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: agent-dev-env/remote-dev/go.mod
+          cache-dependency-path: agent-dev-env/remote-dev/go.sum
+      - uses: actions/setup-node@v7.2.0
+        with:
+          # Derived from web-deploy-env/docker/Dockerfile.ts-base NODE_VERSION;
+          # checked by scripts/check-image-lineage.sh.
+          node-version: 26.15.1
+      - name: Format
+        run: test -z "$(gofmt -l .)"
+      - name: Vet
+        run: go vet ./...
+      - name: Build
+        run: go build ./...
+      - name: JavaScript syntax
+        run: |
+          node --check internal/web/static/app.js
+          node --check internal/web/static/mobile.js
+          node --check internal/web/static/clipboard.js
+          node --check internal/web/static/voice.js
+          node --check internal/web/static/voice-text.js
+          node --check internal/web/static/voice-core.js
+          node --check internal/web/static/opencode-voice-logic.js
+          node --check internal/web/static/opencode-voice.js
+          node --check internal/web/static/client-logic.js
+      - name: JavaScript tests
+        run: node --test internal/web/testdata/*.test.js
+      - name: Test
+        run: go test -race ./...
+      - name: Install tmux for the live terminal fixture
+        run: sudo apt-get update && sudo apt-get install -y tmux
+      - name: Browser E2E
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/agent-dev-env/remote-dev/e2e/.cache/ms-playwright
+        run: |
+          cd e2e
+          npm ci
+          npx playwright install --with-deps chromium
+          npm test
+
+  policy-and-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          path: agent-dev-env
+      - name: Check out pinned web-deploy-env sibling
+        uses: actions/checkout@v7.0.1
+        with:
+          repository: rwgriffithv/web-deploy-env
+          ref: ${{ env.WEB_DEPLOY_ENV_REF }}
+          path: web-deploy-env
+      - name: ShellCheck scripts and tests
+        run: |
+          shellcheck -x agent-dev-env/scripts/*.sh agent-dev-env/scripts/lib/*.sh \
+            agent-dev-env/scripts/tests/*.sh agent-dev-env/remote-dev/entrypoint.sh \
+            agent-dev-env/.devcontainer/base/configure.sh
+      - name: Documentation checks
+        run: |
+          node --test agent-dev-env/scripts/tests/check-docs.test.mjs
+          node agent-dev-env/scripts/check-docs.mjs --root .
+      - name: Remote-dev validation regression tests
+        run: bash agent-dev-env/scripts/tests/remote-dev_test.sh
+      - name: Check shared Caddy edge policy and derived copy
+        run: |
+          bash web-deploy-env/scripts/check-caddy-policy.sh \
+            --root web-deploy-env \
+            --copy agent-dev-env/remote-dev/caddy/edge-policy.caddy \
+            --derived-caddyfile agent-dev-env/remote-dev/Caddyfile
+      - name: Check image lineage and catalog-derived remote-dev literals
+        run: |
+          bash web-deploy-env/scripts/check-image-lineage.sh \
+            --root web-deploy-env --agent-root agent-dev-env
+      - name: Validate Caddyfile with the pinned image and committed policy copy
+        run: |
+          caddy_image="$(python3 -c 'import json; print(json.load(open("web-deploy-env/deploy/service-catalog.json"))["externalImages"]["caddy"]["ref"])')"
+          docker run --rm \
+            -e REMOTE_DEV_DOMAIN=rdev.example.invalid \
+            -e REMOTE_DEV_APP_PORT=8080 \
+            -v "$PWD/agent-dev-env/remote-dev/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            -v "$PWD/agent-dev-env/remote-dev/caddy/edge-policy.caddy:/etc/caddy/edge-policy.caddy:ro" \
+            "$caddy_image" caddy validate --config /etc/caddy/Caddyfile
+      - name: Offline single-host Compose smoke
+        run: bash agent-dev-env/scripts/tests/remote-dev_smoke.sh --offline

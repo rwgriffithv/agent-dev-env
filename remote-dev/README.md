@@ -28,16 +28,21 @@ Runs on the Docker **host**, not inside a devcontainer. Run these from the paren
 
 # 2. Create the env file, generated secrets, and state directories.
 #    The file is copied from .env.remote-dev.example; required values start empty.
+#    A fresh init creates these then exits nonzero with
+#    "REMOTE_DEV_DOMAIN is required" until step 3 sets a valid domain.
 ./remote-dev.sh init
 
 # 3. Edit the env file (it is mode 600 and gitignored).
 $EDITOR .env.remote-dev
-#    REMOTE_DEV_DOMAIN=          # bare public hostname
+#    REMOTE_DEV_DOMAIN=          # bare public hostname (lowercase, no scheme/port/path)
 #    REMOTE_DEV_TUNNEL_TOKEN=    # Cloudflare Tunnel token
 #    REMOTE_DEV_USERNAME=        # single account name or email
 #    REMOTE_DEV_PASSWORD=        # required; set a long, unique value
 
-# 4. Build, seed the one account, and start the stack.
+# 4. Validate the domain/fingerprint and Compose model.
+./remote-dev.sh validate
+
+# 5. Build, seed the one account, and start the stack.
 ./remote-dev.sh up
 ```
 
@@ -59,19 +64,21 @@ the perimeter.
 
 | Command | Effect |
 |---|---|
-| `./remote-dev.sh init` | Create `.env.remote-dev` from the example when absent (active required values ship empty), generate missing service and PostgreSQL secrets, create the PostgreSQL data and auth signing-key dirs and `.opencode-state`, and ensure the env file is ignored (adding a rule only when no existing pattern covers it). Idempotent; existing values are never overwritten and missing generated secrets are filled in. |
-| `./remote-dev.sh up` | Require a non-empty `REMOTE_DEV_DOMAIN` for the Compose project identity, build images, start PostgreSQL, provision initial auth signing keys, start auth and speech, run the seed job, start (or restart) the stack, wait for health, print the URL. Consumer values pass through empty and are validated by the consuming process. A seed failure leaves any previously running stack serving. |
+| `./remote-dev.sh init` | Create `.env.remote-dev` from the example when absent (active required values ship empty), generate missing service and PostgreSQL secrets, create the PostgreSQL data and auth signing-key dirs and `.opencode-state`, record the DB password fingerprint, ensure the env file is ignored, and validate `REMOTE_DEV_DOMAIN` (a fresh run creates the file then exits nonzero until the domain is set). Idempotent; existing values are never overwritten and missing generated secrets are filled in. |
+| `./remote-dev.sh up` | Validate `REMOTE_DEV_DOMAIN` and the initialized DB password fingerprint before Compose interpolation, build images, start PostgreSQL, provision initial auth signing keys, start auth and speech, run the seed job, start (or restart) the stack, wait for health within the catalog speech budget (600s), print the URL. Other consumer values pass through empty and are validated by the consuming process. A seed failure leaves any previously running stack serving. |
 | `./remote-dev.sh down` | Stop only this Compose project. Keeps the workspace, PostgreSQL data, and auth signing keys. |
 | `./remote-dev.sh logs [service]` | Follow logs (`postgres`, `tunnel`, `caddy`, `auth`, `speech`, `remote-dev`, `seed`). |
 | `./remote-dev.sh status` | Show container status (including stopped services) and the URL. |
-| `./remote-dev.sh validate` | Read-only check of the Compose model without printing secrets; works immediately after `init`, before required values are set. |
+| `./remote-dev.sh validate` | Validate the domain and DB password fingerprint, then check the Compose model without printing secrets. Requires a valid domain and an initialized env/state; other consumer values may remain empty. |
 | `./remote-dev.sh shell` | Open a shell in the project workspace inside the `remote-dev` container. |
 
-`validate` is a read-only diagnostic, not a lifecycle stage: it checks only the
-Compose model and is used by CI with empty required values. Consumer-owned
-values forward empty without placeholder injection; `validate` does not
-validate configuration or start the stack, and `up` proceeds to the consuming
-processes for configuration validation and readiness.
+`validate` is a diagnostic, not a lifecycle stage: it checks the declared
+domain and DB password fingerprint first (failing before any Compose
+interpolation on an empty/invalid domain or changed initialized role
+passwords), then checks the Compose model. Other consumer-owned values forward
+empty without placeholder injection; `validate` does not validate
+username/password/tokens or start the stack, and `up` proceeds to the consuming
+processes for their configuration validation and readiness.
 
 The script always passes `-p`, `-f`, and `--project-directory`, and passes
 `--env-file` when the file exists. It never reads the primary `.env`. The
@@ -83,15 +90,16 @@ Compose use, matching `deploy.sh`. **Run `./remote-dev.sh down` before changing
 `REMOTE_DEV_DOMAIN` or renaming the directory**; the new name does not tear down
 the previous project.
 
-`validate`, `down`, `status`, `logs`, and `shell` do not require the secret
-values. Consumer-owned Compose values are interpolated empty, so the script
-never synthesizes placeholders; the pinned project name keeps the commands
-pointed at the right stack. Only `up` checks that `REMOTE_DEV_DOMAIN` is
-non-empty because it derives the Compose project identity; domain format,
-username/password rules, required tokens, and tunnel protocol are owned by the
-consuming process. If `.env.remote-dev` is lost, restore it before running
-stack commands. Do not run `init` to recover a running stack; it creates a new
-env file and new generated secrets.
+`down`, `status`, `logs`, and `shell` do not require the domain or secret
+values, so teardown stays reachable after a cleared value. `init`, `validate`,
+and `up` require a valid bare-hostname `REMOTE_DEV_DOMAIN` before any Compose
+interpolation because it is both the public origin input and the Compose
+project identity; a single label, scheme, path, port, or uppercase/space-
+containing hostname is refused (case is normalized to lowercase). Username,
+password, token, and tunnel-protocol rules remain with their consuming
+processes. If `.env.remote-dev` is lost, restore it before running stack
+commands. Do not run `init` to recover a running stack; it creates a new env
+file and new generated secrets.
 
 `up` uses the shared `wait_for_services` helper from `web-deploy-env`, which
 polls `docker compose ps --all`; an exited or created service fails the wait
@@ -112,10 +120,12 @@ value; the parent root `.env.remote-dev` is the runtime file. Compose reads it f
 `env_file`, but it lives inside the read-write live-root mount, so the remote
 shell can read it (see [Security](#security)).
 
-Scripts and Compose do not preflight consumer values or scan for placeholders.
-`up` forwards values to the consuming processes; invalid or missing
-configuration fails in that consumer, and a tunnel token or hostname rejected
-by Cloudflare fails in the tunnel container.
+Scripts and Compose do not preflight the app/seed/tunnel consumer values or
+scan for placeholders; those pass through to the consuming processes and fail
+there. The script-owned preflight is limited to deployment identity and local
+state safety: a valid `REMOTE_DEV_DOMAIN` before interpolation and the
+initialized PostgreSQL password fingerprint described below. A tunnel token or
+hostname rejected by Cloudflare fails in the tunnel container.
 
 The shared configuration model and format-selection rules are in
 [`../rules/config.md`](../rules/config.md).
@@ -134,9 +144,10 @@ Required values start empty and are validated by the consuming process:
 `LoadServe`/`LoadSeed` own the remote-dev app/seed inputs, auth and speech own
 their service configuration (an empty management token disables that
 management API and is reported by the service), and cloudflared owns the tunnel
-token and transport protocol. The lifecycle script only requires a non-empty
-`REMOTE_DEV_DOMAIN` in `up` to derive the Compose project name and never
-preflights consumer values or scans for placeholders.
+token and transport protocol. The lifecycle script preflights only
+`REMOTE_DEV_DOMAIN` in `init`/`validate`/`up` (bare fully-qualified hostname,
+normalized to lowercase, no scheme/port/path) before interpolation; other
+consumer values are never preflighted or placeholder-scanned.
 
 Generated by `init` when missing:
 
@@ -147,7 +158,7 @@ Generated by `init` when missing:
 | `REMOTE_DEV_POSTGRES_PASSWORD` | PostgreSQL superuser password consumed by the shared initdb owner. |
 | `REMOTE_DEV_AUTH_DB_PASSWORD` | Auth role password; Compose derives the auth `DATABASE_URL` DSN from it. |
 | `REMOTE_DEV_SPEECH_DB_PASSWORD` | Speech role password; Compose derives the speech `DATABASE_URL` DSN from it. |
-| `REMOTE_DEV_MEDIA_DB_PASSWORD`, `REMOTE_DEV_MESSAGE_DB_PASSWORD`, `REMOTE_DEV_APP_DB_PASSWORD` | Role passwords required by the shared initdb owner; this stack does not run the media, message, or app services. |
+| `REMOTE_DEV_MEDIA_DB_PASSWORD`, `REMOTE_DEV_MESSAGE_DB_PASSWORD`, `REMOTE_DEV_APP_DB_PASSWORD` | Role passwords required by the shared initdb owner; this stack does not run the media, message, or app services (accepted shared-initdb role superset). |
 
 Optional values and their defaults are owned by
 [`.env.remote-dev.example`](.env.remote-dev.example); this section lists only
@@ -185,6 +196,24 @@ export is a per-invocation override and is never persisted. `up` never
 generates a secret: `LoadSeed` rejects missing seed tokens, while auth and
 speech report a disabled management API when their tokens are empty, and the
 initdb owner fails on missing PostgreSQL role passwords.
+
+The shared `web-deploy-env/docker/initdb` owner always requires all five role
+passwords plus the superuser password on first cluster initialization, so
+`init` generates all six even though only auth and speech run here. The media,
+message, and app roles/databases are unused but deliberately populated by that
+single owner.
+
+Once the PostgreSQL data directory is initialized, the superuser and five role
+passwords are baked into the cluster's first-boot provisioning. `init`,
+`validate`, and `up` keep a mode-600 fingerprint at
+`agent-dev-env/data/.remote-dev-db-passwords` (data-directory path + SHA-256 of
+the password set). If the password values or data-directory path change after
+initialization, the script refuses with reset instructions: stop the stack
+(`./remote-dev.sh down`), then either restore the previous passwords in
+`.env.remote-dev` or delete the dedicated data directory (destroying the
+remote-dev auth/speech data) and rerun `./remote-dev.sh init`. Changing a
+password before the first `up` (uninitialized data directory) is allowed and
+updates the fingerprint.
 
 The env file path is fixed at the parent root: `<parent>/.env.remote-dev`.
 Stack commands do not accept a path override, so `init`, `up`, `status`,
@@ -341,23 +370,30 @@ browser connects directly to `/speech/recognition` and `/speech/synthesis`
 with short-lived capabilities minted by `POST /api/speech/capability`. The BFF
 does not proxy audio, and the browser never receives a management token.
 
-Image layering:
+Image layering (owners in `web-deploy-env`):
 
 ```text
-web-deploy-dev-base
-  -> agent-dev-env:latest (adds tmux, OpenCode, Chrome, Go tools)
-       -> <project>-remote-dev:latest (adds the root-owned remote-dev binary)
-
-web-deploy-dev-base (speech builder: Go build + model fetch)
-web-deploy-go-base (speech runtime: server, sherpa/piper libraries, models)
-  -> <project>-speech:latest
+web-deploy-ts-base:latest (owns Node; docker/Dockerfile.ts-base)
+web-deploy-go-toolchain:latest (owns Go; docker/Dockerfile.go-toolchain)
+web-deploy-go-base:latest (owns Debian trixie runtime; docker/Dockerfile.go-base)
+  -> web-deploy-dev-base:latest (inherits ts-base + copies Go from go-toolchain)
+       -> agent-dev-env:latest (adds tmux, OpenCode, Chrome, Go tools)
+            -> <project>-remote-dev:latest (adds the root-owned binary)
+  -> <project>-speech:latest (speech runtime: server, sherpa/piper, models)
+web-deploy-go-toolchain:latest -> remote-dev Go build stage (static binary)
 ```
 
-The remote-dev image derives from `agent-dev-env`; the speech image does not.
-It builds from `web-deploy-dev-base` and runs on `web-deploy-go-base`, both
-owned by `web-deploy-env`, so the speech service does not inherit the agent
-toolchain or Chrome. The remote-dev app binary and entrypoint are root-owned
-`0755`; its runtime user is `developer`.
+The remote-dev runtime derives from `agent-dev-env` and its Go build stage
+consumes `web-deploy-go-toolchain:latest` via the registry-relative
+`GO_TOOLCHAIN_IMAGE`; it declares no independent Go/Node version literal. The
+speech image builds from `web-deploy-dev-base` and runs on
+`web-deploy-go-base`, so it does not inherit the agent toolchain or Chrome.
+External `postgres`, `cloudflared`, and `caddy` refs and service budgets are
+checked derived literals from `web-deploy-env/deploy/service-catalog.json`
+(byte-equality of the local edge-policy copy and lineage are checked by
+`check-caddy-policy.sh` / `check-image-lineage.sh` against the pinned sibling
+commit). The remote-dev app binary and entrypoint are root-owned `0755`; its
+runtime user is `developer`.
 
 Local images are `:latest` only. The agent image is built as
 `agent-dev-env:latest` from `web-deploy-dev-base:latest`; after pulling toolkit
@@ -365,12 +401,16 @@ updates, run `bootstrap.sh --force` and rebuild the container. `configure.sh`
 verifies that the running Node version matches the `web-deploy-env` pin, and
 the remote-dev entrypoint runs the same check before serving the shell.
 
-The image chain is also the toolchain contract: `web-deploy-dev-base` owns the
-Go toolchain, and the agent image adds `gofmt`, `gopls`, `staticcheck`,
-`golangci-lint`, `govulncheck`, `dlv`, and `air`. The dev base installs
-`/etc/profile.d/go.sh`, so the `bash -l` tmux shell keeps the Go paths after
-Debian `/etc/profile` resets `PATH`. `configure.sh` prints the detected Go
-toolset, and the remote-dev image build verifies the same tools are present.
+The image chain is also the toolchain contract: `web-deploy-go-toolchain` owns
+Go and `web-deploy-dev-base` copies it, and the agent image adds `gofmt`,
+`gopls`, `staticcheck`, `golangci-lint`, `govulncheck`, `dlv`, and `air`. The
+dev base installs `/etc/profile.d/go.sh`, so the `bash -l` tmux shell keeps the
+Go paths after Debian `/etc/profile` resets `PATH`. `configure.sh` prints the
+detected Go toolset, and the remote-dev image build verifies the same tools are
+present. After pulling toolkit changes, run
+`web-deploy-env/scripts/bootstrap.sh --force` and
+`agent-dev-env/scripts/bootstrap.sh --force` in that order so the rebuilt
+`web-deploy-go-toolchain:latest` exists before the remote-dev image builds.
 
 The design record and rationale are in [Architecture](docs/architecture.md).
 
@@ -971,16 +1011,24 @@ DOM layout, live audio, AEC, and the real tunnel remain manual checks.
 
 ### Manual verification (operator)
 
-To validate the Compose model without starting anything — including immediately
-after `./remote-dev.sh init`, before the required values are set — run:
+To validate the domain/fingerprint and Compose model without starting anything,
+after setting `REMOTE_DEV_DOMAIN` in `.env.remote-dev`, run:
 
 ```bash
-./remote-dev.sh validate        # Compose model, including the seed profile
+./remote-dev.sh validate        # domain/fingerprint + Compose model (seed profile)
 ```
 
-It must print `Compose configuration is valid.` This checks the Compose model
-only, not consumer configuration: empty values are forwarded as-is and fail in
-the consuming process when `up` starts the stack.
+It must print `Compose configuration is valid.` An empty/invalid domain is
+refused before Compose interpolation; username, password, tokens, and tunnel
+protocol still pass through empty and fail in the consuming process when `up`
+starts the stack.
+
+CI `.github/workflows/remote-dev.yml` checks out the pinned `web-deploy-env`
+sibling commit and runs Go/JS/ShellCheck/Playwright tests, the Compose model
+with a mode-600 env stand-in, `check-caddy-policy.sh`,
+`check-image-lineage.sh`, `caddy validate` against the committed local policy
+copy, and the offline single-host smoke checks. Live stack verification on a
+Docker host uses the manual steps below (no CI secrets are used).
 
 Run the remaining checks on the Docker host; the live checks assume
 `./remote-dev.sh up` is running. They cover the pinned edge images, the live
@@ -1000,10 +1048,27 @@ tunnel, browser behavior, and the host-side guards. Supported browsers are
     -e REMOTE_DEV_DOMAIN=rdev.example.com \
     -e REMOTE_DEV_APP_PORT=8080 \
     -v "$PWD/agent-dev-env/remote-dev/Caddyfile:/etc/caddy/Caddyfile:ro" \
+    -v "$PWD/agent-dev-env/remote-dev/caddy/edge-policy.caddy:/etc/caddy/edge-policy.caddy:ro" \
     caddy:2.11.9-alpine caddy validate --config /etc/caddy/Caddyfile
   ```
 
-  Expected: `Valid configuration`.
+  Expected: `Valid configuration`. Also run the source policy check from the
+  parent root:
+
+  ```bash
+  bash web-deploy-env/scripts/check-caddy-policy.sh \
+    --root web-deploy-env \
+    --copy agent-dev-env/remote-dev/caddy/edge-policy.caddy \
+    --derived-caddyfile agent-dev-env/remote-dev/Caddyfile
+  bash web-deploy-env/scripts/check-image-lineage.sh \
+    --root web-deploy-env --agent-root agent-dev-env
+  ```
+- **Single-host smoke:** after `up`, verify `./remote-dev.sh status` shows all
+  long-running services healthy (respecting catalog start/stop budgets: auth
+  20s, speech 25s, caddy/tunnel 30s, postgres 30s), `curl -fsS` succeeds against
+  the app `/healthz` inside the container network (or through the tunnel), and
+  `down` exits cleanly while preserving data. `./remote-dev.sh validate` must
+  pass with a valid domain and fail on a changed initialized role password.
 - **Pinned images:** `./remote-dev.sh status` must show `caddy` and
   `remote-dev` healthy and `tunnel` running. The tunnel image has no healthcheck,
   so `running` is the expected state there. Inspect the Caddy healthcheck (it
@@ -1025,14 +1090,19 @@ tunnel, browser behavior, and the host-side guards. Supported browsers are
   resume the session: signing in requires the new credential, a password change
   revokes sessions, and a username rename revokes them before the rename. There
   is no refresh cookie to replay.
-- **Data-dir guards:** on a disposable host, run
+- **Data-dir/domain/fingerprint guards:** on a disposable host, run
   `REMOTE_DEV_POSTGRES_DATA_DIR=/tmp ./remote-dev.sh init` and
-  `REMOTE_DEV_AUTH_KEY_DIR=/tmp ./remote-dev.sh init`; each must refuse the
-  existing `1777` directory instead of re-moding it. Also run
+  `REMOTE_DEV_AUTH_KEY_DIR=/tmp ./remote-dev.sh init` with a valid
+  `REMOTE_DEV_DOMAIN=rdev.example.test`; each must refuse the existing `1777`
+  directory instead of re-moding it. Also run
   `REMOTE_DEV_POSTGRES_DATA_DIR=./data/postgres ./remote-dev.sh init` (and the
   same with `REMOTE_DEV_AUTH_KEY_DIR`) to confirm a project-local path outside
   `agent-dev-env/data` is refused, and set either variable to `..` to confirm
-  an ancestor of the project is refused. Do not point the real stack at `/tmp`.
+  an ancestor of the project is refused. `REMOTE_DEV_DOMAIN=` and
+  `REMOTE_DEV_DOMAIN=https://rdev.example.test` must fail before Compose
+  interpolation. On a disposable initialized data dir, change
+  `REMOTE_DEV_AUTH_DB_PASSWORD` and run `./remote-dev.sh validate`; it must
+  refuse with reset instructions. Do not point the real stack at `/tmp`.
 - **UID/GID:** `id -u` and `id -g` should be `1000`; otherwise `up` warns and
   the bind mounts must still be writable by UID 1000 inside the container.
 - **Image pins:** re-check with `docker buildx imagetools inspect` (or
@@ -1193,6 +1263,9 @@ In **Chrome on Android** (not only desktop emulation), verify:
 | `Base image ... not found` | Run `./setup.sh` or `agent-dev-env/scripts/bootstrap.sh` first. |
 | Auth build cannot find `web-deploy-go-base` | Keep `REMOTE_DEV_IMAGE_REGISTRY` equal to the `IMAGE_REGISTRY` used by `setup.sh`, and rebuild the base images there. |
 | `PostgreSQL did not become healthy` | Inspect `./remote-dev.sh logs postgres`; confirm `REMOTE_DEV_POSTGRES_DATA_DIR` is a dedicated directory, the generated PostgreSQL passwords are present in `.env.remote-dev`, and no previous cluster on another port conflicts. |
+| `REMOTE_DEV_DOMAIN is required` or invalid-domain error | Set a lowercase bare fully-qualified hostname in `.env.remote-dev` (no scheme, port, path, wildcard, or single label); a fresh `init` creates the environment then exits this way until the domain is set. |
+| PostgreSQL role password fingerprint refusal | The data dir was initialized with different passwords or path. Stop the stack, restore the previous password values in `.env.remote-dev`, or delete the dedicated data directory (auth/speech data reset) and rerun `./remote-dev.sh init`; the script prints the exact instructions. |
+| `.opencode-state` is not writable / sessions fail to save | The bind mount must be owned/writable by UID 1000 (`developer`); check `stat -c %u .opencode-state`, run `sudo chown -R 1000:1000 .opencode-state` (or recreate it as the matching user), and recreate the container if needed. Never delete `.opencode-state` to recover: it is the session database. |
 | `Auth signing key provisioning failed` | Inspect the `auth-keys` output; confirm `REMOTE_DEV_AUTH_KEY_DIR` is mode `0700` and writable by UID 1000, and that PostgreSQL is healthy before rerunning `up`. |
 | `Base image` rebuilt but stack unchanged | `./remote-dev.sh up` rebuilds the derived image. |
 | Login says "temporarily unavailable" | `./remote-dev.sh logs auth`; confirm auth is healthy. |
@@ -1247,7 +1320,8 @@ In **Chrome on Android** (not only desktop emulation), verify:
 | `internal/web/` | Routes, WebSocket bridge, speech capability BFF, templates, voice assets, vendored xterm.js. |
 | `docs/` | Component design records: [architecture](docs/architecture.md), [voice dictation internals](docs/voice-dictation.md), and [skill-name normalization internals](docs/skill-name-normalization.md). |
 | `../../web-deploy-env/services/speech-server/clientassets/` | Shared Opus browser client and AudioWorklet, owned and served by the speech service. |
-| `Dockerfile` | Build stage + derived runtime stage. |
+| `Dockerfile` | Go build stage from `web-deploy-go-toolchain:latest` + runtime stage from the agent image. |
+| `caddy/edge-policy.caddy` | Checked byte-equal local copy of the shared web-deploy-env edge-policy snippet. |
 | `entrypoint.sh` | Workspace configuration for `serve`, then exec. |
 | `docker-compose.yml` | PostgreSQL, auth, speech, Caddy, tunnel, remote-dev, one-shot key provisioning and seed profiles, networks, hardening, healthchecks. |
 | `Caddyfile` | Site, WebSocket/speech proxy, streaming flush, headers, client-IP contract. |

@@ -1,17 +1,19 @@
 # Remote dev shell image.
 #
-# Build stage compiles a static Go binary; the runtime stage derives from the
-# agent-dev-env development image (built by agent-dev-env/scripts/bootstrap.sh)
-# so the webapp and the shell share one container, one UID, and one workspace.
+# Build stage compiles a static Go binary using the shared web-deploy-env Go
+# toolchain image (owned by web-deploy-env/docker/Dockerfile.go-toolchain);
+# the runtime stage derives from the agent-dev-env development image (built by
+# agent-dev-env/scripts/bootstrap.sh) so the webapp and the shell share one
+# container, one UID, and one workspace.
 #
 # The runtime user stays `developer`. Only the build copies run as root, and the
 # installed binary/entrypoint are root-owned so the shell cannot replace them.
 
-ARG GO_VERSION=1.27.5
-ARG GO_IMAGE=golang:${GO_VERSION}-trixie
+ARG IMAGE_REGISTRY=local
+ARG GO_TOOLCHAIN_IMAGE=web-deploy-go-toolchain:latest
 ARG REMOTE_DEV_BASE_IMAGE=local/agent-dev-env:latest
 
-FROM ${GO_IMAGE} AS build
+FROM ${IMAGE_REGISTRY}/${GO_TOOLCHAIN_IMAGE} AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download

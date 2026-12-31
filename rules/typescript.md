@@ -87,13 +87,22 @@ them.
   unit-testable without rendering.
 - Return structured results (discriminated unions) from async domain
   operations so callers handle every outcome explicitly.
-- Colocate feature-specific modules, components, and tests with the feature;
-  promote a module to a shared directory only when a second consumer exists.
+- Group modules by feature or domain responsibility. Each feature colocates its
+  modules, components, views, and tests and exposes explicit public entry points;
+  everything else stays private to the feature.
+- Consumers import another feature only through its public entry points, never
+  its private internals (views, internal components, helpers, or tests). Type-only
+  imports and re-exports follow the same import direction.
+- Shared modules depend only on other shared modules or public feature contract
+  entry points, never on a feature's private internals. Promote a module to a
+  shared directory only when a second consumer exists.
+- Projects declare their concrete public entry points and keep the single
+  machine-enforced import allowlist (restricted-import patterns, layout checks,
+  or equivalent) in one owning configuration; rules and tests reference that
+  owner instead of duplicating the allowlist.
 - Keep server-only concerns (database access, privileged service clients,
   secrets) out of browser import graphs; privileged logic belongs in the service
   tier.
-- Group modules by feature or domain responsibility, with clean public exports
-  and minimal cross-module coupling.
 - Treat project toolchain packages (compiler, linter, formatter, test runner,
   framework) as project dependencies pinned in the project manifest and
   lockfile, not global installs; invoke them from the project's local dependency

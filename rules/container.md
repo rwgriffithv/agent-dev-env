@@ -170,7 +170,8 @@ from env vars.
   here.
 - Pin externally pulled images to explicit versions; never rely on `latest` for a deployed service.
   Locally built base images may use `:latest` as an exception, since the same host builds and
-  consumes them.
+  consumes them. Version ownership, base inheritance, derived declarations, and CI tool pins are
+  owned by Image Lineage and Toolchain Ownership (section 11).
 
 ---
 
@@ -204,3 +205,26 @@ per script.
   (`migration.md`).
 - Containers do not handle breaking schema changes; reset or reinitialize current-shape
   data outside the image.
+
+---
+
+# 11. Image Lineage and Toolchain Ownership
+
+- Pin each toolchain version in the Dockerfile that builds the image or base that provides it.
+  Development, deployment, and supporting images inherit or consume those owner images instead of
+  repeating version ARGs, base tags, or build stages.
+- Derived declarations in templates, Compose files, Helm charts, CI workflows, and parent
+  configuration are verified copies: each names its owner and is checked against it
+  (`source-of-truth.md` §3). Do not add a central versions file or checker constant mirror as a
+  parallel owner.
+- Own external upstream images that cannot inherit from a project-built base in the project's
+  service catalog or manifest, pin them to explicit versions, and verify explicit literals in
+  consumers against that owner.
+- Pin CI and helper tools at the workflow or owner that installs them, or bake them into an
+  existing owned image; do not use unpinned installer fetches. A tool version shared by multiple
+  workflows has one owner and a check.
+- Do not use floating tags for externally pulled or deployed images. Locally built base images may
+  use `:latest` only as the exception in section 8.
+- Parent projects own app-specific build tools, dependencies, custom bases, and toolchain
+  versions through custom Dockerfiles, layers, or base-image overrides; defaults in shared bases
+  remain unchanged.

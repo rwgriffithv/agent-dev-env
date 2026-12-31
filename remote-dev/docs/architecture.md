@@ -16,9 +16,13 @@ depend on broker correctness.
 
 The capability belongs to `agent-dev-env` (remote access to a development
 environment), not to application or deployment logic. `web-deploy-env` remains
-the source of the auth and speech services, Caddy, cloudflared, pinned
-versions, and the client-IP contract. The stack is deliberately opt-in: it is
-never created or started by `setup.sh`, `deploy.sh`, or `down.sh`.
+the source of the auth and speech services, the shared edge-policy snippet,
+the client-IP contract, and the image-lineage/toolchain owners
+(`docker/Dockerfile.ts-base` for Node, `docker/Dockerfile.go-toolchain` for Go,
+`docker/Dockerfile.go-base` for the Debian runtime, and
+`deploy/service-catalog.json` for external image refs). The stack is
+deliberately opt-in: it is never created or started by `setup.sh`, `deploy.sh`,
+or `down.sh`.
 
 ## Design Decisions
 
@@ -163,6 +167,17 @@ files. Two containers sharing it each observe the other's registration, decide
 their own server was replaced, and restart it in a loop. The remote container
 therefore keeps runtime state on its ephemeral home; only the data directory
 persists.
+
+Ownership failure mode: the `.opencode-state` directory (container UID 1000, `developer`)
+is host-owned and bind-mounted into the container.
+If the host files are owned by a different UID (for example a root-owned clone
+or a devcontainer created with another user), OpenCode cannot write its SQLite
+database and locks and either fails to start or serves a read-only/broken
+session store. `remote-dev.sh up` checks the Linux bind-mount owners and warns
+when they differ from UID 1000; fix ownership with
+`sudo chown -R 1000:1000 .opencode-state` (or recreate it as the matching
+user). Never delete `.opencode-state` to recover: it is the durable session
+database.
 
 ### Hardening without a read-only root
 
@@ -317,8 +332,10 @@ noted.
 | [`remote-dev/`](../) | Go app, image, Compose stack, Caddyfile, env template, component README. |
 | [`scripts/remote-dev.sh`](../../scripts/remote-dev.sh) | Host-only `init`/`up`/`down`/`logs`/`status`/`validate`/`shell` command set. |
 | [`scripts/bootstrap.sh`](../../scripts/bootstrap.sh) | Links `remote-dev.sh` into the parent root; does not create the env file or start the stack. |
-| `remote-dev/docker-compose.yml` | `postgres`, `tunnel`, `caddy`, `auth`, `speech`, `remote-dev`, one-shot `auth-keys` and `seed` profiles; three networks (`frontend`, `workspace`, internal `backend`). |
-| `remote-dev/Caddyfile` | Site, WebSocket proxy, headers, `CF-Connecting-IP` preserved (app asserts `X-Client-IP` to auth), `/auth/*` 404, `/speech/*` proxy with `/speech/api*` and `/speech/healthz` hidden, streaming flush, speech compression exclusion. |
+| `remote-dev/docker-compose.yml` | `postgres`, `tunnel`, `caddy`, `auth`, `speech`, `remote-dev`, one-shot `auth-keys` and `seed` profiles; three networks (`frontend`, `workspace`, internal `backend`); catalog-derived external refs and aligned service budgets. |
+| `remote-dev/caddy/edge-policy.caddy` | Checked byte-equal local copy of `web-deploy-env/deploy/compose/caddy/snippets/edge-policy.caddy`; no runtime sibling bind mount. |
+| [`.github/workflows/remote-dev.yml`](../../.github/workflows/remote-dev.yml) | Pinned sibling checkout, Go/JS/shell/Playwright tests, Compose model, `caddy validate`, `check-caddy-policy.sh`, `check-image-lineage.sh`, and smoke/host verification. |
+| `remote-dev/Caddyfile` | Site, WebSocket proxy, shared edge-policy import (byte-equal local derived copy `remote-dev/caddy/edge-policy.caddy`), local CSP/Referrer-Policy difference block, `/auth/*` 404, `/speech/*` proxy with `/speech/api*` and `/speech/healthz` hidden, streaming flush, speech compression exclusion. |
 | `remote-dev/internal/` | `config`, `identity` (auth client, cookies, CSRF, seed and speech contract reconciliation), `terminal` (PTY/tmux), `opencode` (read-only service discovery/events), `web` (routes, WS, assets, speech capability BFF). |
 | [`web-deploy-env/services/speech-server/`](../../../web-deploy-env/services/speech-server/) | Sibling submodule: self-hosted speech service; owns `/speech/client/v1/` browser assets, recognition, synthesis, and management contract. |
 | [`web-deploy-env/docker/initdb/`](../../../web-deploy-env/docker/initdb/) | Shared single owner of per-service PostgreSQL login roles and empty logical databases; mounted read-only into the local `postgres` service. |
@@ -348,13 +365,37 @@ remote-dev inputs, and auth/speech report a disabled management API when their
 token is empty. Compose derives the auth and speech `DATABASE_URL` DSNs from
 the generated role passwords. Compose forwards consumer-owned values empty and
 reserves `:?` for script-owned project/workspace/data-directory invariants, so
-`validate` and teardown need no synthetic placeholders. The only script-level
-value guard is a non-empty `REMOTE_DEV_DOMAIN` in `up` for project identity.
-`up` starts PostgreSQL, runs the one-shot `auth-keys` service to provision and
-finalize signing keys, then starts auth with the key directory mounted
-read-only. The speech service is attached only to the internal `backend`
-network with a 2 GB / 2 CPU profile, read-only root, and a 90-second health
-start period for model warm-up; there are no host ports.
+`validate` and teardown need no synthetic placeholders.
+
+The script-owned identity and state guards are deliberately narrow:
+`init`, `validate`, and `up` validate `REMOTE_DEV_DOMAIN` (non-empty, lowercase
+normalized, bare fully-qualified hostname with no scheme/port/path) before any
+Compose interpolation, matching the Go config boundary and the shared public
+origin requirement. Once the PostgreSQL data directory is initialized, a
+600-mode fingerprint file (`agent-dev-env/data/.remote-dev-db-passwords`)
+records the data-directory path and a hash of the superuser and five role
+passwords; changing a password or path without an explicit reset fails closed
+with reset instructions (`down`, restore previous passwords or delete the data
+directory, then `init`). This is script state/lifecycle safety, not validation
+of app/seed/tunnel consumer values; those still pass through empty.
+
+`init` creates the file from `.env.remote-dev.example` and, on a fresh host,
+exits nonzero until `REMOTE_DEV_DOMAIN` is set because the same preflight
+applies to `init`; the env file, generated secrets, data dirs, and fingerprint
+are created first. `up` starts PostgreSQL, runs the one-shot `auth-keys` service
+to provision and finalize signing keys, then starts auth with the key directory
+mounted read-only. The speech service is attached only to the internal
+`backend` network with a 2 GB / 2 CPU profile, read-only root, and the catalog
+10-minute health start period for model warm-up; service health and stop-grace
+budgets match `web-deploy-env/deploy/service-catalog.json`, and `up` waits 600
+seconds for auth/speech and the final stack (covering the speech startup
+budget). There are no host ports.
+
+The shared `web-deploy-env/docker/initdb` owner requires all five role
+passwords plus the superuser password on first cluster initialization. This
+stack runs only auth and speech, so the media, message, and app role
+passwords/databases are provisioned but unused: the shared-initdb role superset
+is intentional single-owner behavior, and `init` generates all of them.
 
 `REMOTE_DEV_TUNNEL_PROTOCOL` selects the cloudflared transport. The default and
 accepted values are owned by `.env.remote-dev.example` and the component
@@ -362,6 +403,35 @@ README, and cloudflared validates the passed value. The default favors
 reliability on lossy or mobile/NAT paths over QUIC throughput, because a wedged
 long-lived QUIC connection makes the public URL intermittently unreachable
 while every container still reports healthy.
+
+## Intentional differences from the deployed contract
+
+Remote-dev has a checked security/ownership subset, not full lifecycle parity.
+The intentional differences from the deployed Compose/K3s contract are listed
+here in one place (semantic review checks the local Caddy block against this
+list; checkers enforce byte equality of the shared edge-policy copy and the
+separate local-only header location):
+
+- **Local development database/TLS:** a single local PostgreSQL container with
+  no host port, `sslmode=disable` on the internal backend network, no
+  backup/restore lifecycle, and local `agent-dev-env/data` storage.
+- **Single replica and development services:** one replica of auth, speech,
+  remote-dev, Caddy, and cloudflared; no media/message/app services; the
+  catalog does not deploy remote-dev.
+- **Shared-initdb role superset:** all five role passwords and logical databases
+  are generated/provisioned by the shared `web-deploy-env/docker/initdb` owner
+  even though only auth and speech run here; unused roles/DBs are accepted.
+- **Form-local Caddy headers:** `Referrer-Policy: same-origin` and the strict
+  remote-dev `Content-Security-Policy` live in `remote-dev/Caddyfile`'s local
+  header block; all other security and client-IP headers come from the shared
+  byte-equal `edge-policy.caddy` copy.
+- **Writable development filesystem:** remote-dev runs as non-root `developer`
+  with no Docker socket, no host ports, no privileges, and `cap_drop: ALL`,
+  but keeps a writable root filesystem (unlike read-only deployed services)
+  because it is the development environment.
+- **Local budgets/wait:** shared service start/stop budgets align with the
+  catalog; the script waits the catalog speech startup budget (600s) so cold
+  model warm-up can finish on a single host.
 
 ## Compliance
 
@@ -374,10 +444,13 @@ while every container still reports healthy.
 - `container.md`: non-root runtime, root only for build copies,
   `cap_drop: ALL`, `no-new-privileges`, no socket, no host ports, healthchecks,
   logging rotation, documented third-party image exceptions (Caddy, cloudflared,
-  PostgreSQL). The speech container is on the internal backend network,
-  read-only, 2 GB / 2 CPU, has no durable volume, and serves the shared client
-  assets from the Go binary. PostgreSQL and auth are backend-only with no host
-  ports.
+  PostgreSQL). Image lineage follows the shared owners: agent/remote-dev inherit
+  `web-deploy-dev-base`/agent lineage, the remote-dev Go build consumes
+  `web-deploy-go-toolchain:latest` via `GO_TOOLCHAIN_IMAGE`, and external image
+  refs/budgets are catalog-derived and checked by `check-image-lineage.sh`.
+  The speech container is on the internal backend network, read-only, 2 GB /
+  2 CPU, has no durable volume, and serves the shared client assets from the Go
+  binary. PostgreSQL and auth are backend-only with no host ports.
 - `env.md`: one `REMOTE_DEV_*` env file, mode 600, generated service and
   PostgreSQL secrets, `:-` Compose defaults, template committed and real file
   ignored; required values ship empty and consumers own validation, while a
@@ -390,8 +463,9 @@ while every container still reports healthy.
   app reads that header only from a private peer, validates it, and asserts
   `X-Client-IP` toward auth. `X-Forwarded-For` is never read.
 - `scripting.md`: `set -euo pipefail`, idempotent `init`, shared
-  `web-deploy-env` libs, host-only guard, script-owned identity/path guards
-  only, consumer config pass-through without preflight, ShellCheck.
+  `web-deploy-env` libs, host-only guard, script-owned identity/path/state
+  guards only (validated domain before interpolation, DB password fingerprint),
+  consumer config pass-through without preflight, ShellCheck.
 - `documentation.md`: component README is the usage source of truth;
   this record links rather than duplicates; no real domains, tokens,
   passwords, host paths, or logs.
@@ -401,7 +475,8 @@ while every container still reports healthy.
   empty logical databases; the one-shot seed is idempotent, env-driven, and
   fail-closed; no new schema or migration in the app lifecycle. PostgreSQL data
   and auth keys are project-local under `agent-dev-env/data`, deconflicted from
-  the primary app's `./data`.
+  the primary app's `./data`. Initialized data dirs are fingerprinted so
+  changed role passwords fail closed with an explicit reset path.
 - `agent-artifacts.md`: implementation plan stays in ignored `docs/tmp/`; no
   scratch files are committed.
 - `git-workflow.md`: parent, submodule, and docs changes are separate commit
