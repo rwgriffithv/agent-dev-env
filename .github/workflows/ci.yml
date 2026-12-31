@@ -18,7 +18,7 @@ jobs:
         uses: actions/checkout@v7.0.1
         with:
           repository: rwgriffithv/web-deploy-env
-          ref: c9f5a7fbea76b80c8e39121230b809aa532ea9fe
+          ref: 39f31f1e2097cdc931547ba3d9c0e22675b30ca7
           path: web-deploy-env
       - name: Verify script executable contract
         run: |
@@ -62,7 +62,7 @@ jobs:
         uses: actions/checkout@v7.0.1
         with:
           repository: rwgriffithv/web-deploy-env
-          ref: c9f5a7fbea76b80c8e39121230b809aa532ea9fe
+          ref: 39f31f1e2097cdc931547ba3d9c0e22675b30ca7
           path: web-deploy-env
       - uses: actions/setup-node@v7.2.0
         with:
