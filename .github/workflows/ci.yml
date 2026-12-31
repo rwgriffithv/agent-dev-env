@@ -7,12 +7,27 @@ on:
 jobs:
   shellcheck:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: agent-dev-env
     steps:
       - uses: actions/checkout@v7.0.1
-      - name: Verify stage script contract
+        with:
+          path: agent-dev-env
+      - name: Check out web-deploy-env dependency
+        uses: actions/checkout@v7.0.1
+        with:
+          repository: rwgriffithv/web-deploy-env
+          ref: main
+          path: web-deploy-env
+      - name: Verify script executable contract
         run: |
-          test -x scripts/setup-host.sh
-          test -x scripts/bootstrap.sh
+          for script in scripts/*.sh remote-dev/entrypoint.sh .devcontainer/base/configure.sh; do
+            if [[ ! -x "$script" ]]; then
+              echo "script is not executable in checkout: agent-dev-env/$script" >&2
+              exit 1
+            fi
+          done
       - name: Verify persistent OpenCode state mounts
         run: |
           devcontainer=.devcontainer/base/devcontainer.json
@@ -32,8 +47,10 @@ jobs:
           # Remote-dev intentionally keeps its runtime state per-container; the
           # local devcontainer still requires both XDG mounts.
           grep -Fq 'REMOTE_DEV_WORKDIR' .devcontainer/base/configure.sh
-      - name: ShellCheck
-        uses: ludeeus/action-shellcheck@2.0.0
+      - name: ShellCheck scripts and tests (including sourced libs)
+        run: |
+          shellcheck -x scripts/*.sh scripts/lib/*.sh scripts/tests/*.sh \
+            remote-dev/entrypoint.sh .devcontainer/base/configure.sh
 
   docs:
     runs-on: ubuntu-latest
@@ -61,6 +78,9 @@ jobs:
   # cannot trigger on files inside this submodule.
   remote-dev:
     runs-on: ubuntu-latest
+    env:
+      # remote-dev is a standalone Go module; never use a workspace in CI.
+      GOWORK: "off"
     defaults:
       run:
         working-directory: remote-dev
