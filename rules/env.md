@@ -36,14 +36,14 @@ missing value that fails loudly over a placeholder that silently works.
 
 | File | Created/seeded by | Template | Generated on creation | Written later |
 |---|---|---|---|---|
-| `.env` | `web-deploy-env/scripts/bootstrap.sh` | `templates/.env.example` | `MEDIA_API_TOKEN`, `AUTH_API_TOKEN`, `SPEECH_API_TOKEN`, `MESSAGE_API_TOKEN`, `MESSAGE_CONTENT_KEY` (app-only; never shared) | `DEPLOYMENT_NAME` by `deploy.sh` |
-| `.env.app` | `web-deploy-env/scripts/bootstrap.sh` | `templates/.env.app.example` | — | Parent app keys appended by the operator or the parent app bootstrap |
-| `.env.seed` | `web-deploy-env/scripts/bootstrap.sh` | `templates/.env.seed.example` | — | Parent seed-only keys appended by the operator or the parent app bootstrap |
-| `.env.media` | `web-deploy-env/scripts/bootstrap.sh` | `templates/.env.media.example` | — (no signing secret; media verifies auth-issued capabilities) | — |
-| `.env.auth` | `web-deploy-env/scripts/bootstrap.sh` | `templates/.env.auth.example` | — | — |
-| `.env.speech` | `web-deploy-env/scripts/bootstrap.sh` | `templates/.env.speech.example` | — (the management token lives in `.env`) | — |
-| `.env.message` | `web-deploy-env/scripts/bootstrap.sh` | `templates/.env.message.example` | `MESSAGE_CURSOR_KEY` (service-only; never shared) | — |
-| `.env.remote-dev` | `agent-dev-env/scripts/remote-dev.sh init` | `agent-dev-env/remote-dev/.env.remote-dev.example` | `REMOTE_DEV_AUTH_API_TOKEN`, `REMOTE_DEV_SPEECH_API_TOKEN` | `REMOTE_DEV_PROJECT_NAME` by `up` |
+| `.env` | `web-deploy-env/scripts/bootstrap.sh` | `web-deploy-env/deploy/compose/.env.example` | `MEDIA_API_TOKEN`, `AUTH_API_TOKEN`, `SPEECH_API_TOKEN`, `MESSAGE_API_TOKEN`, `MESSAGE_CONTENT_KEY` (app-only; never shared), PostgreSQL superuser/role passwords and DSNs | `DEPLOYMENT_NAME` by `deploy.sh` |
+| `.env.app` | `web-deploy-env/scripts/bootstrap.sh` | `web-deploy-env/deploy/compose/.env.app.example` | — | Parent app keys appended by the operator or the parent app bootstrap |
+| `.env.seed` | `web-deploy-env/scripts/bootstrap.sh` | `web-deploy-env/deploy/compose/.env.seed.example` | — | Parent seed-only keys appended by the operator or the parent app bootstrap |
+| `.env.media` | `web-deploy-env/scripts/bootstrap.sh` | `web-deploy-env/deploy/compose/.env.media.example` | — (no signing secret; media verifies auth-issued capabilities) | — |
+| `.env.auth` | `web-deploy-env/scripts/bootstrap.sh` | `web-deploy-env/deploy/compose/.env.auth.example` | — | — |
+| `.env.speech` | `web-deploy-env/scripts/bootstrap.sh` | `web-deploy-env/deploy/compose/.env.speech.example` | — (the management token lives in `.env`) | — |
+| `.env.message` | `web-deploy-env/scripts/bootstrap.sh` | `web-deploy-env/deploy/compose/.env.message.example` | `MESSAGE_CURSOR_KEY` (service-only; never shared) | — |
+| `.env.remote-dev` | `agent-dev-env/scripts/remote-dev.sh init` | `agent-dev-env/remote-dev/.env.remote-dev.example` | `REMOTE_DEV_AUTH_API_TOKEN`, `REMOTE_DEV_SPEECH_API_TOKEN`, `REMOTE_DEV_POSTGRES_PASSWORD`, `REMOTE_DEV_AUTH_DB_PASSWORD`, `REMOTE_DEV_MEDIA_DB_PASSWORD`, `REMOTE_DEV_MESSAGE_DB_PASSWORD`, `REMOTE_DEV_SPEECH_DB_PASSWORD`, `REMOTE_DEV_APP_DB_PASSWORD` | `REMOTE_DEV_PROJECT_NAME` by `up` |
 
 `.env.app` is intentionally co-owned: the toolkit seeds the generic runtime
 template and the parent app documents its own keys in its `.env.example`; the
@@ -67,8 +67,9 @@ credentials and one-time bootstrap tokens.
 - The app service never loads `.env.seed`, and the toolkit must not need an
   entrypoint filter, marker prefix, or app-specific key list to hide these
   values.
-- The matching `templates/.env.seed.example` and parent `.env.seed.example` are
-  the authoritative key lists. Active keys are required and ship empty (§4).
+- The matching `.env.seed.example` template (`web-deploy-env/deploy/compose/`
+  for the toolkit) and parent `.env.seed.example` are the authoritative key
+  lists. Active keys are required and ship empty (§4).
 
 ---
 
@@ -92,8 +93,8 @@ credentials and one-time bootstrap tokens.
 
 - Use `UPPER_SNAKE_CASE`.
 - Prefix with the owning service when ambiguity is possible (`MEDIA_`, `APP_`).
-- Prefix host-side paths with `HOST_` (`HOST_APP_DATA_DIR`); container-internal paths keep plain
-  names (`MEDIA_DATA_DIR`).
+- Prefix host-side paths with `HOST_` (`HOST_POSTGRES_DATA_DIR`); container-internal paths keep
+  plain names (`MEDIA_DATA_DIR`).
 - Use `*_DIR` for directories and `*_PATH` for files.
 - Avoid names that differ only by a suffix or synonym (`..._DIR` vs `..._STORAGE_DIR`).
 - Do not encode process boundaries in variable names. A value that must not
@@ -250,3 +251,26 @@ defines env-file initialization; this section owns the data contract.
   documents.
 - State which service loads which file.
 - Keep secrets out of docs, examples, and logs.
+
+---
+
+# 9. Service and Deployment Keys
+
+- PostgreSQL services receive one standard PostgreSQL DSN in `DATABASE_URL`
+  (including any TLS parameters) plus generic pool keys. Never add `*_DB_PATH`
+  file paths, SQLite fallbacks, legacy aliases, or dual DSN parsing.
+- Separate host mounts from container paths: `HOST_AUTH_KEY_DIR` is the host
+  key directory mounted read-only as `AUTH_KEY_DIR` for serving auth replicas;
+  `HOST_MEDIA_DATA_DIR` is the host root containing durable `data/`
+  (`MEDIA_DATA_DIR`) and scratch `MEDIA_TMP_DIR`/`MEDIA_TUS_DIR`. Services have
+  no data directory for database-backed state.
+- Deployment backup configuration belongs to deployment env files, never
+  service env files: `BACKUP_PERIOD` (positive `Nh`/`Nd` duration, default
+  `24h`; explicit `off` disables automation), `BACKUP_RETENTION_DAYS`
+  (default `7`), and `BACKUP_MAX_BYTES` (positive byte cap). There is no
+  `BACKUP_RETENTION_COUNT`; the backup script or timer validates and enforces
+  these values (`database.md` §11).
+- Service selection belongs to parent deployment composition, not env flags.
+  Never add service-enabled booleans or deployment-mode selectors such as
+  `SPEECH_ENABLED`, `ENABLE_MEDIA`, or `K3S_MODE`; services receive only their
+  runtime configuration (`config.md` §10).

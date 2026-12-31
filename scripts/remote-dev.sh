@@ -8,7 +8,7 @@
 #
 #   ./remote-dev.sh init     create .env.remote-dev, secrets, state directories
 #   ./remote-dev.sh up       build, seed, and start the stack
-#   ./remote-dev.sh down     stop the stack (keeps auth/speech data and workspace)
+#   ./remote-dev.sh down     stop the stack (keeps PostgreSQL data, keys, and workspace)
 #   ./remote-dev.sh logs     follow logs
 #   ./remote-dev.sh status   show container status
 #   ./remote-dev.sh validate check the Compose model only, no secrets printed
@@ -137,6 +137,7 @@ load_stack_env() {
 
     REMOTE_DEV_IMAGE_REGISTRY="${REMOTE_DEV_IMAGE_REGISTRY:-local}"
     REMOTE_DEV_BASE_IMAGE="${REMOTE_DEV_BASE_IMAGE:-${REMOTE_DEV_IMAGE_REGISTRY}/agent-dev-env:latest}"
+    REMOTE_DEV_POSTGRES_USER="${REMOTE_DEV_POSTGRES_USER:-postgres}"
     REMOTE_DEV_AUTH_PORT="${REMOTE_DEV_AUTH_PORT:-8082}"
     REMOTE_DEV_AUTH_CLIENT_ID="${REMOTE_DEV_AUTH_CLIENT_ID:-remote-dev}"
     REMOTE_DEV_SPEECH_PORT="${REMOTE_DEV_SPEECH_PORT:-8083}"
@@ -162,18 +163,19 @@ load_stack_env() {
     REMOTE_DEV_WORKSPACE_NAME="${REMOTE_DEV_WORKSPACE_NAME:-$default_workspace_name}"
     REMOTE_DEV_LOG_LEVEL="${REMOTE_DEV_LOG_LEVEL:-info}"
     # Project-local and deconflicted from the primary app's ./data. The live
-    # root mount can still read it; the management token is the real control.
-    REMOTE_DEV_AUTH_DATA_DIR="${REMOTE_DEV_AUTH_DATA_DIR:-$PROJECT_DIR/agent-dev-env/data/auth}"
-    REMOTE_DEV_SPEECH_DATA_DIR="${REMOTE_DEV_SPEECH_DATA_DIR:-$PROJECT_DIR/agent-dev-env/data/speech}"
+    # root mount can still read them; the generated service secrets are the
+    # real control.
+    REMOTE_DEV_POSTGRES_DATA_DIR="${REMOTE_DEV_POSTGRES_DATA_DIR:-$PROJECT_DIR/agent-dev-env/data/postgres}"
+    REMOTE_DEV_AUTH_KEY_DIR="${REMOTE_DEV_AUTH_KEY_DIR:-$PROJECT_DIR/agent-dev-env/data/auth-keys}"
 
-    if [[ "$REMOTE_DEV_AUTH_DATA_DIR" != /* ]]; then
-        REMOTE_DEV_AUTH_DATA_DIR="$PROJECT_DIR/$REMOTE_DEV_AUTH_DATA_DIR"
+    if [[ "$REMOTE_DEV_POSTGRES_DATA_DIR" != /* ]]; then
+        REMOTE_DEV_POSTGRES_DATA_DIR="$PROJECT_DIR/$REMOTE_DEV_POSTGRES_DATA_DIR"
     fi
-    REMOTE_DEV_AUTH_DATA_DIR="$(resolve_path "$REMOTE_DEV_AUTH_DATA_DIR")"
-    if [[ "$REMOTE_DEV_SPEECH_DATA_DIR" != /* ]]; then
-        REMOTE_DEV_SPEECH_DATA_DIR="$PROJECT_DIR/$REMOTE_DEV_SPEECH_DATA_DIR"
+    REMOTE_DEV_POSTGRES_DATA_DIR="$(resolve_path "$REMOTE_DEV_POSTGRES_DATA_DIR")"
+    if [[ "$REMOTE_DEV_AUTH_KEY_DIR" != /* ]]; then
+        REMOTE_DEV_AUTH_KEY_DIR="$PROJECT_DIR/$REMOTE_DEV_AUTH_KEY_DIR"
     fi
-    REMOTE_DEV_SPEECH_DATA_DIR="$(resolve_path "$REMOTE_DEV_SPEECH_DATA_DIR")"
+    REMOTE_DEV_AUTH_KEY_DIR="$(resolve_path "$REMOTE_DEV_AUTH_KEY_DIR")"
 
     # Commands other than `up` use the name written by the last `up` when it is
     # present, matching down.sh/direct Compose in web-deploy-env. `up` derives it
@@ -191,13 +193,13 @@ load_stack_env() {
     fi
 
     export REMOTE_DEV_WORKSPACE_DIR REMOTE_DEV_IMAGE_REGISTRY REMOTE_DEV_BASE_IMAGE
+    export REMOTE_DEV_POSTGRES_USER REMOTE_DEV_POSTGRES_DATA_DIR REMOTE_DEV_AUTH_KEY_DIR
     export REMOTE_DEV_AUTH_PORT REMOTE_DEV_APP_PORT REMOTE_DEV_TMUX_SESSION
     export REMOTE_DEV_AUTH_CLIENT_ID
     export REMOTE_DEV_SPEECH_PORT REMOTE_DEV_SPEECH_URL REMOTE_DEV_SPEECH_INTERRUPT_PROFILE
     export REMOTE_DEV_IDLE_TIMEOUT_MINUTES REMOTE_DEV_WORKSPACE_NAME
     export REMOTE_DEV_LOG_LEVEL
     export REMOTE_DEV_TUNNEL_PROTOCOL
-    export REMOTE_DEV_AUTH_DATA_DIR REMOTE_DEV_SPEECH_DATA_DIR
 }
 
 ########################################
@@ -250,12 +252,12 @@ validate_data_dir() {
     fi
 }
 
-validate_auth_data_dir() {
-    validate_data_dir REMOTE_DEV_AUTH_DATA_DIR "$REMOTE_DEV_AUTH_DATA_DIR"
+validate_postgres_data_dir() {
+    validate_data_dir REMOTE_DEV_POSTGRES_DATA_DIR "$REMOTE_DEV_POSTGRES_DATA_DIR"
 }
 
-validate_speech_data_dir() {
-    validate_data_dir REMOTE_DEV_SPEECH_DATA_DIR "$REMOTE_DEV_SPEECH_DATA_DIR"
+validate_auth_key_dir() {
+    validate_data_dir REMOTE_DEV_AUTH_KEY_DIR "$REMOTE_DEV_AUTH_KEY_DIR"
 }
 
 ensure_base_image() {
@@ -266,10 +268,11 @@ ensure_base_image() {
 warn_uid_mismatch() {
     [[ "$(uname -s)" == "Linux" ]] || return 0
     local path owner
-    # The container runs as UID 1000. Check every bind mount the stack writes:
-    # the workspace, the auth and speech data directories, and the shared
-    # OpenCode state.
-    for path in "$PROJECT_DIR" "$REMOTE_DEV_AUTH_DATA_DIR" "$REMOTE_DEV_SPEECH_DATA_DIR" "$PROJECT_DIR/.opencode-state"; do
+    # The shell and auth containers run as UID 1000. Check every bind mount
+    # they write: the workspace, the auth key directory, and the shared
+    # OpenCode state. PostgreSQL's official image owns its data directory as
+    # UID 999 and runs as root only long enough to adopt it.
+    for path in "$PROJECT_DIR" "$REMOTE_DEV_AUTH_KEY_DIR" "$PROJECT_DIR/.opencode-state"; do
         [[ -e "$path" ]] || continue
         owner="$(file_owner "$path")"
         if [[ -n "$owner" && "$owner" != "1000" ]]; then
@@ -284,7 +287,7 @@ warn_uid_mismatch() {
 ########################################
 
 ensure_data_dir() {
-    local name="$1" dir="$2" created=0 owner current mode
+    local name="$1" dir="$2" allowed_owner="${3:-}" created=0 owner current mode
     if [[ -e "$dir" && ! -d "$dir" ]]; then
         fail "$name exists but is not a directory."
     fi
@@ -294,7 +297,7 @@ ensure_data_dir() {
     fi
     owner="$(file_owner "$dir")"
     current="$(id -u)"
-    if [[ -n "$owner" && "$owner" != "$current" ]]; then
+    if [[ -n "$owner" && "$owner" != "$current" && "$owner" != "$allowed_owner" ]]; then
         fail "$name is owned by UID $owner, not the current user ($current). Choose a dedicated directory you own."
     fi
     if ((created)); then
@@ -311,8 +314,10 @@ ensure_data_dir() {
 }
 
 ensure_dirs() {
-    ensure_data_dir REMOTE_DEV_AUTH_DATA_DIR "$REMOTE_DEV_AUTH_DATA_DIR"
-    ensure_data_dir REMOTE_DEV_SPEECH_DATA_DIR "$REMOTE_DEV_SPEECH_DATA_DIR"
+    # PostgreSQL's official image uses UID/GID 999 on Debian images; allow it
+    # to adopt the dedicated data directory on first cluster initialization.
+    ensure_data_dir REMOTE_DEV_POSTGRES_DATA_DIR "$REMOTE_DEV_POSTGRES_DATA_DIR" 999
+    ensure_data_dir REMOTE_DEV_AUTH_KEY_DIR "$REMOTE_DEV_AUTH_KEY_DIR"
     mkdir -p "$PROJECT_DIR/.opencode-state" "$PROJECT_DIR/.opencode-state/state"
 }
 
@@ -375,8 +380,14 @@ cmd_init() {
     init_env_file_from_example "$ENV_EXAMPLE" "$ENV_FILE"
     ensure_env_secret "$ENV_FILE" REMOTE_DEV_AUTH_API_TOKEN
     ensure_env_secret "$ENV_FILE" REMOTE_DEV_SPEECH_API_TOKEN
-    validate_auth_data_dir
-    validate_speech_data_dir
+    local key
+    for key in REMOTE_DEV_POSTGRES_PASSWORD REMOTE_DEV_AUTH_DB_PASSWORD \
+        REMOTE_DEV_MEDIA_DB_PASSWORD REMOTE_DEV_MESSAGE_DB_PASSWORD \
+        REMOTE_DEV_SPEECH_DB_PASSWORD REMOTE_DEV_APP_DB_PASSWORD; do
+        ensure_env_secret "$ENV_FILE" "$key"
+    done
+    validate_postgres_data_dir
+    validate_auth_key_dir
     ensure_dirs
     ensure_gitignore
     success "Remote dev environment initialized."
@@ -394,8 +405,8 @@ cmd_up() {
     require_compose_file
     validate_workspace_name
     derive_project_name
-    validate_auth_data_dir
-    validate_speech_data_dir
+    validate_postgres_data_dir
+    validate_auth_key_dir
     require_docker
     require_compose
     ensure_base_image
@@ -406,19 +417,29 @@ cmd_up() {
     info "Building auth, speech, and remote-dev images..."
     compose build auth speech remote-dev
 
+    info "Starting PostgreSQL and waiting for it to become healthy..."
+    if ! compose up -d --wait --wait-timeout 300 postgres; then
+        fail "PostgreSQL did not become healthy. Inspect with ./remote-dev.sh status and ./remote-dev.sh logs postgres."
+    fi
+
+    info "Provisioning initial auth signing keys..."
+    if ! compose --profile auth-keys run --rm --no-deps auth-keys; then
+        fail "Auth signing key provisioning failed; auth was not started. Inspect the output above, fix .env.remote-dev or the auth key directory, then rerun ./remote-dev.sh up."
+    fi
+
     info "Starting auth and speech..."
-    if ! compose up -d --wait --wait-timeout 180 auth speech; then
-        fail "Auth or speech did not become healthy. Inspect with ./remote-dev.sh status and ./remote-dev.sh logs auth|speech."
+    if ! compose up -d --wait --wait-timeout 300 auth speech; then
+        fail "Auth or speech did not become healthy. Inspect with ./remote-dev.sh status and ./remote-dev.sh logs postgres|auth|speech."
     fi
 
     info "Seeding the single remote-dev account..."
     if ! compose --profile seed run --rm seed; then
-        fail "Account initialization failed; the new stack was not started. A previously running stack, if any, is still serving. Inspect the seed output above, fix .env.remote-dev or auth state, then rerun ./remote-dev.sh up."
+        fail "Account initialization failed; the new stack was not started. A previously running stack, if any, is still serving. Inspect the seed output above, fix .env.remote-dev or auth database state, then rerun ./remote-dev.sh up."
     fi
 
     info "Starting the stack..."
     compose up -d
-    wait_for_services 180 "${compose_cmd[@]}" ||
+    wait_for_services 300 "${compose_cmd[@]}" ||
         fail "The stack did not become healthy. Inspect with ./remote-dev.sh status and ./remote-dev.sh logs."
 
     success "Remote dev is running."
@@ -438,7 +459,7 @@ cmd_down() {
     fi
     require_stack_tools
     compose down --remove-orphans
-    success "Remote dev stopped. The workspace, auth data, and speech configuration are untouched."
+    success "Remote dev stopped. The workspace, PostgreSQL data, and auth signing keys are untouched."
 }
 
 cmd_logs() {
@@ -486,7 +507,7 @@ Opt-in, host-only lifecycle for the remote development shell.
 Commands:
   init     Create .env.remote-dev, generated secrets, and state directories.
   up       Build, seed the single account, and start the stack.
-  down     Stop this Compose project (keeps the workspace, auth data, and speech configuration).
+  down     Stop this Compose project (keeps the workspace, PostgreSQL data, and auth keys).
   logs     Follow logs: ./remote-dev.sh logs [service]
   status   Show container status and the URL.
   validate Check the Compose model only, without printing secrets.

@@ -199,3 +199,35 @@ owns lifecycle and shell-override behavior.
   needless rename.
 - When a value becomes live policy, move the authority to the settings store
   and document that the environment value is only an initial seed.
+
+---
+
+# 10. Service Composition and Deployment Configuration
+
+Deployment topology and service selection are parent-owned composition
+contracts, not service runtime configuration.
+
+- Compose parent files select per-service fragments under
+  `web-deploy-env/deploy/compose/services/` and matching Caddy route snippets
+  under `web-deploy-env/deploy/compose/caddy/services/`; K3s parent values
+  `composition.services` select the same service IDs rendered by the platform
+  chart and the same selected route snippets.
+- `web-deploy-env/docs/deployment-strategy.md` owns the service catalog,
+  selection contract, and parity fixtures. A shared framework must not force
+  every parent app to deploy every backend service; a parent that needs all
+  services selects all of them explicitly. The starter parent selects every
+  shared service, including speech.
+- Service images and generic keys are deployment-agnostic. Never add
+  deployment-mode env vars, service-enabled booleans, feature flags, or
+  deployment-specific branches to service code for composition; the same
+  image serves Compose and Kubernetes with only values, mounts, Secrets, and
+  probes differing. Reject service feature flags because they fork runtime
+  behavior and multiply deployment and test matrices.
+- Backup schedule and retention configuration is deployment-layer configuration
+  owned by deployment env files and lifecycle scripts/timers. Services never
+  read backup settings; names, defaults, and retention mechanics are owned by
+  `env.md` §9 and `database.md` §11.
+- Live settings stay in the service database. Replicas propagate changes with
+  transactional notifications and immutable local snapshots; the mechanics and
+  rejected alternatives are owned by `database.md` §11. Reject per-request
+  settings queries and high-rate polling as the propagation mechanism.

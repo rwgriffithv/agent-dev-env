@@ -28,11 +28,88 @@ networks:
   # and model APIs, so this network is deliberately not internal.
   workspace:
     internal: false
-  # remote-dev/seed <-> auth. No internet.
+  # remote-dev/seed <-> auth/speech <-> postgres. No internet.
   backend:
     internal: true
 
 services:
+  # Local PostgreSQL cluster for the dev stack. Logical databases and roles
+  # come from the shared web-deploy-env single owner; no host ports.
+  postgres:
+    image: postgres:17.6-trixie
+    restart: unless-stopped
+    mem_limit: "${REMOTE_DEV_POSTGRES_MEM_LIMIT:-1g}"
+    cpus: "${REMOTE_DEV_POSTGRES_CPUS:-1.0}"
+    logging: *default-logging
+    labels:
+      <<: *remote-dev-labels
+      com.agent-dev-env.role: postgres
+    environment:
+      - POSTGRES_USER=${REMOTE_DEV_POSTGRES_USER:-postgres}
+      - POSTGRES_PASSWORD=${REMOTE_DEV_POSTGRES_PASSWORD:-}
+      - POSTGRES_DB=postgres
+      - AUTH_DB_PASSWORD=${REMOTE_DEV_AUTH_DB_PASSWORD:-}
+      - MEDIA_DB_PASSWORD=${REMOTE_DEV_MEDIA_DB_PASSWORD:-}
+      - MESSAGE_DB_PASSWORD=${REMOTE_DEV_MESSAGE_DB_PASSWORD:-}
+      - SPEECH_DB_PASSWORD=${REMOTE_DEV_SPEECH_DB_PASSWORD:-}
+      - APP_DB_PASSWORD=${REMOTE_DEV_APP_DB_PASSWORD:-}
+    volumes:
+      - ${REMOTE_DEV_POSTGRES_DATA_DIR:?REMOTE_DEV_POSTGRES_DATA_DIR is required}:/var/lib/postgresql/data
+      - ./web-deploy-env/docker/initdb:/docker-entrypoint-initdb.d:ro
+    networks:
+      - backend
+    shm_size: 128mb
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${REMOTE_DEV_POSTGRES_USER:-postgres} -d postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    stop_grace_period: 30s
+
+  # One-shot initial auth signing-key provisioning and finalization. Serving
+  # auth replicas mount the key directory read-only and fail closed until
+  # provisioning completes without a pending-operation marker.
+  auth-keys:
+    profiles: ["auth-keys"]
+    build:
+      context: ./web-deploy-env
+      dockerfile: docker/Dockerfile.go-service
+      args:
+        - IMAGE_REGISTRY=${REMOTE_DEV_IMAGE_REGISTRY:-local}
+        - SERVICE_DIR=services/auth-server
+    image: "${REMOTE_DEV_IMAGE_REGISTRY:-local}/${REMOTE_DEV_PROJECT_NAME:?}-auth:latest"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        /app/server keys provision --operation-id remote-dev-provision --kind provision &&
+        /app/server keys finalize --operation-id remote-dev-provision --kind provision
+    restart: "no"
+    logging: *default-logging
+    labels:
+      <<: *remote-dev-labels
+      com.agent-dev-env.role: auth-keys
+    volumes:
+      - ${REMOTE_DEV_AUTH_KEY_DIR:?REMOTE_DEV_AUTH_KEY_DIR is required}:/app/data/auth/keys
+    environment:
+      - AUTH_KEY_DIR=/app/data/auth/keys
+      - DATABASE_URL=postgres://auth_app:${REMOTE_DEV_AUTH_DB_PASSWORD:-}@postgres:5432/auth?sslmode=disable
+      - LOG_LEVEL=${REMOTE_DEV_LOG_LEVEL:-info}
+    networks:
+      - backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+
   tunnel:
     image: cloudflare/cloudflared:2026.12.2
     command: tunnel --no-autoupdate run
@@ -110,13 +187,13 @@ services:
 
   auth:
     build:
-      # The Go service and go-authkit are siblings; the shared Dockerfile
-      # expects the web-deploy-env root as its build context.
+      # The Go service and go-authkit live under services/; the shared
+      # Dockerfile expects the web-deploy-env root as its build context.
       context: ./web-deploy-env
-      dockerfile: templates/Dockerfile.go-service
+      dockerfile: docker/Dockerfile.go-service
       args:
         - IMAGE_REGISTRY=${REMOTE_DEV_IMAGE_REGISTRY:-local}
-        - SERVICE_DIR=auth-server
+        - SERVICE_DIR=services/auth-server
     image: "${REMOTE_DEV_IMAGE_REGISTRY:-local}/${REMOTE_DEV_PROJECT_NAME:?}-auth:latest"
     restart: unless-stopped
     logging: *default-logging
@@ -125,20 +202,21 @@ services:
       com.agent-dev-env.role: auth
     environment:
       - AUTH_PORT=${REMOTE_DEV_AUTH_PORT:-8082}
-      - AUTH_DATA_DIR=/app/data/auth
-      - AUTH_DB_PATH=/app/data/auth/db/auth.db
       - AUTH_ISSUER=https://${REMOTE_DEV_DOMAIN:-}
       - AUTH_KEY_DIR=/app/data/auth/keys
       - AUTH_API_TOKEN=${REMOTE_DEV_AUTH_API_TOKEN:-}
+      - DATABASE_URL=postgres://auth_app:${REMOTE_DEV_AUTH_DB_PASSWORD:-}@postgres:5432/auth?sslmode=disable
       - LOG_LEVEL=${REMOTE_DEV_LOG_LEVEL:-info}
     volumes:
-      # Project-local under agent-dev-env/data, deconflicted from the primary
-      # app's ./data. Own SQLite DB; never joined to a non-internal network.
-      # The live-root shell can read it, but the management token in the env
-      # file is the real control and already grants API access.
-      - ${REMOTE_DEV_AUTH_DATA_DIR:?REMOTE_DEV_AUTH_DATA_DIR is required}:/app/data/auth
+      # Provisioned signing keys are read-only to the serving replica. The
+      # project-local host directory is under agent-dev-env/data; the live-root
+      # shell can read it, but the management token is the real control.
+      - ${REMOTE_DEV_AUTH_KEY_DIR:?REMOTE_DEV_AUTH_KEY_DIR is required}:/app/data/auth/keys:ro
     networks:
       - backend
+    depends_on:
+      postgres:
+        condition: service_healthy
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -156,13 +234,13 @@ services:
   # Self-hosted speech (STT/phrases/interrupt/TTS). Caddy proxies the public
   # recognition, synthesis, and client-asset routes; management stays
   # backend-only, and the seed reads the management contract. Models are baked
-  # into the image, so the service never downloads at runtime. The volume holds
-  # configuration, phrase profiles, and schema initialization metadata only; no
-  # audio, transcripts, or TTS output is persisted.
+  # into the image, so the service never downloads at runtime. Settings and
+  # phrase profiles live in PostgreSQL; no durable filesystem state exists and
+  # no audio, transcripts, or TTS output is persisted.
   speech:
     build:
       context: ./web-deploy-env
-      dockerfile: speech-server/Dockerfile
+      dockerfile: services/speech-server/Dockerfile
       args:
         - IMAGE_REGISTRY=${REMOTE_DEV_IMAGE_REGISTRY:-local}
     image: "${REMOTE_DEV_IMAGE_REGISTRY:-local}/${REMOTE_DEV_PROJECT_NAME:?}-speech:latest"
@@ -176,14 +254,13 @@ services:
       - PUBLIC_ORIGIN=https://${REMOTE_DEV_DOMAIN:-}
       - SPEECH_AUTH_SERVICE_URL=http://auth:${REMOTE_DEV_AUTH_PORT:-8082}
       - SPEECH_API_TOKEN=${REMOTE_DEV_SPEECH_API_TOKEN:-}
-      - SPEECH_DATA_DIR=/app/data/speech
-      - SPEECH_DB_PATH=/app/data/speech/db/speech.db
+      - DATABASE_URL=postgres://speech_app:${REMOTE_DEV_SPEECH_DB_PASSWORD:-}@postgres:5432/speech?sslmode=disable
       - LOG_LEVEL=${REMOTE_DEV_LOG_LEVEL:-info}
-    volumes:
-      - ${REMOTE_DEV_SPEECH_DATA_DIR:?REMOTE_DEV_SPEECH_DATA_DIR is required}:/app/data/speech
     networks:
       - backend
     depends_on:
+      postgres:
+        condition: service_healthy
       auth:
         condition: service_started
     security_opt:

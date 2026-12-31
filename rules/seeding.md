@@ -14,10 +14,12 @@ or application data imports.
 
 - The service that owns the database owns its schema, default settings, and
   initial content. No other service writes them.
-- Host tooling provisions only empty, correctly-owned data directories and
-  env/secret files. It never creates or writes a database file. The env-file
-  contract and configuration layering are owned by `env.md` and
-  `config.md`; this rule owns the seed content and execution.
+- Host tooling provisions only empty, correctly-owned data directories,
+  env/secret files, and (for PostgreSQL only) empty logical databases and login
+  roles under `database.md` §11. It never creates or writes a database file,
+  schema, or content. The env-file contract and configuration layering are
+  owned by `env.md` and `config.md`; this rule owns the seed content and
+  execution.
 - Seeding uses the owning service's API, validation, hashing, and audit path.
   A seed job that is part of that service may use the service's own data layer;
   deployment scripts and external seed jobs never write another service's rows
@@ -32,12 +34,13 @@ or application data imports.
 
 | Stage | Owner | Contract |
 |---|---|---|
-| Provision | Host tooling | Empty dirs and env; no database content |
+| Provision | Host tooling | Empty dirs, env, and (PostgreSQL only) empty logical DBs/roles per `database.md` §11; no schema or content |
 | Self-initialize | Service startup | Current schema; missing settings rows; empty is valid |
 | Seed content | Service-owned seed step | Initial accounts/content; idempotent; env-driven |
 
-Schema and settings self-initialization details belong to
-`database.md` §8. This rule covers the seed stage and its ordering.
+Schema and settings self-initialization details belong to `database.md` §8;
+PostgreSQL database/role provisioning boundaries belong to §11. This rule
+covers the seed stage and its ordering.
 
 ---
 

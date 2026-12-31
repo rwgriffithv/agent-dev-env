@@ -127,7 +127,7 @@ fi
 # The shared web-deploy-env base owns the Node pin. A stale container that
 # still runs the previous runtime fails closed instead of diverging from the
 # image and CI.
-NODE_PIN_FILE="./web-deploy-env/Dockerfile.ts-base"
+NODE_PIN_FILE="./web-deploy-env/docker/Dockerfile.ts-base"
 NODE_STATUS=""
 check_node_runtime() {
     local expected actual

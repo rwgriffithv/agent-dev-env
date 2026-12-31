@@ -38,9 +38,10 @@ OpenCode TUI survive.
 
 ### One shipped account, one seed job
 
-The stack runs its own auth container with its own SQLite database, key
-directory, and management token, plus the self-hosted speech container with its
-own configuration database and management token. A one-shot `seed` job
+The stack runs a local PostgreSQL cluster shared by its own auth container
+(with its auth database, key directory, and management token) and the
+self-hosted speech container (with its speech database and management token). A
+one-shot `seed` job
 registers the `remote-dev` first-party client, creates or reconciles the single
 configured account, and reconciles the speech capability purposes and
 `remote-dev` session minter before the long-running app is started or
@@ -53,9 +54,10 @@ speech-owned drift, registers the exposed purposes in auth with `remote-dev`
 as a session minter (including `speech_phrases` when the speech service exposes
 it), and verifies the configured interrupt phrase profile exists and is
 enabled. The speech management token is seed-only; the long-running app
-receives only the speech URL and interrupt phrase profile. `up` starts auth and
-speech and waits for health before running the seed; a failed seed leaves any
-previously running stack serving.
+receives only the speech URL and interrupt phrase profile. `up` starts
+PostgreSQL, provisions initial auth signing keys, starts auth and speech, and
+waits for health before running the seed; a failed seed leaves any previously
+running stack serving.
 
 The seed is lifecycle reconciliation, not a security boundary: a shell that can
 read the management tokens in `.env.remote-dev` can call the same API directly.
@@ -123,22 +125,24 @@ immediately. That means the remote shell can read `.env*`, `data/`, and
 deployment config, including this stack's own secrets. This is the accepted
 trust model: the account is equivalent to a trusted local shell, not a
 sandboxed multi-tenant user. `.env.remote-dev` lives at the parent root for
-consistency with the other env files. The auth database defaults to the project-local
-`agent-dev-env/data/auth` path, deconflicted from the primary app's
-`./data`; the script allows project-local paths only under
+consistency with the other env files. The local PostgreSQL cluster defaults to
+the project-local `agent-dev-env/data/postgres` path, and auth signing keys
+default to `agent-dev-env/data/auth-keys`; both are deconflicted from the
+primary app's `./data`. The script allows project-local paths only under
 `agent-dev-env/data/<subdir>` and still accepts a dedicated absolute path
-outside the project (never an ancestor of the project or HOME). The speech
-configuration database defaults to `agent-dev-env/data/speech` and holds
-configuration and schema initialization metadata only — no audio,
-transcripts, or TTS output. The live-root shell
-can read both databases, but that is accepted: the remote-dev container shares
-the internal `backend` network with auth and speech, and `.env.remote-dev`
-already contains both management tokens while the auth data directory contains
+outside the project (never an ancestor of the project or HOME). The shared
+`web-deploy-env/docker/initdb` owner provisions only roles and empty logical
+databases; auth and speech services self-initialize their own schemas,
+settings, and phrase profiles, and no audio, transcripts, or TTS output is
+persisted. The live-root shell can read the databases, but that is accepted:
+the remote-dev container shares the internal `backend` network with PostgreSQL,
+auth, and speech, and `.env.remote-dev` already contains the database
+credentials and both management tokens while the auth key directory contains
 the generated signing keys, so a shell compromise can manage accounts or speech
 configuration through the APIs or forge tokens without reading the DB files.
 The placement is backup/reset hygiene, not a shell-compromise boundary.
-Primary `data/auth` is separate and untouched. The app process shares the
-shell's UID and mount, so the seed-job split keeps secrets out of its process
+Primary app data is separate and untouched. The app process shares the shell's
+UID and mount, so the seed-job split keeps secrets out of its process
 environment, not out of its filesystem.
 
 ### Shared session data, per-container runtime state
@@ -313,10 +317,11 @@ noted.
 | [`remote-dev/`](../) | Go app, image, Compose stack, Caddyfile, env template, component README. |
 | [`scripts/remote-dev.sh`](../../scripts/remote-dev.sh) | Host-only `init`/`up`/`down`/`logs`/`status`/`validate`/`shell` command set. |
 | [`scripts/bootstrap.sh`](../../scripts/bootstrap.sh) | Links `remote-dev.sh` into the parent root; does not create the env file or start the stack. |
-| `remote-dev/docker-compose.yml` | `tunnel`, `caddy`, `auth`, `speech`, `remote-dev`, one-shot `seed`; three networks (`frontend`, `workspace`, internal `backend`). |
+| `remote-dev/docker-compose.yml` | `postgres`, `tunnel`, `caddy`, `auth`, `speech`, `remote-dev`, one-shot `auth-keys` and `seed` profiles; three networks (`frontend`, `workspace`, internal `backend`). |
 | `remote-dev/Caddyfile` | Site, WebSocket proxy, headers, `CF-Connecting-IP` preserved (app asserts `X-Client-IP` to auth), `/auth/*` 404, `/speech/*` proxy with `/speech/api*` and `/speech/healthz` hidden, streaming flush, speech compression exclusion. |
 | `remote-dev/internal/` | `config`, `identity` (auth client, cookies, CSRF, seed and speech contract reconciliation), `terminal` (PTY/tmux), `opencode` (read-only service discovery/events), `web` (routes, WS, assets, speech capability BFF). |
-| [`web-deploy-env/speech-server/`](../../../web-deploy-env/speech-server/) | Sibling submodule: self-hosted speech service; owns `/speech/client/v1/` browser assets, recognition, synthesis, and management contract. |
+| [`web-deploy-env/services/speech-server/`](../../../web-deploy-env/services/speech-server/) | Sibling submodule: self-hosted speech service; owns `/speech/client/v1/` browser assets, recognition, synthesis, and management contract. |
+| [`web-deploy-env/docker/initdb/`](../../../web-deploy-env/docker/initdb/) | Shared single owner of per-service PostgreSQL login roles and empty logical databases; mounted read-only into the local `postgres` service. |
 | `.devcontainer/base/Dockerfile` | Adds `tmux` to the base image. |
 | [`remote-dev/README.md`](../README.md) | Source of truth for usage, security, mobile, voice, speech deployment/env, and troubleshooting. |
 
@@ -331,21 +336,25 @@ named `docker-compose.override.yml` and never placed at the parent root, so
 Compose cannot auto-merge it into the primary stack.
 
 `remote-dev.sh` owns the speech env defaults (`REMOTE_DEV_SPEECH_PORT`,
-`REMOTE_DEV_SPEECH_URL`, `REMOTE_DEV_SPEECH_INTERRUPT_PROFILE`,
-`REMOTE_DEV_SPEECH_DATA_DIR`), creates the speech data directory, and generates
-missing `REMOTE_DEV_AUTH_API_TOKEN` and `REMOTE_DEV_SPEECH_API_TOKEN` in
-`.env.remote-dev` on `init`. The env file is durable; a shell export overrides
-it for one invocation and is never persisted. Missing required values are
-reported by the consuming process: `LoadSeed` requires username, password, and
-both seed tokens, `LoadServe` validates remote-dev inputs, and auth/speech
-report a disabled management API when their token is empty. Compose forwards
-consumer-owned values empty and reserves `:?` for script-owned project/workspace/
-data-directory invariants, so `validate` and teardown need no synthetic
-placeholders. The only script-level value guard is a non-empty
-`REMOTE_DEV_DOMAIN` in `up` for project identity. The speech service is
-attached only to the internal `backend` network with a 2 GB / 2 CPU profile,
-read-only root, and a 90-second health start period for model warm-up; there
-are no host ports.
+`REMOTE_DEV_SPEECH_URL`, `REMOTE_DEV_SPEECH_INTERRUPT_PROFILE`), PostgreSQL
+and auth-key host defaults (`REMOTE_DEV_POSTGRES_DATA_DIR`,
+`REMOTE_DEV_AUTH_KEY_DIR`), creates those directories, and generates missing
+`REMOTE_DEV_AUTH_API_TOKEN`, `REMOTE_DEV_SPEECH_API_TOKEN`, PostgreSQL
+superuser/role passwords in `.env.remote-dev` on `init`. The env file is
+durable; a shell export overrides it for one invocation and is never persisted.
+Missing required values are reported by the consuming process: `LoadSeed`
+requires username, password, and both seed tokens, `LoadServe` validates
+remote-dev inputs, and auth/speech report a disabled management API when their
+token is empty. Compose derives the auth and speech `DATABASE_URL` DSNs from
+the generated role passwords. Compose forwards consumer-owned values empty and
+reserves `:?` for script-owned project/workspace/data-directory invariants, so
+`validate` and teardown need no synthetic placeholders. The only script-level
+value guard is a non-empty `REMOTE_DEV_DOMAIN` in `up` for project identity.
+`up` starts PostgreSQL, runs the one-shot `auth-keys` service to provision and
+finalize signing keys, then starts auth with the key directory mounted
+read-only. The speech service is attached only to the internal `backend`
+network with a 2 GB / 2 CPU profile, read-only root, and a 90-second health
+start period for model warm-up; there are no host ports.
 
 `REMOTE_DEV_TUNNEL_PROTOCOL` selects the cloudflared transport. The default and
 accepted values are owned by `.env.remote-dev.example` and the component
@@ -364,16 +373,18 @@ while every container still reports healthy.
   tests under `go test`.
 - `container.md`: non-root runtime, root only for build copies,
   `cap_drop: ALL`, `no-new-privileges`, no socket, no host ports, healthchecks,
-  logging rotation, documented third-party image exceptions (Caddy, cloudflared).
-  The speech container is on the internal backend network, read-only, 2 GB /
-  2 CPU, and serves the shared client assets from the Go binary.
-- `env.md`: one `REMOTE_DEV_*` env file, mode 600, generated secrets,
-  `:-` Compose defaults, template committed and real file ignored; required
-  values ship empty and consumers own validation, while a shell export is a
-  per-invocation override that is never persisted. It is never passed as a
-  service `env_file`, but the live-root mount still makes it readable by the
-  shell. The speech management token is seed-only; the app receives only the
-  speech URL and interrupt phrase profile.
+  logging rotation, documented third-party image exceptions (Caddy, cloudflared,
+  PostgreSQL). The speech container is on the internal backend network,
+  read-only, 2 GB / 2 CPU, has no durable volume, and serves the shared client
+  assets from the Go binary. PostgreSQL and auth are backend-only with no host
+  ports.
+- `env.md`: one `REMOTE_DEV_*` env file, mode 600, generated service and
+  PostgreSQL secrets, `:-` Compose defaults, template committed and real file
+  ignored; required values ship empty and consumers own validation, while a
+  shell export is a per-invocation override that is never persisted. It is
+  never passed as a service `env_file`, but the live-root mount still makes it
+  readable by the shell. The speech management token is seed-only; the app
+  receives only the speech URL and interrupt phrase profile.
 - `client-ip.md`: Caddy strips client-supplied `X-Client-IP` and
   `X-Forwarded-For` and preserves `CF-Connecting-IP` from the trusted edge. The
   app reads that header only from a private peer, validates it, and asserts
@@ -385,11 +396,12 @@ while every container still reports healthy.
   this record links rather than duplicates; no real domains, tokens,
   passwords, host paths, or logs.
 - `database.md` / `seeding.md` /
-  `migration.md`: the reused auth service owns and self-initializes
-  its SQLite database; the one-shot seed is idempotent, env-driven, and
-  fail-closed; no new schema or migration in the app lifecycle. Auth data is
-  project-local under `agent-dev-env/data`, deconflicted from the primary app's
-  `./data`.
+  `migration.md`: the reused auth and speech services own and self-initialize
+  their PostgreSQL databases; the shared initdb owner provisions only roles and
+  empty logical databases; the one-shot seed is idempotent, env-driven, and
+  fail-closed; no new schema or migration in the app lifecycle. PostgreSQL data
+  and auth keys are project-local under `agent-dev-env/data`, deconflicted from
+  the primary app's `./data`.
 - `agent-artifacts.md`: implementation plan stays in ignored `docs/tmp/`; no
   scratch files are committed.
 - `git-workflow.md`: parent, submodule, and docs changes are separate commit

@@ -103,7 +103,7 @@ git submodule update --init --recursive
 
 ### 1. Configuration
 
-Create/update the `.env` file in your project root if your project needs one. `agent-dev-env` requires no environment variables of its own; secrets such as tunnel tokens are injected by the consuming project through `.env` or the host environment. `web-deploy-env/scripts/bootstrap.sh` creates `.env` and the per-service files from its templates when they are absent; agent bootstrap never overwrites them.
+Create/update the `.env` file in your project root if your project needs one. `agent-dev-env` requires no environment variables of its own; secrets such as tunnel tokens are injected by the consuming project through `.env` or the host environment. `web-deploy-env/scripts/bootstrap.sh` creates `.env` and the per-service files from the shared `web-deploy-env/deploy/compose/.env*.example` templates when they are absent; agent bootstrap never overwrites them.
 
 `agent-dev-env` scripts source the shared lifecycle libraries from `web-deploy-env/scripts/lib/`, so check out `web-deploy-env` as a sibling submodule. The shared contract is documented in `web-deploy-env/docs/lifecycle-scripts.md` (in that sibling repository).
 
@@ -192,8 +192,9 @@ guardrails. Ollama has no authentication: never expose port `11434` publicly.
 `agent-dev-env/remote-dev/` provides an opt-in browser terminal into a
 dedicated development container, reachable through a Cloudflare Tunnel. It is
 independent of VS Code, never started by `setup.sh`/`deploy.sh`, and uses the
-shared auth-server, speech-server, Caddy, and cloudflared components from
-`web-deploy-env`.
+shared auth and speech services under `web-deploy-env/services/`, a local
+PostgreSQL cluster provisioned by the shared `web-deploy-env/docker/initdb`
+owner, and the shared Caddy and cloudflared components from `web-deploy-env`.
 
 From the parent project root on the Docker host:
 
@@ -432,7 +433,7 @@ image builds, bootstraps, deployments, and host checks run on the host.
 | Remote-dev Go toolchain | `remote-dev/go.mod`; `remote-dev/Dockerfile` (`GO_VERSION`, `GO_IMAGE`) | `web-deploy-env` Go toolchain pins (see web-deploy map); remote-dev README references | Run `go test -race ./...`, `go build ./...`, `go vet ./...`, JavaScript tests, and E2E in the devcontainer; image build/rebuild is operator-run. |
 | Remote-dev Go module dependencies | `remote-dev/go.mod`, `remote-dev/go.sum` | — | Audit with `go list -m -u all`/`govulncheck ./...` where available; run the Go checks above. |
 | Remote-dev E2E npm dependencies | `remote-dev/e2e/package.json`, `remote-dev/e2e/package-lock.json` | — | Run `npm ci`, browser install, and `npm test` in `remote-dev/e2e` in the devcontainer. |
-| Agent/remote-dev container images | `.devcontainer/base/Dockerfile`; `remote-dev/Dockerfile` | `remote-dev/docker-compose.yml` mirrors the primary `caddy`/`cloudflare/cloudflared` pins in `web-deploy-env/templates/docker-compose.yml`; inherited Node/Go bases come from `web-deploy-env/Dockerfile.ts-base` and `Dockerfile.dev-base` (see web-deploy map); remote-dev README docs | Host build/rebuild and remote-dev checks follow the toolkit and remote-dev READMEs (operator); never run Docker from the devcontainer. |
+| Agent/remote-dev container images | `.devcontainer/base/Dockerfile`; `remote-dev/Dockerfile` | `remote-dev/docker-compose.yml` mirrors the primary `caddy`/`cloudflare/cloudflared`/`postgres` pins in `web-deploy-env/deploy/compose/docker-compose.yml` and its service fragments; inherited Node/Go bases come from `web-deploy-env/docker/Dockerfile.ts-base` and `web-deploy-env/docker/Dockerfile.dev-base` (see web-deploy map); remote-dev README docs | Host build/rebuild and remote-dev checks follow the toolkit and remote-dev READMEs (operator); never run Docker from the devcontainer. |
 | Agent CI mirrors and actions | `.github/workflows/ci.yml` (Node mirror and `ludeeus/action-shellcheck` pin) | Parent `.nvmrc` owns the consuming project's Node pin; devcontainer owns its tool pins | Run the workflow's local equivalents in the devcontainer; remote CI runs after operator push. |
 | Unpinned system packages (ShellCheck, Chrome, libraries) | `.devcontainer/base/Dockerfile` apt installs and inherited `web-deploy-dev-base` | — | Report as base-image refresh items only; ShellCheck follows the Debian package. Operator rebuilds images with `bootstrap.sh --force`. |
 

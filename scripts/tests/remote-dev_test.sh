@@ -46,7 +46,8 @@ assert_grep '^derive_project_name\(\)' "$script" 'scripts/remote-dev.sh project-
 
 up_block="$(awk '/^cmd_up\(\) \{/{flag=1} flag{print} flag && /^\}$/{exit}' "$script")"
 [[ -n "$up_block" ]] || fail_test 'cmd_up block not found'
-for pattern in 'validate_workspace_name' 'derive_project_name' 'validate_auth_data_dir' 'validate_speech_data_dir' 'ensure_dirs'; do
+for pattern in 'validate_workspace_name' 'derive_project_name' 'validate_postgres_data_dir' \
+    'validate_auth_key_dir' 'ensure_dirs' 'compose --profile auth-keys run --rm --no-deps auth-keys'; do
     grep -Fq -- "$pattern" <<<"$up_block" ||
         fail_test "cmd_up must keep script-owned guard/setup '${pattern}'"
 done
@@ -64,9 +65,9 @@ guarded="$(
 )"
 expected_guarded="$(
     printf '%s\n' \
-        REMOTE_DEV_AUTH_DATA_DIR \
+        REMOTE_DEV_AUTH_KEY_DIR \
+        REMOTE_DEV_POSTGRES_DATA_DIR \
         REMOTE_DEV_PROJECT_NAME \
-        REMOTE_DEV_SPEECH_DATA_DIR \
         REMOTE_DEV_WORKSPACE_DIR | sort
 )"
 [[ "$guarded" == "$expected_guarded" ]] ||
@@ -77,6 +78,20 @@ for var in REMOTE_DEV_DOMAIN REMOTE_DEV_TUNNEL_TOKEN REMOTE_DEV_USERNAME REMOTE_
 done
 assert_no_grep 'validate_required|allow_incomplete_env|unconfigured\.invalid' "$compose" 'remote-dev Compose'
 assert_grep 'LoadSeed' "$compose" 'remote-dev Compose consumer-validation comment'
+for forbidden in 'AUTH_DB_PATH' 'SPEECH_DB_PATH' 'AUTH_DATA_DIR' 'SPEECH_DATA_DIR' \
+    'dockerfile: templates/' 'dockerfile: speech-server/Dockerfile'; do
+    assert_no_grep "$forbidden" "$compose" 'remote-dev Compose PostgreSQL/service layout'
+done
+assert_grep 'dockerfile: docker/Dockerfile\.go-service' "$compose" 'auth service Dockerfile path'
+assert_grep 'SERVICE_DIR=services/auth-server' "$compose" 'auth service directory'
+assert_grep 'dockerfile: services/speech-server/Dockerfile' "$compose" 'speech service Dockerfile path'
+assert_grep '\./web-deploy-env/docker/initdb:/docker-entrypoint-initdb\.d:ro' "$compose" 'shared initdb mount'
+assert_grep 'postgres:17\.6-trixie' "$compose" 'PostgreSQL image pin'
+assert_grep 'DATABASE_URL=postgres://auth_app:' "$compose" 'auth DATABASE_URL'
+assert_grep 'DATABASE_URL=postgres://speech_app:' "$compose" 'speech DATABASE_URL'
+assert_grep ':/app/data/auth/keys:ro' "$compose" 'read-only auth key mount'
+assert_grep 'keys provision --operation-id remote-dev-provision' "$compose" 'auth-keys provision command'
+assert_grep 'keys finalize --operation-id remote-dev-provision' "$compose" 'auth-keys finalize command'
 
 # Behavioral fixture: init with empty required values, then verify empty-domain
 # up fails at identity derivation and validate works with a Docker stub.
@@ -93,7 +108,12 @@ clean_env=(env
     -u REMOTE_DEV_DOMAIN -u REMOTE_DEV_TUNNEL_TOKEN -u REMOTE_DEV_USERNAME
     -u REMOTE_DEV_PASSWORD -u REMOTE_DEV_PROJECT_NAME
     -u REMOTE_DEV_AUTH_API_TOKEN -u REMOTE_DEV_SPEECH_API_TOKEN
-    -u REMOTE_DEV_AUTH_DATA_DIR -u REMOTE_DEV_SPEECH_DATA_DIR
+    -u REMOTE_DEV_POSTGRES_USER -u REMOTE_DEV_POSTGRES_PASSWORD
+    -u REMOTE_DEV_POSTGRES_MEM_LIMIT -u REMOTE_DEV_POSTGRES_CPUS
+    -u REMOTE_DEV_POSTGRES_DATA_DIR -u REMOTE_DEV_AUTH_KEY_DIR
+    -u REMOTE_DEV_AUTH_DB_PASSWORD -u REMOTE_DEV_MEDIA_DB_PASSWORD
+    -u REMOTE_DEV_MESSAGE_DB_PASSWORD -u REMOTE_DEV_SPEECH_DB_PASSWORD
+    -u REMOTE_DEV_APP_DB_PASSWORD
     -u REMOTE_DEV_AUTH_PORT -u REMOTE_DEV_AUTH_CLIENT_ID
     -u REMOTE_DEV_SPEECH_PORT -u REMOTE_DEV_SPEECH_URL
     -u REMOTE_DEV_SPEECH_INTERRUPT_PROFILE -u REMOTE_DEV_APP_PORT
@@ -112,12 +132,25 @@ for key in REMOTE_DEV_DOMAIN REMOTE_DEV_TUNNEL_TOKEN REMOTE_DEV_USERNAME REMOTE_
     grep -Fxq "${key}=" "$env_file" ||
         fail_test "init must leave ${key} empty in .env.remote-dev"
 done
-for key in REMOTE_DEV_AUTH_API_TOKEN REMOTE_DEV_SPEECH_API_TOKEN; do
+for key in REMOTE_DEV_AUTH_API_TOKEN REMOTE_DEV_SPEECH_API_TOKEN \
+    REMOTE_DEV_POSTGRES_PASSWORD REMOTE_DEV_AUTH_DB_PASSWORD \
+    REMOTE_DEV_MEDIA_DB_PASSWORD REMOTE_DEV_MESSAGE_DB_PASSWORD \
+    REMOTE_DEV_SPEECH_DB_PASSWORD REMOTE_DEV_APP_DB_PASSWORD; do
     grep -Eq "^${key}=[0-9a-f]{64}$" "$env_file" ||
         fail_test "init must generate ${key} in .env.remote-dev"
 done
+for dir in "${fixture}/agent-dev-env/data/postgres" "${fixture}/agent-dev-env/data/auth-keys"; do
+    [[ -d "$dir" ]] || fail_test "init must create ${dir}"
+    [[ "$(stat -c '%a' "$dir")" == 700 ]] || fail_test "${dir} must be mode 700"
+done
 grep -Fxq '.env.remote-dev' "${fixture}/.gitignore" ||
     fail_test 'init must ignore .env.remote-dev'
+if "${clean_env[@]}" REMOTE_DEV_POSTGRES_DATA_DIR=./data/postgres \
+    "${fixture}/remote-dev.sh" init >"${tmp}/guard.log" 2>&1; then
+    fail_test 'init must refuse a project-local PostgreSQL data path outside agent-dev-env/data'
+fi
+grep -Fq 'must be under' "${tmp}/guard.log" ||
+    fail_test 'project-local data path guard must explain the allowed root'
 
 if "${clean_env[@]}" "${fixture}/remote-dev.sh" up >"${tmp}/up.log" 2>&1; then
     fail_test 'up must fail when REMOTE_DEV_DOMAIN is empty'
@@ -144,6 +177,9 @@ if [[ "${1:-}" == "compose" ]]; then
         printf 'REMOTE_DEV_PASSWORD=%s\n' "${REMOTE_DEV_PASSWORD-}"
         printf 'REMOTE_DEV_AUTH_API_TOKEN=%s\n' "${REMOTE_DEV_AUTH_API_TOKEN-}"
         printf 'REMOTE_DEV_SPEECH_API_TOKEN=%s\n' "${REMOTE_DEV_SPEECH_API_TOKEN-}"
+        printf 'REMOTE_DEV_POSTGRES_PASSWORD=%s\n' "${REMOTE_DEV_POSTGRES_PASSWORD-}"
+        printf 'REMOTE_DEV_AUTH_DB_PASSWORD=%s\n' "${REMOTE_DEV_AUTH_DB_PASSWORD-}"
+        printf 'REMOTE_DEV_SPEECH_DB_PASSWORD=%s\n' "${REMOTE_DEV_SPEECH_DB_PASSWORD-}"
     } >"${DOCKER_CAPTURE_ENV:?}"
     exit 0
 fi
@@ -167,6 +203,9 @@ done
 file_token="$(sed -nE 's/^REMOTE_DEV_AUTH_API_TOKEN=([0-9a-f]{64})$/\1/p' "$env_file")"
 grep -Fxq "REMOTE_DEV_AUTH_API_TOKEN=${file_token}" "$capture_env" ||
     fail_test 'validate must use the generated auth token from the env file'
+file_db_password="$(sed -nE 's/^REMOTE_DEV_AUTH_DB_PASSWORD=([0-9a-f]{64})$/\1/p' "$env_file")"
+grep -Fxq "REMOTE_DEV_AUTH_DB_PASSWORD=${file_db_password}" "$capture_env" ||
+    fail_test 'validate must use the generated PostgreSQL password from the env file'
 
 "${clean_env[@]}" PATH="${tmp}/bin:${PATH}" \
     REMOTE_DEV_AUTH_API_TOKEN=override-token-for-test \

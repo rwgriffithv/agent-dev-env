@@ -221,9 +221,9 @@ a single `needsBoundarySpace` test, not a joiner.
 | OpenCode prompt validation/speech/routing, skill normalization, pane gate | `internal/web/static/opencode-voice-logic.js` |
 | OpenCode SSE relay, prompt/message state, dismissal, skill fetch/retry | `internal/web/static/opencode-voice.js` |
 | Composition and module validation | `internal/web/static/voice.js` |
-| Shared Opus capture/playback and capability transport | `web-deploy-env/speech-server/clientassets/speech-client.js` |
+| Shared Opus capture/playback and capability transport | `web-deploy-env/services/speech-server/clientassets/speech-client.js` |
 | Terminal/PTY/Buffer effects and terminal facade | `internal/web/static/app.js` |
-| Node coverage | `internal/web/testdata/client-logic.test.js`, `internal/web/testdata/voice-text.test.js`, `internal/web/testdata/voice.test.js`, `internal/web/testdata/opencode-voice.test.js`, `web-deploy-env/speech-server/clientassets/speech-client.test.js` |
+| Node coverage | `internal/web/testdata/client-logic.test.js`, `internal/web/testdata/voice-text.test.js`, `internal/web/testdata/voice.test.js`, `internal/web/testdata/opencode-voice.test.js`, `web-deploy-env/services/speech-server/clientassets/speech-client.test.js` |
 
 `node --test internal/web/testdata/client-logic.test.js` covers routing,
 spacing, boundary, cap composition, clear commands, the `^A ^K` buffer macro,
@@ -238,7 +238,7 @@ composition path through an OpenCode form dismissal. `opencode-voice.test.js`
 covers skill catalog/normalization, prompt speech rendering/bounds and routing,
 SSE frame validation and lifecycle, prompt/message state clearing, pane gate
 and reset, skill refresh/retry, form hold/timeout/race behavior, permission
-holds, and Buffer/off-pane bypass. `web-deploy-env/speech-server/clientassets/speech-client.test.js`
+holds, and Buffer/off-pane bypass. `web-deploy-env/services/speech-server/clientassets/speech-client.test.js`
 covers the Opus-only controller, capability validation, synthesis framing,
 phrase-interrupt without text filtering, and start/stop lifecycle. Live AEC,
 WebCodecs audio, the TUI composer, and browser behavior remain host-verified;
