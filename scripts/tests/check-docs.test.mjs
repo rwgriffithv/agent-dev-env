@@ -204,7 +204,12 @@ test('git discovery includes untracked Markdown, excludes ignored files, and ski
   writeFile(ws.root, 'docs/untracked.md', '# U\n\n[ok](untracked.md)\n');
   expectPass(ws);
   writeFile(ws.root, 'docs/tmp/bad.md', '# Bad\n\n[bad](missing.md)\n');
-  writeFile(ws.webdeploy, 'README.md', '# Web Deploy\n\n[bad](missing.md)\n');
+  const restoreWeb = mutateFile(
+    path.join(ws.webdeploy, 'README.md'),
+    '# Web Deploy\n\n[bad](missing.md)\n',
+  );
+  expectFail(ws, /web-deploy-env\/README\.md:3: missing local target: missing\.md/);
+  restoreWeb();
   fs.symlinkSync(path.join(ws.root, 'does-not-exist.md'), path.join(ws.root, 'docs/alias.md'));
   fs.symlinkSync(ws.webdeploy, path.join(ws.root, 'docs/linkdir'));
   git(ws.root, ['add', 'agent-dev-env']);
@@ -543,6 +548,43 @@ test('canonical config validation is explicit and ignores opencode-stripped.json
   });
   expectFail(ws, /non-empty/);
   restoreEmpty();
+  expectPass(ws);
+});
+
+test('parent project rule index matches rules/*.md', async (t) => {
+  const ws = createWorkspace(t);
+  addTracked(ws.root, 'rules/alpha.md', '# Alpha\n');
+  addTracked(ws.root, 'rules/beta.md', '# Beta\n');
+  const agents = addTracked(ws.root, 'AGENTS.md', [
+    '# Project Agent Instructions',
+    '',
+    '## Project Rules',
+    '',
+    '| Rule | Purpose |',
+    '| --- | --- |',
+    '| [alpha.md](rules/alpha.md) | Alpha |',
+    '| [beta.md](rules/beta.md) | Beta |',
+    '',
+  ].join('\n'));
+  expectPass(ws);
+
+  let restore = mutateFile(agents, (text) => text.replace('| [beta.md](rules/beta.md) | Beta |\n', ''));
+  expectFail(ws, /project rules index is missing 'rules\/beta\.md'/);
+  restore();
+
+  restore = mutateFile(agents, (text) => `${text}| [gamma.md](rules/gamma.md) | Extra |\n`);
+  expectFail(ws, /project rules index lists unknown rule 'rules\/gamma\.md'/);
+  restore();
+
+  restore = mutateFile(agents, (text) =>
+    text.replace('| [beta.md](rules/beta.md) | Beta |',
+      '| [beta.md](rules/beta.md) | Beta |\n| [alpha.md](rules/alpha.md) | Again |'));
+  expectFail(ws, /project rules index lists 'rules\/alpha\.md' more than once/);
+  restore();
+
+  restore = mutateFile(agents, (text) => text.replace('## Project Rules', '## Rules'));
+  expectFail(ws, /missing the '## Project Rules' rule index section/);
+  restore();
   expectPass(ws);
 });
 

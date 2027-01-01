@@ -96,9 +96,10 @@ Do not skip directly to raw tool usage when Skills exist.
 
 ---
 
-# 3. SQLite Safety Rules
+# 3. Database and SQL Safety Rules
 
-When inspecting SQLite databases (for example with the `sqlite3` CLI):
+When inspecting SQLite or PostgreSQL databases (for example with the `sqlite3`
+CLI or `psql`):
 
 ## 3.1 Schema Awareness
 
@@ -115,15 +116,16 @@ Before executing:
 
 - `UPDATE`
 - `DELETE`
+- `TRUNCATE`
 - `DROP`
 
 You must:
 
-1. run a `SELECT` to confirm target rows
-2. verify impact
+1. run a `SELECT` to confirm target rows or objects
+2. verify impact and scope on the intended database and schema
 3. only then execute mutation
 
-Never assume state.
+Never assume state. Prefer read-only queries and bound exploratory output.
 
 ---
 

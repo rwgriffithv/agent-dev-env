@@ -9,7 +9,7 @@ env:
   GOWORK: "off"
   # Synchronized sibling commit. Update only with a recorded local web-deploy-env
   # commit; never float on a branch.
-  WEB_DEPLOY_ENV_REF: 6df6233d1d4021cd981317bf8be87dff3d84e21c
+  WEB_DEPLOY_ENV_REF: 6d8760956edaa4343fcb6fb4fa9c5744a1a4da57
 
 jobs:
   remote-dev:

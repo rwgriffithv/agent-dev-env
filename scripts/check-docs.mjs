@@ -4,6 +4,8 @@
 // - agent-dev-env/rules/rules.md (announcement policy, instruction-injection policy, rule index)
 // - agent-dev-env/rules/agent-artifacts.md (working-document section)
 // - agent-dev-env/.devcontainer/base/opencode.json (canonical instruction list)
+// - parent AGENTS.md (project rule index when parent rules/ exists)
+// It also validates local links in tracked web-deploy-env Markdown.
 // The checker derives owner-dependent values from those files; it is not a second owner.
 
 import fs from 'node:fs';
@@ -678,28 +680,51 @@ function discoverFiles(root, toolkitDir, parentDir) {
   addRepo(toolkitDir, 'toolkit', { includeOthers: true, isParent: false });
   if (parentDir) addRepo(parentDir, 'parent', { includeOthers: true, isParent: true });
 
-  // web-deploy-env is a link-target repository; include its tracked Markdown in
-  // basename resolution without validating its contents as source files.
+  // web-deploy-env is a link-target repository; validate its local Markdown
+  // links and include it in basename resolution without applying toolkit source
+  // rules or section-reference checks to its docs.
   const webDeployDir = path.join(root, 'web-deploy-env');
-  const webTracked = gitOutput(['-C', webDeployDir, 'ls-files', '-z', '--cached', '--', '*.md'], webDeployDir);
-  if (typeof webTracked === 'string') {
-    for (const rel of webTracked.split('\0').filter(Boolean)) {
-      const base = path.basename(rel);
-      if (!basenameIndex.has(base)) basenameIndex.set(base, []);
-      basenameIndex.get(base).push(path.resolve(webDeployDir, rel));
+  const webList = gitOutput(
+    ['-C', webDeployDir, 'ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', '*.md'],
+    webDeployDir,
+  );
+  const webEntries = typeof webList === 'string'
+    ? webList.split('\0').filter(Boolean).map((rel) => ({
+      rel,
+      full: path.resolve(webDeployDir, rel),
+    }))
+    : walkMarkdown(webDeployDir).map((full) => ({
+      rel: toPosix(path.relative(webDeployDir, full)),
+      full,
+    }));
+  for (const entry of webEntries) {
+    const lst = lstatOrNull(entry.full);
+    if (!lst || lst.isSymbolicLink() || !lst.isFile()) continue;
+    let real;
+    try {
+      real = fs.realpathSync(entry.full);
+    } catch {
+      continue;
     }
-  } else {
-    for (const full of walkMarkdown(webDeployDir)) {
-      const base = path.basename(full);
-      if (!basenameIndex.has(base)) basenameIndex.set(base, []);
-      basenameIndex.get(base).push(full);
-    }
+    const base = path.basename(entry.rel);
+    if (!basenameIndex.has(base)) basenameIndex.set(base, []);
+    basenameIndex.get(base).push(entry.full);
+    if (realSeen.has(real)) continue;
+    realSeen.add(real);
+    files.push({
+      kind: 'webdeploy',
+      repo: webDeployDir,
+      rel: entry.rel,
+      full: entry.full,
+      real,
+      display: toPosix(path.relative(root, entry.full)),
+    });
   }
 
   return { files, basenameIndex };
 }
 
-function createChecker(root, toolkitDir, contracts, files, basenameIndex) {
+function createChecker(root, toolkitDir, contracts, files, basenameIndex, parentDir) {
   const diagnostics = [];
   const rootReal = fs.realpathSync(root);
   const headingCache = new Map();
@@ -1144,6 +1169,78 @@ function createChecker(root, toolkitDir, contracts, files, basenameIndex) {
     }
   }
 
+  function checkParentRuleIndex() {
+    if (!parentDir) return;
+    const rulesDir = path.join(parentDir, 'rules');
+    if (!statOrNull(rulesDir) || !statOrNull(rulesDir).isDirectory()) return;
+    const agentsPath = path.join(parentDir, 'AGENTS.md');
+    const display = relativeDisplay(agentsPath);
+    if (!statOrNull(agentsPath) || !statOrNull(agentsPath).isFile()) {
+      addDiagnostic({ display }, 1, 'parent AGENTS.md is required to index project rules');
+      return;
+    }
+    let actual = [];
+    try {
+      actual = fs.readdirSync(rulesDir)
+        .filter((name) => name.endsWith('.md'))
+        .sort();
+    } catch {
+      addDiagnostic({ display }, 1, 'cannot read parent rules directory');
+      return;
+    }
+    const info = analyzeLines(readText(agentsPath));
+    const section = extractSection(
+      info.lines,
+      info.infos,
+      (heading, level) => level === 2 && /^Project Rules$/i.test(heading.trim()),
+    );
+    if (!section) {
+      addDiagnostic(
+        { display },
+        1,
+        "AGENTS.md is missing the '## Project Rules' rule index section",
+      );
+      return;
+    }
+    const entries = [];
+    for (let i = section.startLine; i < section.endLine; i += 1) {
+      if (info.infos[i].inFence) continue;
+      const parsed = parseInlineLinks(info.lines[i]);
+      for (const link of parsed.links) {
+        const target = link.dest.replace(/[#?].*$/, '').replace(/^\.\//, '');
+        const match = target.match(/^rules\/([A-Za-z0-9._-]+\.md)$/);
+        if (match) entries.push({ name: match[1], line: i + 1 });
+      }
+    }
+    const counts = new Map();
+    for (const entry of entries) {
+      counts.set(entry.name, (counts.get(entry.name) || 0) + 1);
+      if (!actual.includes(entry.name)) {
+        addDiagnostic(
+          { display },
+          entry.line,
+          `project rules index lists unknown rule 'rules/${entry.name}'`,
+        );
+      }
+    }
+    for (const name of actual) {
+      const count = counts.get(name) || 0;
+      if (count === 0) {
+        addDiagnostic(
+          { display },
+          section.startLineNumber,
+          `project rules index is missing 'rules/${name}'`,
+        );
+      } else if (count > 1) {
+        addDiagnostic(
+          { display },
+          section.startLineNumber,
+          `project rules index lists 'rules/${name}' more than once`,
+        );
+      }
+    }
+  }
+
   function checkSkill(file, dirName, text) {
     const fm = parseFrontmatter(text);
     if (!fm.ok) {
@@ -1418,7 +1515,7 @@ function createChecker(root, toolkitDir, contracts, files, basenameIndex) {
         }
         linesData[i] = { tokens, links: parsed.links, codeRanges };
       }
-      checkSections(file, info, linesData);
+      if (file.kind !== 'webdeploy') checkSections(file, info, linesData);
       checked += 1;
     }
 
@@ -1459,6 +1556,7 @@ function createChecker(root, toolkitDir, contracts, files, basenameIndex) {
       full: contracts.rulesPath,
       display: rulesOwnerDisplay,
     });
+    checkParentRuleIndex();
 
     // Skills.
     const skillsDir = path.join(toolkitDir, 'skills');
@@ -1554,7 +1652,7 @@ export function checkWorkspace(rootArg = '.') {
   }
   const contracts = deriveContracts(root, toolkitDir);
   const { files, basenameIndex } = discoverFiles(root, toolkitDir, parentDir);
-  const result = createChecker(root, toolkitDir, contracts, files, basenameIndex);
+  const result = createChecker(root, toolkitDir, contracts, files, basenameIndex, parentDir);
   return { ...result, contracts, files };
 }
 

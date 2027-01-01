@@ -105,8 +105,9 @@ the document that owns it.
 Each toolkit README states:
 
 - the canonical lifecycle order and which script owns each stage;
-- what bootstrap copies versus symlinks (declarative artifacts are copied;
-  executable lifecycle scripts and shared skills are always symlinked);
+- which artifacts bootstrap symlinks or copies, including the default mode and
+  `--copy` behavior (executable lifecycle scripts and shared skills are always
+  symlinked);
 - the facade's command list, if the toolkit provides one;
 - env-file ownership and that the `.env*.example` files are the authoritative
   variable lists.
@@ -123,9 +124,10 @@ Documentation is verified like code:
 - Never document a workflow you have not executed or otherwise verified.
 - Resolve every link, anchor, and cross-reference. Run the shared checker from the
   workspace root: `node agent-dev-env/scripts/check-docs.mjs --root .`. It checks
-  local links, anchors, section references, shared-rule format, skill templates,
-  and the canonical OpenCode instruction contract; CI and the lifecycle skills
-  run it when documentation, rules, or skills change.
+  local links (including tracked `web-deploy-env` Markdown), anchors, section
+  references, shared-rule format, project rule indexes, skill templates, and the
+  canonical OpenCode instruction contract; CI and the lifecycle skills run it
+  when documentation, rules, or skills change.
 - Review documentation against the implementation in the same change that alters behavior.
 - If a claim cannot be verified, mark it as unverified or remove it. Do not present guesses as
   facts.

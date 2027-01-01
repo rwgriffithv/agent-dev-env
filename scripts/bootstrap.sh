@@ -188,10 +188,13 @@ if [[ -f "$REMOTE_DEV_SCRIPT" ]]; then
     remote_dev_target="$PROJECT_DIR/remote-dev.sh"
     if [[ -L "$remote_dev_target" || ! -e "$remote_dev_target" ]]; then
         ln -sfn "${SUBMODULE_REL}/scripts/remote-dev.sh" "$remote_dev_target"
-        chmod +x "$REMOTE_DEV_SCRIPT"
         success "Linked remote-dev.sh (optional remote shell)."
+    elif [[ "$FORCE_OVERWRITE" == "true" ]]; then
+        rm -rf "$remote_dev_target"
+        ln -sfn "${SUBMODULE_REL}/scripts/remote-dev.sh" "$remote_dev_target"
+        success "Replaced project-owned remote-dev.sh with symlink."
     else
-        warn "Skipping remote-dev.sh (project-owned file exists)."
+        warn "Skipping remote-dev.sh (project-owned file exists, use --force to replace it with a symlink)."
     fi
 fi
 

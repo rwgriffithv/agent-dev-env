@@ -25,7 +25,10 @@ This ensures:
 * prevention of undefined variables
 * safer pipeline execution
 
-Scripts must never silently ignore failures.
+Scripts must never silently ignore failures. This requirement applies to entry
+scripts (stage scripts, operational tools, orchestrators, and facades). Sourced
+libraries under `scripts/lib/` are function-only and never change caller shell
+options; see §13.
 
 **Safety guards must match the actual privilege and trust boundary.** A script runs as the invoking
 user; a `.env` owned by that user is configuration, not an attacker. Validate the few shapes a typo
@@ -273,8 +276,10 @@ set +a
 This pattern is the approved way to source `.env`:
 
 * Sourcing executes the file, so only source **operator-provided, gitignored** files (mode `600`,
-  see `env.md`) — never committed project files. Guard the source with an existence test
-  and scope exports with `set -a`/`set +a`; absence must be a no-op in every environment.
+  see `env.md`) as configuration — never committed project configuration or templates. Trusted
+  repository libraries are loaded by path with a static `source=` directive under §13. Guard the
+  operator source with an existence test and scope exports with `set -a`/`set +a`; absence must be
+  a no-op in every environment.
 * The `# shellcheck disable=SC1091` directive goes **directly above the guarded source line**, bare
   (code only — trailing prose breaks directive parsing), with a one-line pointer justification above
   it (`# Guarded source; following scripting standards.` — no section numbers, so rule
@@ -371,9 +376,10 @@ project, the cross-toolkit libraries are under `web-deploy-env/scripts/lib/`).
 checked out. `agent-dev-env/scripts/lib/paths.sh` is the single resolver for
 that dependency.
 
-* Libraries define functions only. No top-level execution, no `set -e`
-  changes, and no side effects at source time; the caller keeps
-  `set -euo pipefail`.
+* Libraries define functions only. No top-level execution, variable or constant
+  assignments, source-time command substitutions, `set -e` changes, or side
+  effects at source time; the caller keeps `set -euo pipefail`. Compute helper
+  paths inside the function that uses them.
 * A library that logs requires the shared logger; document its dependencies in
   the file header. Keep pure parsers/loaders free of logging and write layers
   separate from read layers: `env.sh` is the read-only parser/loader, while
@@ -477,10 +483,13 @@ active keys from the parent's matching example to `.env.app` and `.env.seed`:
 # 16. Copy vs Symlink
 
 `--copy` applies only to declarative artifacts that bootstrap syncs to the
-project root: Dockerfiles, Compose files, reverse-proxy configuration,
-`.dockerignore`, and devcontainer templates. Executable lifecycle scripts and
-shared skills are always symlinked. Env files are created from examples, not
-treated as copyable lifecycle artifacts.
+project root: Compose files, reverse-proxy configuration, `.dockerignore`,
+devcontainer templates, and a default Dockerfile only when the project has not
+selected or created one. Those artifacts are symlinked by default and copied
+with `--copy`. `--force` may replace synced templates, but a project-owned
+Dockerfile selection and app-owned route policy are never overwritten.
+Executable lifecycle scripts and shared skills are always symlinked. Env files
+are created from examples, not treated as copyable lifecycle artifacts.
 
 Copying a script forks security-sensitive logic and silently stops receiving
 fixes. Keep one implementation in the toolkit and invoke it through the link or
