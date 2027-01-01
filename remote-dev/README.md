@@ -170,7 +170,7 @@ Speech-specific values:
 |---|---|
 | `REMOTE_DEV_SPEECH_PORT` | Speech service port on the backend network; no host port. |
 | `REMOTE_DEV_SPEECH_URL` | Base URL the app uses to know speech is configured and the seed uses for the management contract. |
-| `REMOTE_DEV_SPEECH_INTERRUPT_PROFILE` | Interrupt phrase profile the BFF mints for `speech_interrupt`; it must exist and be enabled. |
+| `REMOTE_DEV_SPEECH_INTERRUPT_PROFILE` | Interrupt phrase profile the BFF mints for `speech_interrupt`; the remote-dev speech service seeds it (`stop`, `cancel`) on first boot and the seed verifies it exists and is enabled. Primary deployments seed the same default `interrupt` profile through their own app seed. See [Speech server configuration and data](../../web-deploy-env/docs/speech-server.md) for speech configuration and seeding. |
 
 PostgreSQL and auth-key storage:
 

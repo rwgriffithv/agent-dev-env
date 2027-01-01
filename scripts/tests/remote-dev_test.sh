@@ -128,6 +128,10 @@ done
 assert_grep 'dockerfile: docker/Dockerfile\.go-service' "$compose" 'auth service Dockerfile path'
 assert_grep 'SERVICE_DIR=services/auth-server' "$compose" 'auth service directory'
 assert_grep 'dockerfile: services/speech-server/Dockerfile' "$compose" 'speech service Dockerfile path'
+grep -Fq -- "- SPEECH_INTERRUPT_SEED_PROFILE_ID=\${REMOTE_DEV_SPEECH_INTERRUPT_PROFILE:-interrupt}" "$compose" ||
+    fail_test 'remote-dev speech must explicitly seed its default interrupt profile id'
+grep -Fq -- '- SPEECH_INTERRUPT_SEED_PHRASES=stop,cancel' "$compose" ||
+    fail_test 'remote-dev speech must explicitly seed its default stop/cancel phrases'
 assert_grep '\./web-deploy-env/docker/initdb:/docker-entrypoint-initdb\.d:ro' "$compose" 'shared initdb mount'
 assert_grep 'postgres:17\.6-trixie' "$compose" 'PostgreSQL image pin'
 assert_grep 'cloudflare/cloudflared:2026\.12\.2' "$compose" 'cloudflared image pin'

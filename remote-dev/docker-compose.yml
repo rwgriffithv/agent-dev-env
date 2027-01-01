@@ -273,6 +273,12 @@ services:
       - SPEECH_API_TOKEN=${REMOTE_DEV_SPEECH_API_TOKEN:-}
       - DATABASE_URL=postgres://speech_app:${REMOTE_DEV_SPEECH_DB_PASSWORD:-}@postgres:5432/speech?sslmode=disable
       - LOG_LEVEL=${REMOTE_DEV_LOG_LEVEL:-info}
+      # Remote-dev seeds its own default interrupt profile (stop,cancel) for its
+      # own stack on first boot. Primary deployments ship no default profile;
+      # profiles there are managed through the admin speech page.
+      - SPEECH_INTERRUPT_SEED_PROFILE_ID=${REMOTE_DEV_SPEECH_INTERRUPT_PROFILE:-interrupt}
+      - SPEECH_INTERRUPT_SEED_PROFILE_LABEL=Interrupt
+      - SPEECH_INTERRUPT_SEED_PHRASES=stop,cancel
     networks:
       - backend
     depends_on:
