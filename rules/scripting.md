@@ -439,6 +439,11 @@ copy-on-create.
 * Toolkit bootstrap: copy the matching `<file>.example` only when the real file
   is absent. Never overwrite, modify, merge, migrate, or repair an existing
   real file.
+* For co-owned `.env.app` and `.env.seed` creation, copy the toolkit template
+  and parent example guidance verbatim in order: `.env.app` uses the toolkit
+  template followed by the parent `.env.example` when present; `.env.seed`
+  uses the parent `.env.seed.example` when present and otherwise falls back to
+  the toolkit template.
 * An active (uncommented) assignment in an example is required and ships
   empty. Never put a plausible placeholder in a required assignment: it can
   pass a non-empty check and reach a service as if it were real configuration.
@@ -446,8 +451,9 @@ copy-on-create.
   rewrite, blank, or filter active values. Full-line comments and commented
   examples are preserved. Optional and generated values stay commented.
 * The write helpers are `random_hex`, `persist_env_value`, `ensure_env_secret`,
-  `init_env_file_from_example`, and `append_missing_env_keys` in `env-init.sh`;
-  `env.sh` stays the read-only parser/loader.
+  `init_env_file_from_example`, `init_env_file_from_examples`, and
+  `append_missing_env_keys` in `env-init.sh`; `env.sh` stays the read-only
+  parser/loader.
 * Generate a missing secret only when the key is absent or empty. Fill an
   active empty assignment, otherwise the first commented `# KEY=` assignment,
   otherwise append.
@@ -461,8 +467,10 @@ copy-on-create.
 
 ## 15.1 Parent Additive Initialization
 
-The parent-owned step described in `env.md` §4.2 may add missing
-active keys from the parent's matching example to `.env.app` and `.env.seed`:
+Fresh `.env.app` and `.env.seed` files already include the parent example
+guidance through toolkit creation. The parent-owned step described in `env.md`
+§4.2 may add newly introduced missing active keys from the parent's matching
+example to existing `.env.app` and `.env.seed` files:
 
 * read keys with the shared `env.sh` parser (`parse_env_line`), so `export`,
   leading whitespace, comments, and empty values agree with every other

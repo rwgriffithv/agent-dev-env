@@ -30,16 +30,37 @@ documentation:
 # 2. Scope and Ownership
 
 - Documentation stays within the scope of the repository that owns it.
-- Submodule documentation is the source of truth for that submodule: its implementation,
-  configuration, interfaces, and general usage.
-- Parent repositories reference submodule documentation. They do not duplicate it, summarize it
+- Dependency documentation is the source of truth for the dependency: its implementation,
+  configuration, interfaces, recommended/required patterns, and general usage. This includes
+  shared toolkits and submodules.
+- Consuming repositories reference dependency documentation. They do not duplicate it, summarize it
   away, or override it.
-- If a parent document conflicts with submodule documentation, the submodule documentation wins for
-  facts about the submodule.
-- Parent documentation covers parent-specific integration, decisions, and usage only.
+- If a consuming repository's document conflicts with dependency documentation, the dependency
+  documentation wins for facts and patterns owned by the dependency.
+- Consuming repositories document only their local integration, decisions, examples, and usage.
 - Follow the repository's existing structure and naming; do not introduce alternative canonical
   paths.
 - Do not mix host, container, and service contexts without labeling each step.
+
+## 2.1 Documentation Flows Up From Dependencies
+
+Documentation authority flows logically upward through the dependency graph: a dependency defines
+the general contract and pattern, and each consumer references it and documents only its own
+application of it.
+
+- Put a recommended or required pattern in the dependency that owns it, once, as a generic
+  contract. Consumers that follow the pattern link to that owner instead of restating the policy
+  or maintaining parallel instructions.
+- A dependency repository must remain agnostic about its consumers: do not name, enumerate, or
+  describe specific downstream or parent projects, per-consumer configurations, or consumer-owned
+  UI, state, or routes in dependency documentation.
+- Document consumer-specific integration, values, and examples in the consuming repository. If a
+  dependency pattern needs a local explanation, state only the local application or consequence and
+  link to the owning pattern.
+- When consolidating repeated guidance, move the shared pattern down to its owning dependency and
+  leave references in each consumer; do not maintain one copy in the dependency that lists every
+  consumer variant.
+- Ownership and reference discipline are governed by `source-of-truth.md`.
 
 ---
 

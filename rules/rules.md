@@ -136,7 +136,7 @@ The shared rules directory contains:
 | `container.md` | Container images and Compose: users, layers, privileges, filesystem, network exposure, Dockerfile vs. Compose responsibilities, Compose interpolation guards, healthchecks, dev-only agent state |
 | `css.md` | Frontend visual standards: visual hierarchy and shared primitives, form/control layout and states, stylesheet ownership and slot hooks, naming, specificity, tokens, responsive layout/media, rendered verification |
 | `database.md` | Schema design, naming, current-shape changes, queries, scoped SQLite standards, PostgreSQL requirements, transactions/locks/timeouts, live-settings notifications, initialization, online backups/restores |
-| `documentation.md` | Documentation scope and accuracy: documentation ownership, submodule ownership, consistency with implementation, Quick Start first, toolkit README contract, project rule index, link and verification checks |
+| `documentation.md` | Documentation scope and accuracy: documentation ownership, dependency-authoritative documentation flow, submodule ownership, consistency with implementation, Quick Start first, toolkit README contract, project rule index, link and verification checks |
 | `env.md` | Environment files: ownership split, naming, required/optional/generated/first-boot values, empty-is-unset, shell overrides, secrets, initialization |
 | `git-workflow.md` | Branch, atomic incremental local commit series, unpushed-history squash safety, operator push gate, ignore-pattern, and review conventions |
 | `go.md` | Go backend services: stdlib-first, explicit error wrapping, context propagation, dependency injection, package design, concurrency and shutdown, table-driven tests |

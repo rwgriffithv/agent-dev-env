@@ -37,21 +37,22 @@ missing value that fails loudly over a placeholder that silently works.
 | File | Created/seeded by | Template | Generated on creation | Written later |
 |---|---|---|---|---|
 | `.env` | `web-deploy-env/scripts/bootstrap.sh` | `web-deploy-env/deploy/compose/.env.example` | `MEDIA_API_TOKEN`, `AUTH_API_TOKEN`, `SPEECH_API_TOKEN`, `MESSAGE_API_TOKEN`, `MESSAGE_CONTENT_KEY` (app-only; never shared), PostgreSQL superuser/role passwords and DSNs | `DEPLOYMENT_NAME` by `deploy.sh` |
-| `.env.app` | `web-deploy-env/scripts/bootstrap.sh` | `web-deploy-env/deploy/compose/.env.app.example` | — | Parent app keys appended by the operator or the parent app bootstrap |
-| `.env.seed` | `web-deploy-env/scripts/bootstrap.sh` | `web-deploy-env/deploy/compose/.env.seed.example` | — | Parent seed-only keys appended by the operator or the parent app bootstrap |
+| `.env.app` | `web-deploy-env/scripts/bootstrap.sh` | `web-deploy-env/deploy/compose/.env.app.example` plus the parent `.env.example` appended on creation | — | Missing active parent keys appended by the operator or the parent app bootstrap |
+| `.env.seed` | `web-deploy-env/scripts/bootstrap.sh` | Parent `.env.seed.example` (toolkit `web-deploy-env/deploy/compose/.env.seed.example` fallback) | — | Missing active parent keys appended by the operator or the parent app bootstrap |
 | `.env.media` | `web-deploy-env/scripts/bootstrap.sh` | `web-deploy-env/deploy/compose/.env.media.example` | — (no signing secret; media verifies auth-issued capabilities) | — |
 | `.env.auth` | `web-deploy-env/scripts/bootstrap.sh` | `web-deploy-env/deploy/compose/.env.auth.example` | — | — |
 | `.env.speech` | `web-deploy-env/scripts/bootstrap.sh` | `web-deploy-env/deploy/compose/.env.speech.example` | — (the management token lives in `.env`) | — |
 | `.env.message` | `web-deploy-env/scripts/bootstrap.sh` | `web-deploy-env/deploy/compose/.env.message.example` | `MESSAGE_CURSOR_KEY` (service-only; never shared) | — |
 | `.env.remote-dev` | `agent-dev-env/scripts/remote-dev.sh init` | `agent-dev-env/remote-dev/.env.remote-dev.example` | `REMOTE_DEV_AUTH_API_TOKEN`, `REMOTE_DEV_SPEECH_API_TOKEN`, `REMOTE_DEV_POSTGRES_PASSWORD`, `REMOTE_DEV_AUTH_DB_PASSWORD`, `REMOTE_DEV_MEDIA_DB_PASSWORD`, `REMOTE_DEV_MESSAGE_DB_PASSWORD`, `REMOTE_DEV_SPEECH_DB_PASSWORD`, `REMOTE_DEV_APP_DB_PASSWORD` | `REMOTE_DEV_PROJECT_NAME` by `up` |
 
-`.env.app` is intentionally co-owned: the toolkit seeds the generic runtime
-template and the parent app documents its own keys in its `.env.example`; the
-operator or the parent app bootstrap appends them. `.env.seed` is co-owned the
-same way: the toolkit seeds an empty generic template and the parent documents
-seed-only keys in its `.env.seed.example`. The app service loads only
-`.env.app`; the one-shot seed job loads `.env.app` and then `.env.seed`. No key
-may appear in both files.
+`.env.app` is intentionally co-owned: when creating a new real file, the
+toolkit copies its generic runtime template and, when present, appends the
+parent app's `.env.example` guidance verbatim. `.env.seed` is co-owned the same
+way: a parent `.env.seed.example` is the complete creation template when
+present, with the toolkit `.env.seed.example` as the generic fallback. On an
+existing real file, the operator or the parent app bootstrap may only append
+missing active parent keys. The app service loads only `.env.app`; the one-shot
+seed job loads `.env.app` and then `.env.seed`. No key may appear in both files.
 
 ## 1.2 Seed-Only Values
 
@@ -147,10 +148,11 @@ rule for every consumer, including container configuration and build args (`cont
 
 - **Active means required.** An active (uncommented) assignment in an example
   is required and ships with an empty value. When the real file is absent, it
-  is created as a verbatim byte copy of the example; the copying script does
-  not rewrite, blank, or filter active assignments. Full-line comments and
-  commented examples are preserved. Optional and generated values stay
-  commented.
+  is created as a verbatim byte copy of its example; for a co-owned file with a
+  toolkit template and a parent example, the new file contains both sources
+  verbatim in order. The copying script does not rewrite, blank, or filter
+  active assignments. Full-line comments and commented examples are preserved.
+  Optional and generated values stay commented.
 - **Copy on create.** Create the real file from its matching `<file>.example`
   only when the real file is absent. Never overwrite, modify, merge, migrate,
   or repair an existing real file. `--force` may replace project-owned
@@ -165,9 +167,11 @@ rule for every consumer, including container configuration and build args (`cont
 
 ## 4.2 Parent Env Bootstrap
 
-A parent project may run its own bootstrap step after the toolkit bootstrap to
-add its missing required keys to `.env.app` and `.env.seed`. That step must be
-additive-only:
+On a fresh project, the toolkit bootstrap already creates `.env.app` and
+`.env.seed` with the parent example guidance included. A parent project may run
+its own bootstrap step after the toolkit bootstrap to add newly introduced
+missing required keys to existing `.env.app` and `.env.seed` files. That step
+must be additive-only:
 
 - add missing keys with empty values; never overwrite an existing value or
   remove a key;
@@ -180,7 +184,8 @@ additive-only:
 
 The toolkit bootstrap remains copy-on-create and never modifies an existing
 real env file. The parent step is the only exception, and it is limited to
-adding missing keys.
+adding missing active keys; it does not rewrite comments, commented optional
+values, or existing assignments.
 
 `scripting.md` §15 owns the helper-level behavior; this section owns
 the data contract.
