@@ -148,6 +148,7 @@ The shared rules directory contains:
 | `resource-protection.md` | Server-owned rate limiting and capacity protection: authority, key selection, bounded state, HTTP/WebSocket response contracts, ownership, and verification |
 | `scripting.md` | Shell scripts: strict mode, script shapes, shared libraries, ShellCheck, idempotency, safety guards, consumer-config pass-through |
 | `seeding.md` | General service initialization: schema/settings self-init, initial content/accounts, idempotency, one-shot jobs, credentials, failure semantics, no migration logic in seeding, storage, testing |
+| `shell-output.md` | Agent shell output capture: retain full output only when needed, bound noisy commands, preserve exit status, and limit token and disk consumption |
 | `simplicity.md` | Simplicity and lifecycle: match guarantees to teardown, best-effort operations, one owner per cleanup, dead code and compatibility shims, speculative machinery, defensive-check boundaries |
 | `source-of-truth.md` | Cross-cutting ownership: one authoritative owner per fact, contract, rule, or document claim; references instead of restatements; generated-copy and check verification; conflict resolution; design, review, and audit enforcement |
 | `typescript.md` | TypeScript web applications: strict types, runtime boundary validation and mapping, explicit UI state and form contracts, code structure/readability, bounded external calls, unit/boundary testability |
