@@ -177,7 +177,7 @@ load_stack_env() {
     fi
     REMOTE_DEV_WORKSPACE_NAME="${REMOTE_DEV_WORKSPACE_NAME:-$default_workspace_name}"
     REMOTE_DEV_LOG_LEVEL="${REMOTE_DEV_LOG_LEVEL:-info}"
-    # Project-local and deconflicted from the primary app's ./data. The live
+    # Project-local and deconflicted from the consuming app's ./data. The live
     # root mount can still read them; the generated service secrets are the
     # real control.
     REMOTE_DEV_POSTGRES_DATA_DIR="${REMOTE_DEV_POSTGRES_DATA_DIR:-$PROJECT_DIR/agent-dev-env/data/postgres}"
@@ -382,7 +382,7 @@ validate_data_dir() {
     [[ "$resolved" != "$allowed_root" ]] ||
         fail "$name must be a subdirectory of agent-dev-env/data, not agent-dev-env/data itself."
     if [[ "$resolved" == "$project"/* && "$resolved" != "$allowed_root"/* ]]; then
-        fail "A project-local $name must be under $allowed_root/<subdir>; ./data is reserved for the primary app."
+        fail "A project-local $name must be under $allowed_root/<subdir>; ./data is reserved for the consuming app."
     fi
     if [[ "$resolved" == "$home" || "$home" == "$resolved"/* ]]; then
         fail "$name must be a dedicated directory, not HOME or one of its ancestors."

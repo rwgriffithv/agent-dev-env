@@ -53,7 +53,10 @@ application of it.
   or maintaining parallel instructions.
 - A dependency repository must remain agnostic about its consumers: do not name, enumerate, or
   describe specific downstream or parent projects, per-consumer configurations, or consumer-owned
-  UI, state, or routes in dependency documentation.
+  UI, state, or routes in dependency documentation. Prefer "consumer project" (or "consuming
+  app/project") for clarity; generic role terms such as "parent", "parent project", and
+  "consumer project" are acceptable synonyms that mean the consuming project as a role.
+  Generic consumer-project architecture guidance and structural recommendations are allowed.
 - Document consumer-specific integration, values, and examples in the consuming repository. If a
   dependency pattern needs a local explanation, state only the local application or consequence and
   link to the owning pattern.

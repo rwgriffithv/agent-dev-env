@@ -862,12 +862,12 @@ contract, and buffer lifetimes.
   shell.
 - The remote-dev PostgreSQL data directory (`agent-dev-env/data/postgres`) and
   auth signing-key directory (`agent-dev-env/data/auth-keys`, mode `0700` with
-  key files mode `0600`) are deconflicted from the primary app's `./data`. The
+  key files mode `0600`) are deconflicted from the consuming app's `./data`. The
   live-root shell shares the internal `backend` network with PostgreSQL and can
   read the database credentials and key files under the accepted trust model;
   the management tokens in `.env.remote-dev` already let it call both service
   APIs. The project-local placement is backup and reset hygiene, not a
-  shell-compromise boundary. Primary app data is separate and untouched.
+  shell-compromise boundary. Consuming app data is separate and untouched.
 - The app environment contains no password, management token, signing key, or
   tunnel token. It receives only the domain, username, auth client ID, auth
   URL, speech URL and interrupt phrase profile, log level, and terminal
@@ -936,8 +936,8 @@ databases: auth account and password hashes, sessions, settings, audit rows,
 speech settings, phrase profiles, and schema/seed metadata. The auth signing
 key directory (`agent-dev-env/data/auth-keys`, gitignored, mode `0700`) holds
 `keys.json` and the private key files. Both live project-local under
-`agent-dev-env/data`, separate from the primary app's data, and neither is part
-of the parent app's `backup.sh`. This development stack has no online
+`agent-dev-env/data`, separate from the consuming app's data, and neither is part
+of the parent deployment's backup workflow. This development stack has no online
 backup/restore workflow.
 
 Deleting the PostgreSQL data directory while the stack is down resets both

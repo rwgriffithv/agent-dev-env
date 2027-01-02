@@ -132,7 +132,7 @@ sandboxed multi-tenant user. `.env.remote-dev` lives at the parent root for
 consistency with the other env files. The local PostgreSQL cluster defaults to
 the project-local `agent-dev-env/data/postgres` path, and auth signing keys
 default to `agent-dev-env/data/auth-keys`; both are deconflicted from the
-primary app's `./data`. The script allows project-local paths only under
+consuming app's `./data`. The script allows project-local paths only under
 `agent-dev-env/data/<subdir>` and still accepts a dedicated absolute path
 outside the project (never an ancestor of the project or HOME). The shared
 `web-deploy-env/docker/initdb` owner provisions only roles and empty logical
@@ -145,7 +145,7 @@ credentials and both management tokens while the auth key directory contains
 the generated signing keys, so a shell compromise can manage accounts or speech
 configuration through the APIs or forge tokens without reading the DB files.
 The placement is backup/reset hygiene, not a shell-compromise boundary.
-Primary app data is separate and untouched. The app process shares the shell's
+Consuming app data is separate and untouched. The app process shares the shell's
 UID and mount, so the seed-job split keeps secrets out of its process
 environment, not out of its filesystem.
 
@@ -475,7 +475,7 @@ separate local-only header location):
   empty logical databases; the one-shot seed is idempotent, env-driven, and
   fail-closed; no new schema or migration in the app lifecycle. PostgreSQL data
   and auth keys are project-local under `agent-dev-env/data`, deconflicted from
-  the primary app's `./data`. Initialized data dirs are fingerprinted so
+  the consuming app's `./data`. Initialized data dirs are fingerprinted so
   changed role passwords fail closed with an explicit reset path.
 - `agent-artifacts.md`: implementation plan stays in ignored `docs/tmp/`; no
   scratch files are committed.

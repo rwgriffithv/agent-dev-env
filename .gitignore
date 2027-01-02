@@ -38,7 +38,7 @@ Thumbs.db
 # Runtime Data
 # =========================
 # Remote-dev project-local data (auth DB); never tracked. The parent project's
-# ./data is reserved for the primary app and is ignored by its own rules.
+# ./data is reserved for the consuming app and is ignored by its own rules.
 /data/
 
 # =========================
