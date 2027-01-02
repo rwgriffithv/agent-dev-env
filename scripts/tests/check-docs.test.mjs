@@ -199,6 +199,26 @@ test('cross-repository links resolve and validate anchors', async (t) => {
   expectFail(ws, /missing anchor #missing/);
 });
 
+test('dependency docs must not link into parent-owned project files', async (t) => {
+  const ws = createWorkspace(t);
+  addTracked(ws.root, 'docs/parent.md', '# Parent\n');
+  const webLink = writeFile(
+    ws.webdeploy,
+    'docs/parent-link.md',
+    '# Dependency\n\n[parent](../../docs/parent.md)\n',
+  );
+  expectFail(ws, /dependency docs must not link into parent project files/);
+  fs.rmSync(webLink);
+  writeFile(
+    ws.toolkit,
+    'docs/parent-link.md',
+    '# Dependency\n\n[parent](../../docs/parent.md)\n',
+  );
+  expectFail(ws, /dependency docs must not link into parent project files/);
+  fs.rmSync(path.join(ws.toolkit, 'docs/parent-link.md'));
+  expectPass(ws);
+});
+
 test('git discovery includes untracked Markdown, excludes ignored files, and skips symlinks', async (t) => {
   const ws = createWorkspace(t);
   writeFile(ws.root, 'docs/untracked.md', '# U\n\n[bad](missing.md)\n');

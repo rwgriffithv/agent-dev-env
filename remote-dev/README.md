@@ -184,7 +184,7 @@ Speech settings and phrase profiles live in PostgreSQL; no audio, transcripts,
 or TTS output is persisted.
 
 The workspace is mounted at `/workspaces/<parent-directory-name>` (for example
-`/workspaces/web-starter-app`), matching the local VS Code devcontainer so
+`/workspaces/my-app`), matching the local VS Code devcontainer so
 OpenCode sessions can be resumed in either container. If the directory name is
 not a safe path segment, it falls back to `/workspaces/project`. Set
 `REMOTE_DEV_WORKSPACE_NAME` to override.

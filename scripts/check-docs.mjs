@@ -789,6 +789,16 @@ function createChecker(root, toolkitDir, contracts, files, basenameIndex, parent
     if (!isWithin(rootReal, real)) {
       return { error: `target escapes workspace: ${rawPath}`, resolved };
     }
+    if (file.kind === 'toolkit' || file.kind === 'webdeploy') {
+      const toolkitRoot = fs.realpathSync(toolkitDir);
+      const webDeployRoot = fs.realpathSync(path.join(root, 'web-deploy-env'));
+      if (!isWithin(toolkitRoot, real) && !isWithin(webDeployRoot, real)) {
+        return {
+          error: `dependency docs must not link into parent project files: ${rawPath}`,
+          resolved,
+        };
+      }
+    }
     return { resolved: real, stat };
   }
 

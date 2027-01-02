@@ -9,12 +9,10 @@ The result is a consistent AI-assisted development environment that can evolve i
 ## Used in Practice
 
 This is a general-purpose toolkit, not a component of any single application.
-The reference project [web-starter-app](https://github.com/rwgriffithv/web-starter-app)
-is the demo use case and the place where the complete parent-project flows
-(setup, devcontainer, deployment, and the optional remote dev shell) are
-validated end to end, including its CI workflows. Other repositories consume
-the same submodule independently; use `web-starter-app` for a full example, not
-as the only supported context.
+Consuming projects include it as a Git submodule and validate their own
+complete setup, devcontainer, deployment, and optional remote-dev flows
+independently; this repository does not define or reference a specific parent
+project.
 
 ---
 
