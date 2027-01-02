@@ -334,7 +334,7 @@ noted.
 | [`scripts/bootstrap.sh`](../../scripts/bootstrap.sh) | Links `remote-dev.sh` into the parent root; does not create the env file or start the stack. |
 | `remote-dev/docker-compose.yml` | `postgres`, `tunnel`, `caddy`, `auth`, `speech`, `remote-dev`, one-shot `auth-keys` and `seed` profiles; three networks (`frontend`, `workspace`, internal `backend`); catalog-derived external refs and aligned service budgets. |
 | `remote-dev/caddy/edge-policy.caddy` | Checked byte-equal local copy of `web-deploy-env/deploy/compose/caddy/snippets/edge-policy.caddy`; no runtime sibling bind mount. |
-| [`.github/workflows/remote-dev.yml`](../../.github/workflows/remote-dev.yml) | Pinned sibling checkout, Go/JS/shell/Playwright tests, Compose model, `caddy validate`, `check-caddy-policy.sh`, `check-image-lineage.sh`, and smoke/host verification. |
+| [`.github/workflows/remote-dev.yml`](../../.github/workflows/remote-dev.yml) | Pinned sibling checkout, Go/JS/shell/Playwright tests, Compose model, `caddy validate`, `checks/caddy-policy.sh`, `checks/image-lineage.sh`, and smoke/host verification. |
 | `remote-dev/Caddyfile` | Site, WebSocket proxy, shared edge-policy import (byte-equal local derived copy `remote-dev/caddy/edge-policy.caddy`), local CSP/Referrer-Policy difference block, `/auth/*` 404, `/speech/*` proxy with `/speech/api*` and `/speech/healthz` hidden, streaming flush, speech compression exclusion. |
 | `remote-dev/internal/` | `config`, `identity` (auth client, cookies, CSRF, seed and speech contract reconciliation), `terminal` (PTY/tmux), `opencode` (read-only service discovery/events), `web` (routes, WS, assets, speech capability BFF). |
 | [`web-deploy-env/services/speech-server/`](../../../web-deploy-env/services/speech-server/) | Sibling submodule: self-hosted speech service; owns `/speech/client/v1/` browser assets, recognition, synthesis, and management contract. |
@@ -447,7 +447,7 @@ separate local-only header location):
   PostgreSQL). Image lineage follows the shared owners: agent/remote-dev inherit
   `web-deploy-dev-base`/agent lineage, the remote-dev Go build consumes
   `web-deploy-go-toolchain:latest` via `GO_TOOLCHAIN_IMAGE`, and external image
-  refs/budgets are catalog-derived and checked by `check-image-lineage.sh`.
+  refs/budgets are catalog-derived and checked by `checks/image-lineage.sh`.
   The speech container is on the internal backend network, read-only, 2 GB /
   2 CPU, has no durable volume, and serves the shared client assets from the Go
   binary. PostgreSQL and auth are backend-only with no host ports.

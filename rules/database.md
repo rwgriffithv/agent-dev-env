@@ -281,11 +281,13 @@ dedicated `LISTEN/NOTIFY` listener connection outside query and lock pools:
   media, keys, and cross-service references, and require operator sign-off for
   non-empty reports. Test restore and PITR drills regularly.
 - Auth signing keys are the only archive encrypted with `age`; restore treats
-  the auth database and matching key archive as a required pair. Database,
-  media, and registry archives rely on restrictive host permissions, export
-  allowlists, and mandatory encrypted off-cluster copies. Encrypting every
-  archive is rejected: it would require the offline identity for every restore
-  and complicate automation without removing encrypted off-cluster copies.
+  the auth database and matching key archive as a required pair. Database and
+  media backups rely on restrictive host permissions, export allowlists, and
+  mandatory encrypted off-cluster copies. Encrypting every archive is rejected:
+  it would require the offline identity for every restore and complicate
+  automation without removing encrypted off-cluster copies. Container registry
+  data is never part of deployment backups; image digests are recorded as
+  release metadata and release pairing is verified before restore.
 
 ## 11.6 Testing
 

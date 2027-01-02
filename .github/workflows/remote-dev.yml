@@ -34,7 +34,7 @@ jobs:
       - uses: actions/setup-node@v7.2.0
         with:
           # Derived from web-deploy-env/docker/Dockerfile.ts-base NODE_VERSION;
-          # checked by scripts/check-image-lineage.sh.
+          # checked by scripts/checks/image-lineage.sh.
           node-version: 26.15.1
       - name: Format
         run: test -z "$(gofmt -l .)"
@@ -93,13 +93,13 @@ jobs:
         run: bash agent-dev-env/scripts/tests/remote-dev_test.sh
       - name: Check shared Caddy edge policy and derived copy
         run: |
-          bash web-deploy-env/scripts/check-caddy-policy.sh \
+          bash web-deploy-env/scripts/checks/caddy-policy.sh \
             --root web-deploy-env \
             --copy agent-dev-env/remote-dev/caddy/edge-policy.caddy \
             --derived-caddyfile agent-dev-env/remote-dev/Caddyfile
       - name: Check image lineage and catalog-derived remote-dev literals
         run: |
-          bash web-deploy-env/scripts/check-image-lineage.sh \
+          bash web-deploy-env/scripts/checks/image-lineage.sh \
             --root web-deploy-env --agent-root agent-dev-env
       - name: Validate Caddyfile with the pinned image and committed policy copy
         run: |

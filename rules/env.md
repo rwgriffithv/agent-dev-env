@@ -36,7 +36,7 @@ missing value that fails loudly over a placeholder that silently works.
 
 | File | Created/seeded by | Template | Generated on creation | Written later |
 |---|---|---|---|---|
-| `.env` | `web-deploy-env/scripts/bootstrap.sh` | `web-deploy-env/deploy/compose/.env.example` | `MEDIA_API_TOKEN`, `AUTH_API_TOKEN`, `SPEECH_API_TOKEN`, `MESSAGE_API_TOKEN`, `MESSAGE_CONTENT_KEY` (app-only; never shared), PostgreSQL superuser/role passwords and DSNs | `DEPLOYMENT_NAME` by `deploy.sh` |
+| `.env` | `web-deploy-env/scripts/bootstrap.sh` (Compose) or `web-deploy-env/scripts/k3s/bootstrap.sh` (K3s); shared `scripts/lib/env-init.sh` implementation | `web-deploy-env/deploy/compose/.env.example` | `MEDIA_API_TOKEN`, `AUTH_API_TOKEN`, `SPEECH_API_TOKEN`, `MESSAGE_API_TOKEN`, `MESSAGE_CONTENT_KEY` (app-only; never shared), PostgreSQL superuser/role passwords and DSNs for active services | `DEPLOYMENT_NAME` derived cache, written only by Compose `deploy.sh` or K3s `k3s/bootstrap.sh` |
 | `.env.app` | `web-deploy-env/scripts/bootstrap.sh` | `web-deploy-env/deploy/compose/.env.app.example` plus the parent `.env.example` appended on creation | — | Missing active parent keys appended by the operator or the parent app bootstrap |
 | `.env.seed` | `web-deploy-env/scripts/bootstrap.sh` | Parent `.env.seed.example` (toolkit `web-deploy-env/deploy/compose/.env.seed.example` fallback) | — | Missing active parent keys appended by the operator or the parent app bootstrap |
 | `.env.media` | `web-deploy-env/scripts/bootstrap.sh` | `web-deploy-env/deploy/compose/.env.media.example` | — (no signing secret; media verifies auth-issued capabilities) | — |
@@ -183,9 +183,11 @@ must be additive-only:
 - never introduce the same key in both `.env.app` and `.env.seed`.
 
 The toolkit bootstrap remains copy-on-create and never modifies an existing
-real env file. The parent step is the only exception, and it is limited to
-adding missing active keys; it does not rewrite comments, commented optional
-values, or existing assignments.
+real env file, with the following narrow exceptions: the parent step may add
+missing active parent keys as described above, and the derived `DEPLOYMENT_NAME`
+cache in `.env` is written later only by Compose `deploy.sh` or K3s
+`k3s/bootstrap.sh` (never rewriting other values). K3s lifecycle scripts other
+than bootstrap recompute identity read-only and never rewrite `.env`.
 
 `scripting.md` §15 owns the helper-level behavior; this section owns
 the data contract.
