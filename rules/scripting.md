@@ -396,6 +396,41 @@ that dependency.
 * Shared helpers do not call `exit` from inside command substitution; `fail`
   inside `$(...)` only exits the subshell. Call guards directly.
 
+## 13.1 Script Subdirectories and Imports
+
+Organize a toolkit's `scripts/` tree by role, with names that make the roles
+distinct:
+
+* **Entrypoints:** lifecycle stages, operational tools, facades, and
+  orchestrators live at `scripts/` top level or in a mode/domain subdirectory
+  (for example `scripts/k3s/`). They remain executable and own strict mode and
+  their own argument parsing.
+* **Libraries:** function-only shared shell libraries and small stdlib Python
+  helpers live in `scripts/lib/` under §13. Do not place executable
+  validators, tests, or standalone entrypoints in `lib/`.
+* **Validators:** standalone current-state validators live in
+  `scripts/validators/`. They validate current inputs, renders, required
+  current files, and structural contracts and may be invoked by CI,
+  orchestrators, or operators. They are not regression tests and must not be
+  repository migration/history scanners (`migration.md`).
+* **Tests:** regression/self-tests live in `scripts/tests/`, with fixtures under
+  `scripts/tests/fixtures/` when needed. Tests verify libraries, scripts, and
+  validators and may invoke validators; validators must not invoke tests.
+* Avoid ambiguous sibling directory names that imply the same role (for
+  example `checks/` alongside `tests/`). Prefer purpose names such as
+  `validators/` and `tests/`. Directory renames are current-shape changes:
+  update callers, CI globs, package entries, tests, and documentation together;
+  do not keep compatibility wrappers, symlinks, or fallback aliases.
+* Resolve imports from the script's own location (`BASH_SOURCE[0]`) or an
+  explicit toolkit/project root passed by the caller; never rely on the current
+  working directory. Use explicit paths and static `# shellcheck source=`
+  directives for every sourced library, and keep one resolver per
+  cross-toolkit dependency (for example `agent-dev-env/scripts/lib/paths.sh`
+  for `web-deploy-env/scripts/lib/`). Tests source the same owning libraries as
+  the code under test instead of duplicating helper logic; invoke Python helpers
+  by explicit path from their owning toolkit, not via `sys.path` or cwd
+  assumptions.
+
 ---
 
 # 14. Compose Identity

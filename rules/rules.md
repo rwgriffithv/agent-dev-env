@@ -146,7 +146,7 @@ The shared rules directory contains:
 | `migration.md` | Migration policy: principled breaking changes; no lifecycle migration or compatibility logic; current-shape backups |
 | `operator-approval.md` | Operator approval gates: stop conditions, question format, approval records, and statuses for design, review, implementation, and audit |
 | `resource-protection.md` | Server-owned rate limiting and capacity protection: authority, key selection, bounded state, HTTP/WebSocket response contracts, ownership, and verification |
-| `scripting.md` | Shell scripts: strict mode, script shapes, shared libraries, ShellCheck, idempotency, safety guards, consumer-config pass-through |
+| `scripting.md` | Shell scripts: strict mode, script shapes, shared libraries, script directory layout/imports, ShellCheck, idempotency, safety guards, consumer-config pass-through |
 | `seeding.md` | General service initialization: schema/settings self-init, initial content/accounts, idempotency, one-shot jobs, credentials, failure semantics, no migration logic in seeding, storage, testing |
 | `shell-output.md` | Agent shell output capture: retain full output only when needed, bound noisy commands, preserve exit status, and limit token and disk consumption |
 | `simplicity.md` | Simplicity and lifecycle: match guarantees to teardown, best-effort operations, one owner per cleanup, dead code and compatibility shims, speculative machinery, defensive-check boundaries |
