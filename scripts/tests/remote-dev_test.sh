@@ -57,8 +57,8 @@ for forbidden in GO_VERSION GO_IMAGE golang: NODE_VERSION; do
     fi
 done
 assert_grep '^ARG IMAGE_REGISTRY=local$' "$dockerfile" 'remote-dev Dockerfile registry'
-assert_grep '^ARG GO_TOOLCHAIN_IMAGE=web-deploy-go-toolchain:latest$' "$dockerfile" 'remote-dev Dockerfile toolchain owner'
-assert_grep '^FROM \$\{IMAGE_REGISTRY\}/\$\{GO_TOOLCHAIN_IMAGE\} AS build$' "$dockerfile" 'remote-dev Dockerfile build stage'
+assert_grep '^ARG GO_BUILD_IMAGE=web-deploy-go-build:latest$' "$dockerfile" 'remote-dev Dockerfile build-image owner'
+assert_grep '^FROM \$\{IMAGE_REGISTRY\}/\$\{GO_BUILD_IMAGE\} AS build$' "$dockerfile" 'remote-dev Dockerfile build stage'
 assert_grep '^FROM \$\{REMOTE_DEV_BASE_IMAGE\} AS runtime$' "$dockerfile" 'remote-dev Dockerfile runtime stage'
 
 # Shared Caddy edge policy: byte-equal local derived copy and import only.
@@ -136,7 +136,7 @@ assert_grep '\./web-deploy-env/docker/initdb:/docker-entrypoint-initdb\.d:ro' "$
 assert_grep 'postgres:17\.6-trixie' "$compose" 'PostgreSQL image pin'
 assert_grep 'cloudflare/cloudflared:2026\.12\.2' "$compose" 'cloudflared image pin'
 assert_grep 'caddy:2\.11\.9-alpine' "$compose" 'Caddy image pin'
-assert_grep 'GO_TOOLCHAIN_IMAGE=\$\{REMOTE_DEV_GO_TOOLCHAIN_IMAGE:-web-deploy-go-toolchain:latest\}' "$compose" 'remote-dev Compose Go toolchain default'
+assert_grep 'GO_BUILD_IMAGE=\$\{REMOTE_DEV_GO_BUILD_IMAGE:-web-deploy-go-build:latest\}' "$compose" 'remote-dev Compose Go build-image default'
 for forbidden in 'ports:' 'privileged: true' 'network_mode: host' 'pid: host' '/var/run/docker.sock' 'docker.sock'; do
     assert_no_grep "$forbidden" "$compose" 'remote-dev Compose exposure/hardening'
 done

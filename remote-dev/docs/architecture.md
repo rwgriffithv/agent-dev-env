@@ -18,7 +18,7 @@ The capability belongs to `agent-dev-env` (remote access to a development
 environment), not to application or deployment logic. `web-deploy-env` remains
 the source of the auth and speech services, the shared edge-policy snippet,
 the client-IP contract, and the image-lineage/toolchain owners
-(`docker/Dockerfile.ts-base` for Node, `docker/Dockerfile.go-toolchain` for Go,
+(`docker/Dockerfile.ts-base` for Node, `docker/Dockerfile.go-build` for Go,
 `docker/Dockerfile.go-base` for the Debian runtime, and
 `deploy/service-catalog.json` for external image refs). The stack is
 deliberately opt-in: it is never created or started by `setup.sh`, `deploy.sh`,
@@ -446,7 +446,7 @@ separate local-only header location):
   logging rotation, documented third-party image exceptions (Caddy, cloudflared,
   PostgreSQL). Image lineage follows the shared owners: agent/remote-dev inherit
   `web-deploy-dev-base`/agent lineage, the remote-dev Go build consumes
-  `web-deploy-go-toolchain:latest` via `GO_TOOLCHAIN_IMAGE`, and external image
+  `web-deploy-go-build:latest` via `GO_BUILD_IMAGE`, and external image
   refs/budgets are catalog-derived and checked by `checks/image-lineage.sh`.
   The speech container is on the internal backend network, read-only, 2 GB /
   2 CPU, has no durable volume, and serves the shared client assets from the Go

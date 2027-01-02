@@ -86,7 +86,7 @@ services:
       dockerfile: docker/Dockerfile.go-service
       args:
         - IMAGE_REGISTRY=${REMOTE_DEV_IMAGE_REGISTRY:-local}
-        - GO_TOOLCHAIN_IMAGE=${REMOTE_DEV_GO_TOOLCHAIN_IMAGE:-web-deploy-go-toolchain:latest}
+        - GO_BUILD_IMAGE=${REMOTE_DEV_GO_BUILD_IMAGE:-web-deploy-go-build:latest}
         - SERVICE_DIR=services/auth-server
     image: "${REMOTE_DEV_IMAGE_REGISTRY:-local}/${REMOTE_DEV_PROJECT_NAME:?}-auth:latest"
     entrypoint: ["/bin/sh", "-c"]
@@ -208,7 +208,7 @@ services:
       dockerfile: docker/Dockerfile.go-service
       args:
         - IMAGE_REGISTRY=${REMOTE_DEV_IMAGE_REGISTRY:-local}
-        - GO_TOOLCHAIN_IMAGE=${REMOTE_DEV_GO_TOOLCHAIN_IMAGE:-web-deploy-go-toolchain:latest}
+        - GO_BUILD_IMAGE=${REMOTE_DEV_GO_BUILD_IMAGE:-web-deploy-go-build:latest}
         - SERVICE_DIR=services/auth-server
     image: "${REMOTE_DEV_IMAGE_REGISTRY:-local}/${REMOTE_DEV_PROJECT_NAME:?}-auth:latest"
     restart: unless-stopped
@@ -312,7 +312,7 @@ services:
       dockerfile: Dockerfile
       args:
         - IMAGE_REGISTRY=${REMOTE_DEV_IMAGE_REGISTRY:-local}
-        - GO_TOOLCHAIN_IMAGE=${REMOTE_DEV_GO_TOOLCHAIN_IMAGE:-web-deploy-go-toolchain:latest}
+        - GO_BUILD_IMAGE=${REMOTE_DEV_GO_BUILD_IMAGE:-web-deploy-go-build:latest}
         - REMOTE_DEV_BASE_IMAGE=${REMOTE_DEV_BASE_IMAGE:-local/agent-dev-env:latest}
     image: "${REMOTE_DEV_IMAGE_REGISTRY:-local}/${REMOTE_DEV_PROJECT_NAME:?}-remote-dev:latest"
     restart: unless-stopped

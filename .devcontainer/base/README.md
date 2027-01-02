@@ -23,10 +23,14 @@ resolution logic. The default base image is provided by the companion `web-deplo
 deployment toolkit; it is a default, not a hard dependency, and you may point
 `AGENT_DEV_BASE_IMAGE` at any Debian-based image under your registry prefix that carries
 the toolchains you need. The shared lineage is owned by
-`web-deploy-env/docker/Dockerfile.ts-base` (Node),
-`web-deploy-env/docker/Dockerfile.go-toolchain` (Go), and
-`web-deploy-env/docker/Dockerfile.go-base` (Debian runtime); this Dockerfile
-declares no Node or Go version literal and inherits `web-deploy-dev-base`.
+`web-deploy-env/docker/Dockerfile.ts-base` (Node runtime),
+`web-deploy-env/docker/Dockerfile.ts-build` (Node build dependencies),
+`web-deploy-env/docker/Dockerfile.go-base` (Debian runtime),
+`web-deploy-env/docker/Dockerfile.go-build` (Go toolchain/build dependencies),
+and `web-deploy-env/docker/Dockerfile.dev-base` (development tooling);
+this Dockerfile declares no Node or Go version literal and inherits
+`web-deploy-dev-base`. The inherited Docker CLI and Compose plugin support
+config-only checks; the container has no Docker daemon or host socket.
 
 This devcontainer is development-only. Agentic/editor tooling, Chrome, and Playwright are
 layered here and never flow into deployment images; deployment stacks do not include
@@ -85,8 +89,8 @@ The base dev container is responsible for providing the shared runtime used by e
 
 * a reproducible development container
 * the OpenCode CLI
-* the Go toolchain, editor/agent Go tools, and PostgreSQL client tools
-  (`psql`, `pg_dump`, `pg_restore`; no server) inherited from the shared
+* the Go toolchain, editor/agent Go tools, PostgreSQL 17 server/client tools,
+  and pinned Helm/`yq`/Docker CLI + Compose plugin inherited from the shared
   development base, available in login and non-login shells
 * ShellCheck for static analysis of shell scripts
 * Google Chrome (stable) for the Playwright MCP

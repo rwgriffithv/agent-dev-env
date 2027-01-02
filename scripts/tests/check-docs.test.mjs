@@ -69,12 +69,14 @@ function createWorkspace(t, { parentGit = true } = {}) {
   for (const rel of TRACKED) {
     if (rel === '.git' || rel.startsWith('.git/')) continue;
     const src = path.join(REPO_ROOT, rel);
+    if (!fs.existsSync(src)) continue;
     const dst = path.join(toolkit, rel);
     fs.mkdirSync(path.dirname(dst), { recursive: true });
     fs.copyFileSync(src, dst);
   }
   for (const rel of WEB_TRACKED) {
     const src = path.join(WEB_DEPLOY_ROOT, rel);
+    if (!fs.existsSync(src)) continue;
     const dst = path.join(webdeploy, rel);
     fs.mkdirSync(path.dirname(dst), { recursive: true });
     fs.copyFileSync(src, dst);

@@ -105,12 +105,13 @@ data artifacts; those require a separate `design-change`.
 - **Checks:** run the narrowest relevant check, then the project-defined full
   verification set for the affected area. The project supplies commands; npm and Go
   commands are examples, not defaults. Use `verify-ui` when UI behavior is affected.
-- **Docker and host boundary:** the devcontainer may be Dockerless by design. Never
-  invoke Docker, build images, deploy, or run host-only checks. For changes requiring
-  an image build or host behavior, run the agent-verifiable checks and record an
-  operator host-verification package from project docs: prerequisites, exact
-  build/rebuild/deploy commands, expected results, and rollback. Mark it `Operator`
-  pending before push.
+- **Docker and host boundary:** the devcontainer is daemonless and has no host
+  Docker socket by design; it may still contain the Docker CLI/Compose plugin for
+  config-only checks. Never require a Docker daemon, build/run images, deploy, or run
+  host-only checks. For changes requiring an image build or host behavior, run the
+  agent-verifiable checks and record an operator host-verification package from project
+  docs: prerequisites, exact build/rebuild/deploy commands, expected results, and
+  rollback. Mark it `Operator` pending before push.
 - **Failure:** roll back only files this skill touched; never discard unrelated work.
   If operator host verification fails later, fix or revert only the affected local
   commit(s) before push.

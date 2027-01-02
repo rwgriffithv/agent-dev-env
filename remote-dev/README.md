@@ -374,19 +374,20 @@ Image layering (owners in `web-deploy-env`):
 
 ```text
 web-deploy-ts-base:latest (owns Node; docker/Dockerfile.ts-base)
-web-deploy-go-toolchain:latest (owns Go; docker/Dockerfile.go-toolchain)
+  -> web-deploy-ts-build:latest (build-only Node dependencies; Dockerfile.ts-build)
 web-deploy-go-base:latest (owns Debian trixie runtime; docker/Dockerfile.go-base)
-  -> web-deploy-dev-base:latest (inherits ts-base + copies Go from go-toolchain)
-       -> agent-dev-env:latest (adds tmux, OpenCode, Chrome, Go tools)
-            -> <project>-remote-dev:latest (adds the root-owned binary)
+  -> web-deploy-go-build:latest (owns Go; internal golang stage; Dockerfile.go-build)
+       -> web-deploy-dev-base:latest (inherits go-build + copies Node from ts-build)
+            -> agent-dev-env:latest (adds tmux, OpenCode, Chrome, Go tools)
+                 -> <project>-remote-dev:latest (adds the root-owned binary)
   -> <project>-speech:latest (speech runtime: server, sherpa/piper, models)
-web-deploy-go-toolchain:latest -> remote-dev Go build stage (static binary)
+web-deploy-go-build:latest -> remote-dev Go build stage (static binary)
 ```
 
 The remote-dev runtime derives from `agent-dev-env` and its Go build stage
-consumes `web-deploy-go-toolchain:latest` via the registry-relative
-`GO_TOOLCHAIN_IMAGE`; it declares no independent Go/Node version literal. The
-speech image builds from `web-deploy-dev-base` and runs on
+consumes `web-deploy-go-build:latest` via the registry-relative
+`GO_BUILD_IMAGE`; it declares no independent Go/Node version literal. The
+speech build stage uses `web-deploy-go-build` and its runtime runs on
 `web-deploy-go-base`, so it does not inherit the agent toolchain or Chrome.
 External `postgres`, `cloudflared`, and `caddy` refs and service budgets are
 checked derived literals from `web-deploy-env/deploy/service-catalog.json`
@@ -401,16 +402,17 @@ updates, run `bootstrap.sh --force` and rebuild the container. `configure.sh`
 verifies that the running Node version matches the `web-deploy-env` pin, and
 the remote-dev entrypoint runs the same check before serving the shell.
 
-The image chain is also the toolchain contract: `web-deploy-go-toolchain` owns
-Go and `web-deploy-dev-base` copies it, and the agent image adds `gofmt`,
+The image chain is also the toolchain contract: `web-deploy-go-build` owns Go
+and `web-deploy-dev-base` inherits it, and the agent image adds `gofmt`,
 `gopls`, `staticcheck`, `golangci-lint`, `govulncheck`, `dlv`, and `air`. The
-dev base installs `/etc/profile.d/go.sh`, so the `bash -l` tmux shell keeps the
-Go paths after Debian `/etc/profile` resets `PATH`. `configure.sh` prints the
-detected Go toolset, and the remote-dev image build verifies the same tools are
-present. After pulling toolkit changes, run
+Go build base installs `/etc/profile.d/go.sh`, inherited by the dev base, so
+the `bash -l` tmux shell keeps the Go paths after Debian `/etc/profile` resets
+`PATH`. `configure.sh` prints the detected Go toolset, and the remote-dev image
+build verifies the same tools are present. After pulling toolkit changes, run
 `web-deploy-env/scripts/bootstrap.sh --force` and
 `agent-dev-env/scripts/bootstrap.sh --force` in that order so the rebuilt
-`web-deploy-go-toolchain:latest` exists before the remote-dev image builds.
+`web-deploy-go-build:latest` and `web-deploy-dev-base:latest` exist before the
+remote-dev image builds.
 
 The design record and rationale are in [Architecture](docs/architecture.md).
 
@@ -843,8 +845,9 @@ contract, and buffer lifetimes.
 
 - Cloudflare Tunnel for transport and origin authentication; no Cloudflare
   Access. Use a strong unique password.
-- No Docker socket, no Docker CLI in the runtime path, no exec broker, no
-  container discovery.
+- No Docker socket, no exec broker, no container discovery. The inherited
+  Docker CLI/Compose plugin is for config-only checks and cannot reach a
+  daemon.
 - Non-root `developer`, `cap_drop: ALL`, `no-new-privileges`, no privileged
   mode, no host namespaces, no devices, no host ports.
 - The filesystem is writable on purpose: this is a devcontainer (`apt`, `npm`
@@ -1320,7 +1323,7 @@ In **Chrome on Android** (not only desktop emulation), verify:
 | `internal/web/` | Routes, WebSocket bridge, speech capability BFF, templates, voice assets, vendored xterm.js. |
 | `docs/` | Component design records: [architecture](docs/architecture.md), [voice dictation internals](docs/voice-dictation.md), and [skill-name normalization internals](docs/skill-name-normalization.md). |
 | `../../web-deploy-env/services/speech-server/clientassets/` | Shared Opus browser client and AudioWorklet, owned and served by the speech service. |
-| `Dockerfile` | Go build stage from `web-deploy-go-toolchain:latest` + runtime stage from the agent image. |
+| `Dockerfile` | Go build stage from `web-deploy-go-build:latest` (`GO_BUILD_IMAGE`) + runtime stage from the agent image. |
 | `caddy/edge-policy.caddy` | Checked byte-equal local copy of the shared web-deploy-env edge-policy snippet. |
 | `entrypoint.sh` | Workspace configuration for `serve`, then exec. |
 | `docker-compose.yml` | PostgreSQL, auth, speech, Caddy, tunnel, remote-dev, one-shot key provisioning and seed profiles, networks, hardening, healthchecks. |
