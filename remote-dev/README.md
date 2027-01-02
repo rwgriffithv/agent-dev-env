@@ -392,7 +392,7 @@ speech build stage uses `web-deploy-go-build` and its runtime runs on
 External `postgres`, `cloudflared`, and `caddy` refs and service budgets are
 checked derived literals from `web-deploy-env/deploy/service-catalog.json`
 (byte-equality of the local edge-policy copy and lineage are checked by
-`checks/caddy-policy.sh` / `checks/image-lineage.sh` against the pinned sibling
+`validators/caddy-policy.sh` / `validators/image-lineage.sh` against the pinned sibling
 commit). The remote-dev app binary and entrypoint are root-owned `0755`; its
 runtime user is `developer`.
 
@@ -1028,8 +1028,8 @@ starts the stack.
 
 CI `.github/workflows/remote-dev.yml` checks out the pinned `web-deploy-env`
 sibling commit and runs Go/JS/ShellCheck/Playwright tests, the Compose model
-with a mode-600 env stand-in, `checks/caddy-policy.sh`,
-`checks/image-lineage.sh`, `caddy validate` against the committed local policy
+with a mode-600 env stand-in, `validators/caddy-policy.sh`,
+`validators/image-lineage.sh`, `caddy validate` against the committed local policy
 copy, and the offline single-host smoke checks. Live stack verification on a
 Docker host uses the manual steps below (no CI secrets are used).
 
@@ -1059,11 +1059,11 @@ tunnel, browser behavior, and the host-side guards. Supported browsers are
   parent root:
 
   ```bash
-  bash web-deploy-env/scripts/checks/caddy-policy.sh \
+  bash web-deploy-env/scripts/validators/caddy-policy.sh \
     --root web-deploy-env \
     --copy agent-dev-env/remote-dev/caddy/edge-policy.caddy \
     --derived-caddyfile agent-dev-env/remote-dev/Caddyfile
-  bash web-deploy-env/scripts/checks/image-lineage.sh \
+  bash web-deploy-env/scripts/validators/image-lineage.sh \
     --root web-deploy-env --agent-root agent-dev-env
   ```
 - **Single-host smoke:** after `up`, verify `./remote-dev.sh status` shows all

@@ -7,7 +7,7 @@
 # Shared edge header/security policy is owned by
 # web-deploy-env/deploy/compose/caddy/snippets/edge-policy.caddy and copied
 # byte-for-byte to remote-dev/caddy/edge-policy.caddy (checked by
-# web-deploy-env/scripts/checks/caddy-policy.sh). Only remote-dev's intentional
+# web-deploy-env/scripts/validators/caddy-policy.sh). Only remote-dev's intentional
 # differences (Referrer-Policy and CSP) live in the local header block below;
 # the one human-owned differences list is in remote-dev/docs/architecture.md.
 

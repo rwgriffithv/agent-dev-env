@@ -75,16 +75,16 @@ assert_grep 'Referrer-Policy "same-origin"' "$caddyfile" 'remote-dev local Refer
 assert_grep 'Content-Security-Policy ' "$caddyfile" 'remote-dev local CSP difference'
 assert_grep 'agent-dev-env/remote-dev/caddy/edge-policy\.caddy:/etc/caddy/edge-policy\.caddy:ro' "$compose" 'remote-dev Compose local derived copy mount'
 assert_no_grep 'agent-dev-env/remote-dev/Caddyfile.*edge-policy|web-deploy-env/.*edge-policy' "$compose" 'remote-dev Compose no runtime sibling edge-policy mount'
-if [[ -x "${ROOT}/../web-deploy-env/scripts/checks/caddy-policy.sh" ]]; then
-    bash "${ROOT}/../web-deploy-env/scripts/checks/caddy-policy.sh" \
+if [[ -x "${ROOT}/../web-deploy-env/scripts/validators/caddy-policy.sh" ]]; then
+    bash "${ROOT}/../web-deploy-env/scripts/validators/caddy-policy.sh" \
         --root "${ROOT}/../web-deploy-env" \
         --copy "$derived_caddy" --derived-caddyfile "$caddyfile" >/dev/null ||
-        fail_test 'web-deploy-env checks/caddy-policy.sh rejected remote-dev policy'
+        fail_test 'web-deploy-env validators/caddy-policy.sh rejected remote-dev policy'
 fi
-if [[ -x "${ROOT}/../web-deploy-env/scripts/checks/image-lineage.sh" ]]; then
-    bash "${ROOT}/../web-deploy-env/scripts/checks/image-lineage.sh" \
+if [[ -x "${ROOT}/../web-deploy-env/scripts/validators/image-lineage.sh" ]]; then
+    bash "${ROOT}/../web-deploy-env/scripts/validators/image-lineage.sh" \
         --root "${ROOT}/../web-deploy-env" --agent-root "$ROOT" >/dev/null ||
-        fail_test 'web-deploy-env checks/image-lineage.sh rejected remote-dev lineage'
+        fail_test 'web-deploy-env validators/image-lineage.sh rejected remote-dev lineage'
 fi
 
 up_block="$(awk '/^cmd_up\(\) \{/{flag=1} flag{print} flag && /^\}$/{exit}' "$script")"
