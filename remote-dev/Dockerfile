@@ -6,18 +6,23 @@
 # agent-dev-env/scripts/bootstrap.sh) so the webapp and the shell share one
 # container, one UID, and one workspace.
 #
-# The runtime user stays `developer`. Only the build copies run as root, and the
-# installed binary/entrypoint are root-owned so the shell cannot replace them.
+# The runtime user stays `developer`. The build stage creates developer-owned
+# build directories and copies sources with developer ownership; the runtime
+# copies run as root so the installed binary/entrypoint stay root-owned and the
+# shell cannot replace them.
 
 ARG IMAGE_REGISTRY=local
 ARG GO_BUILD_IMAGE=web-deploy-go-build:latest
 ARG REMOTE_DEV_BASE_IMAGE=local/agent-dev-env:latest
 
 FROM ${IMAGE_REGISTRY}/${GO_BUILD_IMAGE} AS build
+USER root
+RUN install -d -m 0755 -o developer -g developer /src
+USER developer
 WORKDIR /src
-COPY go.mod go.sum ./
+COPY --chown=developer:developer go.mod go.sum ./
 RUN go mod download
-COPY . .
+COPY --chown=developer:developer . .
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /tmp/remote-dev ./cmd/remote-dev
 
 FROM ${REMOTE_DEV_BASE_IMAGE} AS runtime
